@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.3.0 — Gemini and Spotify (unreleased)
+
+### Added
+- Gemini Live voice assistant: dependency-free WebSocket client, JSON codec,
+  session protocol, bilingual system prompt, and tools for timers, shopping
+  list, song requests and music controls. Tap-to-talk with transcripts,
+  interruption, echo cancellation where available, audio ducking and automatic
+  shut-off after silence.
+- Spotify Free song requests via Android's play-from-search request, plus
+  media-key controls; Music screen; offline "play X by Y" / "pon X de Y".
+- Settings: Gemini API key (masked, private storage), Gemini model choice.
+- 25 new unit tests (71 total), including a real WebSocket round-trip.
+
+### Verification status
+- **Tested (JVM):** protocol, tools, WebSocket client, parser, UI flows.
+- **Type-checked only:** Android audio, permissions and Spotify hand-off.
+- **Not yet run:** against the live Gemini API, on a phone, or with Spotify.
+
 ## 0.2.0 — Local MVP (unreleased)
 
 ### Added

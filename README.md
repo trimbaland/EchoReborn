@@ -18,7 +18,9 @@ It also runs on any Android 8+ phone in landscape for testing.
 | Settings: 12/24 h, language, theme preview, schedule, night brightness, idle return | Implemented, unit-tested |
 | Night theme dims the real backlight | Implemented; needs device verification |
 | Bilingual typed commands (timers, shopping) routed locally | Implemented, unit-tested |
-| Weather, voice, music, lights, shared list | **Not connected** (phase 3); screens say so plainly |
+| Gemini voice assistant (EN/ES, can set timers, edit the list, play songs) | Implemented, protocol unit-tested; needs a free API key and a phone test |
+| Song requests via Spotify Free | Implemented; needs a phone test |
+| Weather, lights, shared list | **Not connected** (phase 3); screens say so plainly |
 
 See [CHANGELOG.md](CHANGELOG.md) for exactly what has been compiled and tested.
 
@@ -55,6 +57,7 @@ tools/preview/render.sh                             # JDK only: renders PNG prev
 
 ## Docs
 
+- [Set up Gemini and Spotify](docs/SETUP-GEMINI-AND-MUSIC.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Testing and evidence](docs/TESTING.md)
 - [Hardware plan (Echo Show 5)](docs/HARDWARE.md)
@@ -63,6 +66,6 @@ tools/preview/render.sh                             # JDK only: renders PNG prev
 
 ## Privacy
 
-Everything is stored on the device. No network access is requested at all in
-this version. Never commit API keys, household details, addresses or device
+Everything is stored on the device. The only network use is the optional
+Gemini assistant, and the microphone streams only while a conversation is open. Never commit API keys, household details, addresses or device
 serial numbers to this public repository.

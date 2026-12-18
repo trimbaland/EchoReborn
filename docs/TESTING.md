@@ -10,6 +10,11 @@
 | `CommandParserTest` | The brief's example phrases plus English and Castilian Spanish variants, number words, durations, unknown input |
 | `AppUiTest` | Drives the real UI by tapping drawn labels: navigation to every screen and back, preset and custom timers, ringing overlay Stop/+1, idle return (except a running countdown), shopping, settings, 12 h clock, typed commands |
 
+| `JsonTest` | Parsing/writing, escapes, Unicode, ordering |
+| `WebSocketClientTest` | Real round-trip against an in-process server: handshake, 16-bit lengths, binary frames, ping/pong, fragmentation, close; refused upgrade does not leak the URL/key |
+| `LiveSessionTest` | Gemini setup message shape, audio gating until set-up completes, transcripts, interruption flush, tool calls answered with ids, goAway, bad-key close reason |
+| `HouseholdToolsTest` | Every assistant tool, ambiguous timer handling, Spotify missing, bad input |
+
 Run: `gradle :app:testDebugUnitTest`. CI publishes the HTML report as the
 `reports` artifact.
 
@@ -32,6 +37,16 @@ Run: `gradle :app:testDebugUnitTest`. CI publishes the HTML report as the
    during boot).
 5. Settings → Theme → Night: the screen visibly dims. Auto restores brightness.
 6. Airplane mode: everything above still works.
+
+## Voice and music checks on a phone
+
+1. Add a Gemini key in Settings. Tap the mic: "Set a pasta timer for 12 minutes"
+   → a Pasta timer appears. "¿Cuánto le queda a la pasta?" → Spanish reply.
+2. Interrupt Gemini mid-sentence by speaking: it stops and listens.
+3. Stay silent for 20 s: the conversation closes and the mic indicator goes.
+4. Enter a wrong key: the Ask screen says Gemini rejected it.
+5. With Spotify Free installed: "play Wonderwall by Oasis". Note whether
+   Spotify plays that exact song or a radio, and whether the display comes back.
 
 ## Not yet verified
 

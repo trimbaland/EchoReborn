@@ -21,7 +21,10 @@ app/src/main/java/org/echoreborn/display/
 │   ├── timers/                TimerBook, NamedTimer: wall-clock based, serialisable
 │   ├── shopping/              ShoppingList: accent-aware de-duplication
 │   ├── settings/              Settings: clock, language, theme override/schedule, brightness, idle
-│   ├── voice/                 CommandParser: offline EN/ES intents (timers, shopping)
+│   ├── voice/                 CommandParser: offline EN/ES intents (timers, shopping, songs)
+│   ├── assistant/             Gemini Live: LiveSession protocol, HouseholdTools, prompt, VoicePort
+│   ├── music/                 MusicPort (implemented by SpotifyMusic on Android)
+│   ├── net/                   WebSocketClient: RFC 6455, TLS with hostname verification
 │   ├── ui/                    AppUi (screens, navigation, touch), Painter, Icons, I18n
 │   └── util/                  Codec: tab-separated record encoding for persistence
 ├── MainActivity.java          Hosts DisplayView; immersive; brightness; text entry dialogs
@@ -30,7 +33,9 @@ app/src/main/java/org/echoreborn/display/
 ├── Store.java                 Process-wide state + SharedPreferences persistence
 ├── TimerAlarms.java           One AlarmManager.setAlarmClock per running timer
 ├── TimerAlarmReceiver.java    Alarm, boot, package-replaced and clock-change broadcasts
-└── TimerRingService.java      Foreground service: alarm sound + full-screen notification
+├── TimerRingService.java      Foreground service: alarm sound + full-screen notification
+├── VoiceController.java       Mic 16 kHz → Gemini → speaker 24 kHz; AEC, ducking, idle shut-off
+└── SpotifyMusic.java          Spotify "play from search" hand-off + media keys
 tools/preview/                 Java2D Painter + renderer for 960×480 PNG previews
 tools/emulator/capture.sh      Emulator screenshot + resource capture (CI)
 ```
@@ -60,6 +65,20 @@ tools/emulator/capture.sh      Emulator screenshot + resource capture (CI)
   empty house is not rung at forever) and posts a full-screen notification.
   The on-screen alert stays until Stop or +1 min.
 - The UI also completes due timers on every frame, in case an alarm is late.
+
+## Voice assistant (Gemini Live)
+
+```
+mic ─16 kHz PCM─▶ LiveSession ─WebSocket (wss, API key)─▶ Gemini Live API
+speaker ◀─24 kHz PCM── LiveSession ◀─ audio, transcripts, tool calls ─┘
+                          │
+                          └─ tool calls ─▶ HouseholdTools (main thread) ─▶ timers / list / Spotify
+```
+
+- No SDK: a small WebSocket client and JSON codec keep the APK dependency-free.
+- Network sends run on one background thread; tool calls run on the main
+  thread, then their results are sent back with the call ids.
+- Typed commands and the offline parser still work with no key or no internet.
 
 ## Theme and brightness
 

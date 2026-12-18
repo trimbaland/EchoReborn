@@ -7,4 +7,11 @@
 | actions/checkout, setup-java, upload-artifact; gradle/actions/setup-gradle | CI | MIT |
 | ReactiveCircus/android-emulator-runner | Manual emulator screenshot workflow | Apache 2.0 |
 
+External services (runtime, opt-in, configured on the device):
+
+| Service | Use | Terms |
+|---|---|---|
+| Google Gemini API (Live) | Voice assistant | Google's Gemini API terms; free tier may use data to improve Google products |
+| Spotify app (free account) | Music, via Android's play-from-search request | Spotify's terms; ads and on-demand limits apply |
+
 The shipped APK has no third-party code dependencies.
