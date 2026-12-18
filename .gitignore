@@ -1,0 +1,23 @@
+# Gradle / Android
+.gradle/
+build/
+local.properties
+captures/
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# Preview renderer output
+tools/preview/out/
+
+# Never commit secrets or household data
+secrets.properties
+*.env
+.env*
+household.*

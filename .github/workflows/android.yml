@@ -1,21 +1,71 @@
-name: Android debug APK
-on: [push, workflow_dispatch]
+name: Android build
+
+on:
+  push:
+    branches: [main, 'mvp/**']
+    paths-ignore: ['**.md', 'docs/**']
+  pull_request:
+  workflow_dispatch:
+
 permissions:
   contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - run: gradle :app:assembleDebug --no-daemon
+
+      - name: Core must stay Android-free
+        run: |
+          if grep -rn "import android\." app/src/main/java/org/echoreborn/display/core; then
+            echo "core/ must not import android.*"; exit 1; fi
+
+      - name: Unit tests
+        run: gradle :app:testDebugUnitTest --no-daemon
+
+      - name: Assemble debug APK
+        run: gradle :app:assembleDebug --no-daemon
+
+      - name: Lint (report only)
+        run: gradle :app:lintDebug --no-daemon
+
+      - name: APK size
+        run: |
+          ls -l app/build/outputs/apk/debug/app-debug.apk
+          echo "APK bytes: $(stat -c%s app/build/outputs/apk/debug/app-debug.apk)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Render 960x480 design previews (JVM, same drawing code)
+        run: tools/preview/render.sh
+
       - uses: actions/upload-artifact@v4
         with:
-          name: echo-reborn-debug
+          name: echo-reborn-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reports
+          path: |
+            app/build/reports/tests/
+            app/build/reports/lint-results-debug.html
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: design-previews-960x480
+          path: tools/preview/out/
