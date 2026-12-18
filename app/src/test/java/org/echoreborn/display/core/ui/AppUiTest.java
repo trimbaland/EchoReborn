@@ -1,5 +1,8 @@
 package org.echoreborn.display.core.ui;
 
+import org.echoreborn.display.core.assistant.LiveSession;
+import org.echoreborn.display.core.assistant.VoicePort;
+import org.echoreborn.display.core.music.MusicPort;
 import org.echoreborn.display.core.settings.Settings;
 import org.echoreborn.display.core.shopping.ShoppingList;
 import org.echoreborn.display.core.theme.Palette;
@@ -55,6 +58,10 @@ public class AppUiTest {
         @Override public void requestRedraw() { }
         @Override public boolean systemUses24h() { return true; }
         @Override public boolean systemSpanish() { return false; }
+        String keyStatus = "";
+        int keyEdits;
+        @Override public String geminiKeyStatus() { return keyStatus; }
+        @Override public void editGeminiKey() { keyEdits++; }
     }
 
     private FakeHost host;
@@ -227,5 +234,86 @@ public class AppUiTest {
         draw();
         assertTrue(p.has("7:05"));
         assertTrue(p.has("pm"));
+    }
+
+    static final class FakeVoice implements VoicePort {
+        boolean configured = true;
+        LiveSession.State state = LiveSession.State.OFF;
+        int starts, stops;
+        @Override public boolean configured() { return configured; }
+        @Override public LiveSession.State state() { return state; }
+        @Override public String userText() { return ""; }
+        @Override public String replyText() { return ""; }
+        @Override public String error() { return ""; }
+        @Override public void start() { starts++; state = LiveSession.State.LISTENING; }
+        @Override public void stop() { stops++; state = LiveSession.State.OFF; }
+        @Override public void sendText(String text) { }
+    }
+
+    static final class FakeMusic implements MusicPort {
+        String title = "", artist = "";
+        int pauses;
+        @Override public boolean available() { return true; }
+        @Override public String appName() { return "Spotify"; }
+        @Override public boolean playSong(String t, String a) { title = t; artist = a; return true; }
+        @Override public void play() { }
+        @Override public void pause() { pauses++; }
+        @Override public void next() { }
+        @Override public void previous() { }
+        @Override public String lastRequest() { return artist.isEmpty() ? title : title + " — " + artist; }
+    }
+
+    @Test public void homeMicStartsGeminiAndConversationKeepsScreenOpen() {
+        FakeVoice v = new FakeVoice();
+        ui.setVoice(v);
+        draw();
+        tapText("Ask");
+        assertEquals(AppUi.Screen.VOICE, ui.screen());
+        assertEquals(1, v.starts);
+        assertTrue(p.has("Listening…"));
+        host.now += 5 * 60_000; // idle, but a live conversation keeps the screen
+        draw();
+        assertEquals(AppUi.Screen.VOICE, ui.screen());
+        ui.tap(480, 176);
+        draw();
+        assertTrue(v.stops >= 1);
+    }
+
+    @Test public void unconfiguredVoiceLeadsToSettingsAndKeyEntry() {
+        FakeVoice v = new FakeVoice();
+        v.configured = false;
+        ui.setVoice(v);
+        draw();
+        tapText("Ask");
+        assertEquals(0, v.starts);
+        assertTrue(p.has("Gemini isn't set up yet"));
+        tapText("Open settings");
+        assertEquals(AppUi.Screen.SETTINGS, ui.screen());
+        assertTrue(p.has("Not set"));
+        tapText("Add");
+        assertEquals(1, host.keyEdits);
+    }
+
+    @Test public void musicScreenAndTypedSongRequests() {
+        FakeMusic m = new FakeMusic();
+        ui.setMusic(m);
+        draw();
+        tapText("Music");
+        assertTrue(p.has("Nothing requested yet"));
+        host.nextText = "Mediterráneo de Joan Manuel Serrat";
+        tapText("Request a song");
+        assertEquals("Mediterráneo", m.title);
+        assertEquals("Joan Manuel Serrat", m.artist);
+        assertTrue(p.has("Mediterráneo — Joan Manuel Serrat"));
+
+        assertEquals("Asking Spotify for Wonderwall — Oasis", ui.runCommand("play Wonderwall by Oasis"));
+        assertEquals("Hecho", ui.runCommand("para la música"));
+        assertEquals(1, m.pauses);
+    }
+
+    @Test public void songRequestsWithoutSpotifySayWhatIsNeeded() {
+        assertEquals("Install Spotify (free) to request songs", ui.runCommand("play Wonderwall by Oasis"));
+        tapText("Music");
+        assertTrue(p.has("Spotify isn't installed"));
     }
 }

@@ -1,5 +1,8 @@
 package org.echoreborn.preview;
 
+import org.echoreborn.display.core.assistant.LiveSession;
+import org.echoreborn.display.core.assistant.VoicePort;
+import org.echoreborn.display.core.music.MusicPort;
 import org.echoreborn.display.core.settings.Settings;
 import org.echoreborn.display.core.shopping.ShoppingList;
 import org.echoreborn.display.core.timers.TimerBook;
@@ -35,6 +38,35 @@ public final class RenderPreviews {
         @Override public void requestRedraw() { }
         @Override public boolean systemUses24h() { return true; }
         @Override public boolean systemSpanish() { return spanish; }
+        @Override public String geminiKeyStatus() { return "••••x7Qa"; }
+        @Override public void editGeminiKey() { }
+    }
+
+    /** Static voice state for previews. */
+    static final class FakeVoice implements VoicePort {
+        LiveSession.State state = LiveSession.State.OFF;
+        String user = "", reply = "", error = "";
+        boolean configured = true;
+        @Override public boolean configured() { return configured; }
+        @Override public LiveSession.State state() { return state; }
+        @Override public String userText() { return user; }
+        @Override public String replyText() { return reply; }
+        @Override public String error() { return error; }
+        @Override public void start() { }
+        @Override public void stop() { }
+        @Override public void sendText(String text) { }
+    }
+
+    static final class FakeMusic implements MusicPort {
+        String last = "";
+        @Override public boolean available() { return true; }
+        @Override public String appName() { return "Spotify"; }
+        @Override public boolean playSong(String title, String artist) { last = artist.isEmpty() ? title : title + " — " + artist; return true; }
+        @Override public void play() { }
+        @Override public void pause() { }
+        @Override public void next() { }
+        @Override public void previous() { }
+        @Override public String lastRequest() { return last; }
     }
 
     private final File fontDir, outDir;
@@ -121,13 +153,35 @@ public final class RenderPreviews {
         render("07-settings-day", settingsUi, W, H);
 
         AppUi voice = ui(new FakeHost(at(13, 5)), false);
+        FakeVoice off = new FakeVoice();
+        off.configured = false;
+        voice.setVoice(off);
         voice.show(AppUi.Screen.VOICE);
-        voice.runCommand("Pon un temporizador de diez minutos para la pasta");
-        render("08-voice-test-day", voice, W, H);
+        render("08-voice-not-set-up-day", voice, W, H);
+
+        AppUi live = ui(new FakeHost(at(19, 30)), false);
+        FakeVoice fv = new FakeVoice();
+        fv.state = LiveSession.State.SPEAKING;
+        fv.user = "¿Cuánto tiempo hay que cocer un huevo pasado por agua?";
+        fv.reply = "Unos seis minutos en agua hirviendo, y luego pásalo un momento por agua fría. ¿Te pongo un temporizador de seis minutos?";
+        live.setVoice(fv);
+        live.show(AppUi.Screen.VOICE);
+        render("08-voice-speaking-evening", live, W, H);
+        fv.state = LiveSession.State.LISTENING;
+        fv.user = "";
+        fv.reply = "";
+        live.settings.themeOverride = 1;
+        render("08-voice-listening-day", live, W, H);
 
         AppUi music = ui(new FakeHost(at(13, 5)), false);
         music.show(AppUi.Screen.MUSIC);
-        render("09-music-placeholder-day", music, W, H);
+        render("09-music-no-spotify-day", music, W, H);
+        FakeMusic fm = new FakeMusic();
+        fm.playSong("Mediterráneo", "Joan Manuel Serrat");
+        AppUi music2 = ui(new FakeHost(at(19, 30)), false);
+        music2.setMusic(fm);
+        music2.show(AppUi.Screen.MUSIC);
+        render("09-music-spotify-evening", music2, W, H);
 
         // Ringing: two timers finish together, at night.
         FakeHost nightHost = new FakeHost(at(23, 10));

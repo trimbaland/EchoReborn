@@ -18,6 +18,9 @@ public final class I18n {
     public final String clock, auto, h24, h12, language, theme, morning, day, evening, night;
     public final String schedule, starts, nightBrightness, veryLow, low, medium, returnToClock, about;
     public final String[] presetNames;
+    public final String geminiOffTitle, geminiOffBody, openSettings, tapToTalk, connecting, listening, speaking, tapToStop, typeInstead;
+    public final String spotifyMissingTitle, spotifyMissingBody, requestSong, requestSongTitle, requestSongHint, musicSubtitle, musicAskHint, nothingRequested;
+    public final String geminiKey, geminiModel, notSet, setKey, changeKey, music2;
 
     private I18n(boolean es) {
         spanish = es;
@@ -87,7 +90,30 @@ public final class I18n {
         low = es ? "Bajo" : "Low";
         medium = es ? "Medio" : "Medium";
         returnToClock = es ? "Volver al reloj" : "Return to clock";
-        about = es ? "Echo Reborn · todo local, sin cuentas" : "Echo Reborn · fully local, no accounts";
+        about = es ? "Echo Reborn · los datos se quedan en este dispositivo" : "Echo Reborn · data stays on this device";
+        geminiOffTitle = es ? "Gemini aún no está configurado" : "Gemini isn't set up yet";
+        geminiOffBody = es ? "Añade una clave gratuita de Google AI Studio en Ajustes." : "Add a free Google AI Studio API key in Settings.";
+        openSettings = es ? "Abrir ajustes" : "Open settings";
+        tapToTalk = es ? "Toca para hablar" : "Tap to talk";
+        connecting = es ? "Conectando…" : "Connecting…";
+        listening = es ? "Escuchando…" : "Listening…";
+        speaking = es ? "Hablando" : "Speaking";
+        tapToStop = es ? "Toca para terminar" : "Tap to finish";
+        typeInstead = es ? "Escribir" : "Type instead";
+        spotifyMissingTitle = es ? "Spotify no está instalado" : "Spotify isn't installed";
+        spotifyMissingBody = es ? "Instala Spotify (gratis) e inicia sesión para pedir canciones." : "Install the free Spotify app and sign in to request songs.";
+        requestSong = es ? "Pedir una canción" : "Request a song";
+        requestSongTitle = es ? "Canción (y artista)" : "Song (and artist)";
+        requestSongHint = es ? "Mediterráneo de Serrat" : "Wonderwall by Oasis";
+        musicSubtitle = es ? "Spotify · cuenta gratuita" : "Spotify · free account";
+        musicAskHint = es ? "O pídeselo a Gemini: «pon Mediterráneo de Serrat»" : "Or ask Gemini: “play Wonderwall by Oasis”";
+        nothingRequested = es ? "Nada pedido todavía" : "Nothing requested yet";
+        geminiKey = es ? "Clave de Gemini" : "Gemini API key";
+        geminiModel = es ? "Modelo de Gemini" : "Gemini model";
+        notSet = es ? "Sin configurar" : "Not set";
+        setKey = es ? "Añadir" : "Add";
+        changeKey = es ? "Cambiar" : "Change";
+        music2 = es ? "Música" : "Music";
         presetNames = es
                 ? new String[]{"Pasta", "Arroz", "Huevos", "Horno", "Té", "Pan"}
                 : new String[]{"Pasta", "Rice", "Eggs", "Oven", "Tea", "Bread"};
@@ -125,6 +151,18 @@ public final class I18n {
 
     public String added(String items) {
         return spanish ? "Añadido a la compra: " + items : "Added to the list: " + items;
+    }
+
+    public String playing(String what) {
+        return spanish ? "Pidiendo a Spotify: " + what : "Asking Spotify for " + what;
+    }
+
+    public String noMusicApp() {
+        return spanish ? "Instala Spotify (gratis) para pedir canciones" : "Install Spotify (free) to request songs";
+    }
+
+    public String musicDone() {
+        return spanish ? "Hecho" : "Done";
     }
 
     public String noSuchTimer() {

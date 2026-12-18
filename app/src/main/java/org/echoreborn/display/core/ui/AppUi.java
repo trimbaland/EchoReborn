@@ -1,5 +1,9 @@
 package org.echoreborn.display.core.ui;
 
+import org.echoreborn.display.core.assistant.HouseholdTools;
+import org.echoreborn.display.core.assistant.LiveSession;
+import org.echoreborn.display.core.assistant.VoicePort;
+import org.echoreborn.display.core.music.MusicPort;
 import org.echoreborn.display.core.settings.Settings;
 import org.echoreborn.display.core.shopping.ShoppingList;
 import org.echoreborn.display.core.theme.Colors;
@@ -41,6 +45,10 @@ public final class AppUi {
         void requestRedraw();
         boolean systemUses24h();
         boolean systemSpanish();
+        /** "Not set" or a masked hint such as "••••a1b2". Never the key itself. */
+        String geminiKeyStatus();
+        /** Opens secure entry for the Gemini API key. */
+        void editGeminiKey();
     }
 
     public interface TextCallback { void onText(String text); }
@@ -70,6 +78,8 @@ public final class AppUi {
     private long draftSeconds = 0;
     private String voiceResult = "";
     private boolean voiceOk;
+    private VoicePort voice = VoicePort.NONE;
+    private MusicPort music = MusicPort.NONE;
 
     static final float PAD = 56;
     static final float HEADER = 100;
@@ -86,6 +96,35 @@ public final class AppUi {
     }
 
     public Screen screen() { return screen; }
+
+    public void setVoice(VoicePort v) { voice = v == null ? VoicePort.NONE : v; }
+
+    public void setMusic(MusicPort m) { music = m == null ? MusicPort.NONE : m; }
+
+    public MusicPort music() { return music; }
+
+    /** State the assistant's tools act on. */
+    public HouseholdTools.Household household() {
+        return new HouseholdTools.Household() {
+            @Override public TimerBook timers() { return timers; }
+            @Override public ShoppingList shopping() { return shopping; }
+            @Override public MusicPort music() { return music; }
+            @Override public long now() { return host.now(); }
+            @Override public void timersChanged() { host.timersChanged(); host.requestRedraw(); }
+            @Override public void shoppingChanged() { host.shoppingChanged(); host.requestRedraw(); }
+        };
+    }
+
+    private boolean voiceActive() {
+        LiveSession.State st = voice.state();
+        return st == LiveSession.State.CONNECTING || st == LiveSession.State.LISTENING || st == LiveSession.State.SPEAKING;
+    }
+
+    /** Home mic button / wake action: open the assistant and start listening. */
+    public void talk() {
+        show(Screen.VOICE);
+        if (voice.configured() && !voiceActive()) voice.start();
+    }
 
     public void setTimeZone(TimeZone tz) { this.timeZone = tz; }
 
@@ -159,7 +198,8 @@ public final class AppUi {
         long now = host.now();
         if (!timers.completeDue(now).isEmpty()) host.timersChanged();
         if (screen != Screen.HOME && !timers.anyRinging()) {
-            boolean persistent = screen == Screen.TIMERS && timers.anyRunning();
+            boolean persistent = (screen == Screen.TIMERS && timers.anyRunning())
+                    || (screen == Screen.VOICE && voiceActive());
             if (!persistent && now - lastInteraction >= settings.idleReturnSeconds * 1000L) {
                 screen = Screen.HOME;
             }
@@ -290,7 +330,7 @@ public final class AppUi {
                 case NEW_TIMER: drawNewTimer(p, c); break;
                 case SHOPPING: drawShopping(p, c); break;
                 case SETTINGS: drawSettings(p, c); break;
-                case MUSIC: drawPlaceholder(p, c, Icons.Icon.MUSIC, i18n().musicTitle, i18n().musicBody, i18n().musicNext); break;
+                case MUSIC: drawMusic(p, c); break;
                 case LIGHTS: drawPlaceholder(p, c, Icons.Icon.BULB, i18n().lightsTitle, i18n().lightsBody, i18n().lightsNext); break;
                 case VOICE: drawVoice(p, c); break;
             }
@@ -480,7 +520,7 @@ public final class AppUi {
             String label = Draw.fit(p, labels[i], 20, Painter.Weight.REGULAR, 0.03f, cell - 12);
             p.text(label, cx, labelY, 20, Painter.Weight.REGULAR, c.muted, Painter.CENTER, 0.03f);
             final Screen d = dest[i];
-            hitPlain(l, 346, r, 468, () -> show(d));
+            hitPlain(l, 346, r, 468, mic ? this::talk : () -> show(d));
         }
     }
 
@@ -754,7 +794,7 @@ public final class AppUi {
         int si = Screen.SETTINGS.ordinal();
         float top = HEADER + 4, rowH = 80;
         String[] themes = t.themeNames();
-        int rows = 9;
+        int rows = 11;
         maxScroll[si] = Math.max(0, rows * rowH + 40 - (H - top));
         scroll[si] = Math.min(scroll[si], maxScroll[si]);
         p.save();
@@ -770,6 +810,18 @@ public final class AppUi {
         y = settingRow(p, c, y, rowH, top, t.language, (cy) -> segmented(p, c, r, cy,
                 new String[]{t.auto, "English", "Español"}, settings.language.ordinal(), i -> {
                     settings.language = Settings.Language.values()[i];
+                    host.settingsChanged();
+                }));
+        y = settingRow(p, c, y, rowH, top, t.geminiKey, (cy) -> {
+            String status = host.geminiKeyStatus();
+            boolean set = status != null && !status.isEmpty();
+            float l = pillRight(p, c, r, cy, set ? t.changeKey : t.setKey, null, PillStyle.OUTLINE,
+                    set ? c.hairline : c.accent, host::editGeminiKey);
+            p.text(set ? status : t.notSet, l - 20, cy + 8, 22, Painter.Weight.REGULAR, c.muted, Painter.RIGHT, 0.02f);
+        });
+        y = settingRow(p, c, y, rowH, top, t.geminiModel, (cy) -> segmented(p, c, r, cy,
+                Settings.ASSISTANT_MODEL_LABELS, settings.assistantModel, i -> {
+                    settings.assistantModel = i;
                     host.settingsChanged();
                 }));
         y = settingRow(p, c, y, rowH, top, t.theme, (cy) -> segmented(p, c, r, cy,
@@ -811,7 +863,7 @@ public final class AppUi {
                     settings.idleReturnSeconds = Settings.IDLE_CHOICES[i];
                     host.settingsChanged();
                 }));
-        p.text(t.about + " · v0.2.0", PAD, y + 34, 20, Painter.Weight.REGULAR, c.muted, Painter.LEFT, 0.02f);
+        p.text(t.about + " · v0.3.0", PAD, y + 34, 20, Painter.Weight.REGULAR, c.muted, Painter.LEFT, 0.02f);
         p.restore();
         drawScrollbar(p, c, si, top);
     }
@@ -843,20 +895,158 @@ public final class AppUi {
 
     private void drawVoice(Painter p, Palette c) {
         I18n t = i18n();
-        header(p, c, t.voiceTitle, null, Screen.HOME);
-        p.text(t.voiceBody, W / 2, 168, 24, Painter.Weight.REGULAR, c.muted, Painter.CENTER, 0.01f);
-        float w = 320;
-        pill(p, c, W / 2 - w / 2, 196, W / 2 + w / 2, 260, t.typeCommand, Icons.Icon.MIC, PillStyle.OUTLINE, c.champagne,
-                () -> host.requestText(t.commandTitle, t.commandHint, "", text -> {
-                    runCommand(text);
-                    host.requestRedraw();
-                }));
-        if (!voiceResult.isEmpty()) {
-            String line = Draw.fit(p, voiceResult, 28, Painter.Weight.REGULAR, 0.005f, W - 2 * PAD);
-            p.text(line, W / 2, 330, 28, Painter.Weight.REGULAR, voiceOk ? c.sage : c.terracotta, Painter.CENTER, 0.005f);
+        header(p, c, t.voiceTitle, voice.configured() ? "Gemini" : null, Screen.HOME);
+
+        if (!voice.configured()) {
+            Icons.draw(p, Icons.Icon.MIC, W / 2, 168, 52, 2f, c.accent);
+            p.text(t.geminiOffTitle, W / 2, 248, 30, Painter.Weight.LIGHT, c.text, Painter.CENTER, 0.005f);
+            p.text(t.geminiOffBody, W / 2, 284, 22, Painter.Weight.REGULAR, c.muted, Painter.CENTER, 0.02f);
+            float w1 = 240, w2 = 260, gap = 20, x = W / 2 - (w1 + w2 + gap) / 2;
+            pill(p, c, x, 318, x + w1, 378, t.openSettings, null, PillStyle.OUTLINE, c.accent, () -> show(Screen.SETTINGS));
+            pill(p, c, x + w1 + gap, 318, x + w1 + gap + w2, 378, t.typeCommand, null, PillStyle.QUIET, c.hairline, this::typeLocalCommand);
+            if (!voiceResult.isEmpty()) {
+                p.text(Draw.fit(p, voiceResult, 24, Painter.Weight.REGULAR, 0.005f, W - 2 * PAD), W / 2, 432, 24,
+                        Painter.Weight.REGULAR, voiceOk ? c.sage : c.terracotta, Painter.CENTER, 0.005f);
+            }
+            return;
         }
-        p.text(Draw.fit(p, t.voiceExamples, 20, Painter.Weight.REGULAR, 0.01f, W - 2 * PAD),
-                W / 2, 420, 20, Painter.Weight.REGULAR, c.muted, Painter.CENTER, 0.01f);
+
+        LiveSession.State st = voice.state();
+        boolean active = voiceActive();
+        int ring;
+        String label;
+        switch (st) {
+            case CONNECTING: ring = c.champagne; label = t.connecting; break;
+            case LISTENING: ring = c.champagne; label = t.listening; break;
+            case SPEAKING: ring = c.sage; label = t.speaking; break;
+            case ERROR: ring = c.terracotta; label = voice.error(); break;
+            default: ring = c.accent; label = t.tapToTalk;
+        }
+        float cx = W / 2, cy = 176, r = 58;
+        pressedBg(p, c, cx - r, cy - r, cx + r, cy + r, r);
+        if (st == LiveSession.State.LISTENING || st == LiveSession.State.SPEAKING) {
+            p.circle(cx, cy, r, 0, Colors.withAlpha(ring, 0.16f));
+        }
+        p.circle(cx, cy, r, active ? 3f : 1.6f, ring);
+        Icons.draw(p, Icons.Icon.MIC, cx, cy, 46, 2.3f,
+                active ? ring : c.text);
+        hit(cx - r, cy - r, cx + r, cy + r, r, () -> {
+            if (voiceActive()) voice.stop(); else voice.start();
+        });
+        p.text(Draw.fit(p, label, 24, Painter.Weight.REGULAR, 0.02f, W - 2 * PAD), cx, cy + r + 40, 24,
+                Painter.Weight.REGULAR, st == LiveSession.State.ERROR ? c.terracotta : c.muted, Painter.CENTER, 0.02f);
+
+        // Transcript: what was heard (muted), then the reply (two lines max, most recent words).
+        String heard = voice.userText();
+        String reply = voice.replyText();
+        if (!heard.isEmpty()) {
+            p.text(tail(p, "“" + heard + "”", 22, W - 2 * PAD), cx, 316, 22, Painter.Weight.REGULAR, c.muted, Painter.CENTER, 0.01f);
+        }
+        if (!reply.isEmpty()) {
+            List<String> lines = wrapTail(p, reply, 27, W - 2 * PAD, 2);
+            float y = 358;
+            for (String line : lines) {
+                p.text(line, cx, y, 27, Painter.Weight.REGULAR, c.text, Painter.CENTER, 0.005f);
+                y += 36;
+            }
+        } else if (!voiceResult.isEmpty() && !active) {
+            p.text(Draw.fit(p, voiceResult, 24, Painter.Weight.REGULAR, 0.005f, W - 2 * PAD), cx, 374, 24,
+                    Painter.Weight.REGULAR, voiceOk ? c.sage : c.terracotta, Painter.CENTER, 0.005f);
+        }
+        pillRight(p, c, W - PAD, 448, t.typeInstead, null, PillStyle.QUIET, c.hairline, () -> {
+            if (voiceActive()) {
+                host.requestText(t.commandTitle, t.commandHint, "", text -> voice.sendText(text));
+            } else {
+                typeLocalCommand();
+            }
+        });
+    }
+
+    private void typeLocalCommand() {
+        I18n t = i18n();
+        host.requestText(t.commandTitle, t.commandHint, "", text -> {
+            runCommand(text);
+            host.requestRedraw();
+        });
+    }
+
+    /** Keeps the end of a string that does not fit (latest words matter most). */
+    private static String tail(Painter p, String s, float size, float maxW) {
+        if (p.measure(s, size, Painter.Weight.REGULAR, 0.01f) <= maxW) return s;
+        int start = 0;
+        while (start < s.length() && p.measure("…" + s.substring(start), size, Painter.Weight.REGULAR, 0.01f) > maxW) start++;
+        return "…" + s.substring(start).trim();
+    }
+
+    /** Word-wraps and returns at most maxLines, keeping the most recent text. */
+    private static List<String> wrapTail(Painter p, String s, float size, float maxW, int maxLines) {
+        List<String> lines = new ArrayList<>();
+        StringBuilder cur = new StringBuilder();
+        for (String word : s.trim().split("\\s+")) {
+            String cand = cur.length() == 0 ? word : cur + " " + word;
+            if (p.measure(cand, size, Painter.Weight.REGULAR, 0.005f) > maxW && cur.length() > 0) {
+                lines.add(cur.toString());
+                cur = new StringBuilder(word);
+            } else {
+                cur = new StringBuilder(cand);
+            }
+        }
+        if (cur.length() > 0) lines.add(cur.toString());
+        if (lines.size() <= maxLines) return lines;
+        List<String> out = new ArrayList<>(lines.subList(lines.size() - maxLines, lines.size()));
+        out.set(0, "…" + out.get(0));
+        return out;
+    }
+
+    // ---- music
+
+    private void drawMusic(Painter p, Palette c) {
+        I18n t = i18n();
+        header(p, c, t.music2, music.available() ? t.musicSubtitle : null, Screen.HOME);
+        if (!music.available()) {
+            drawPlaceholderBody(p, c, Icons.Icon.MUSIC, t.spotifyMissingTitle, t.spotifyMissingBody);
+            return;
+        }
+        String last = music.lastRequest();
+        Icons.draw(p, Icons.Icon.MUSIC, W / 2, 150, 40, 2f, c.accent);
+        p.text(Draw.fit(p, last.isEmpty() ? t.nothingRequested : last, 34, Painter.Weight.LIGHT, 0, W - 2 * PAD),
+                W / 2, 222, 34, Painter.Weight.LIGHT, last.isEmpty() ? c.muted : c.text, Painter.CENTER, 0);
+
+        // Transport controls.
+        float cy = 290, gap = 96;
+        iconButton(p, c, W / 2 - gap * 1.5f, cy, Icons.Icon.SKIP_PREV, 24, c.text, true, music::previous);
+        iconButton(p, c, W / 2 - gap * 0.5f, cy, Icons.Icon.PLAY, 24, c.text, true, music::play);
+        iconButton(p, c, W / 2 + gap * 0.5f, cy, Icons.Icon.PAUSE, 24, c.text, true, music::pause);
+        iconButton(p, c, W / 2 + gap * 1.5f, cy, Icons.Icon.SKIP_NEXT, 24, c.text, true, music::next);
+
+        float w = 300;
+        pill(p, c, W / 2 - w / 2, 344, W / 2 + w / 2, 404, t.requestSong, Icons.Icon.PLUS, PillStyle.OUTLINE, c.accent,
+                () -> host.requestText(t.requestSongTitle, t.requestSongHint, "", this::requestSongText));
+        p.text(Draw.fit(p, t.musicAskHint, 20, Painter.Weight.REGULAR, 0.01f, W - 2 * PAD), W / 2, 446, 20,
+                Painter.Weight.REGULAR, c.muted, Painter.CENTER, 0.01f);
+    }
+
+    /** Typed song request: "Title by Artist", "Title de Artista", "Title - Artist" or just a title. */
+    void requestSongText(String text) {
+        String s = text.trim();
+        String title = s, artist = "";
+        String[] seps = {" - ", " – ", " — ", " by ", " de "};
+        for (String sep : seps) {
+            int i = s.toLowerCase(Locale.ROOT).lastIndexOf(sep);
+            if (i > 0) {
+                title = s.substring(0, i).trim();
+                artist = s.substring(i + sep.length()).trim();
+                break;
+            }
+        }
+        if (!title.isEmpty()) music.playSong(title, artist);
+        host.requestRedraw();
+    }
+
+    private void drawPlaceholderBody(Painter p, Palette c, Icons.Icon icon, String body, String next) {
+        Icons.draw(p, icon, W / 2, 200, 60, 2f, c.accent);
+        p.text(body, W / 2, 290, 28, Painter.Weight.LIGHT, c.text, Painter.CENTER, 0.005f);
+        p.text(next, W / 2, 330, 22, Painter.Weight.REGULAR, c.muted, Painter.CENTER, 0.02f);
     }
 
     /**
@@ -916,6 +1106,31 @@ public final class AppUi {
                 }
                 host.shoppingChanged();
                 voiceResult = t.added(String.join(", ", added));
+                break;
+            }
+            case PLAY_SONG: {
+                if (!music.available()) {
+                    voiceOk = false;
+                    voiceResult = t.noMusicApp();
+                } else {
+                    music.playSong(cmd.name, cmd.artist);
+                    voiceResult = t.playing(music.lastRequest());
+                }
+                break;
+            }
+            case MUSIC_CONTROL: {
+                if (!music.available()) {
+                    voiceOk = false;
+                    voiceResult = t.noMusicApp();
+                    break;
+                }
+                switch (cmd.action) {
+                    case PLAY: music.play(); break;
+                    case PAUSE: music.pause(); break;
+                    case NEXT: music.next(); break;
+                    default: music.previous();
+                }
+                voiceResult = t.musicDone();
                 break;
             }
             default:
