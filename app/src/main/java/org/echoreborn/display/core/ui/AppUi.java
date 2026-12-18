@@ -1,0 +1,968 @@
+package org.echoreborn.display.core.ui;
+
+import org.echoreborn.display.core.settings.Settings;
+import org.echoreborn.display.core.shopping.ShoppingList;
+import org.echoreborn.display.core.theme.Colors;
+import org.echoreborn.display.core.theme.Palette;
+import org.echoreborn.display.core.theme.ThemeSchedule;
+import org.echoreborn.display.core.timers.Durations;
+import org.echoreborn.display.core.timers.NamedTimer;
+import org.echoreborn.display.core.timers.TimerBook;
+import org.echoreborn.display.core.voice.Command;
+import org.echoreborn.display.core.voice.CommandParser;
+
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+import java.util.TimeZone;
+import java.util.function.IntConsumer;
+
+/**
+ * The whole interface: state, navigation, drawing and touch handling. Pure
+ * Java; the Android layer supplies a {@link Painter}, touch events and a
+ * {@link Host} for persistence, alarms and text entry.
+ *
+ * Layout is in logical pixels: 480 tall, width = screen aspect x 480
+ * (960 on the Echo Show 5).
+ */
+public final class AppUi {
+
+    public interface Host {
+        long now();
+        /** Persist timers, reschedule alarms, start/stop the alarm sound as needed. */
+        void timersChanged();
+        void shoppingChanged();
+        /** Persist settings and re-apply brightness. */
+        void settingsChanged();
+        void requestText(String title, String hint, String initial, TextCallback cb);
+        void requestRedraw();
+        boolean systemUses24h();
+        boolean systemSpanish();
+    }
+
+    public interface TextCallback { void onText(String text); }
+
+    public enum Screen { HOME, TIMERS, NEW_TIMER, SHOPPING, SETTINGS, MUSIC, LIGHTS, VOICE }
+
+    // ------------------------------------------------------------------ state
+
+    public final TimerBook timers;
+    public final ShoppingList shopping;
+    public final Settings settings;
+    private final Host host;
+
+    private Screen screen = Screen.HOME;
+    private float W = 960, H = 480;
+    private TimeZone timeZone = TimeZone.getDefault();
+
+    private final List<Hit> hits = new ArrayList<>();
+    private Hit pressed;
+    private float downX, downY;
+    private boolean dragging;
+    private final float[] scroll = new float[Screen.values().length];
+    private final float[] maxScroll = new float[Screen.values().length];
+    private long lastInteraction;
+
+    private String draftName = "";
+    private long draftSeconds = 0;
+    private String voiceResult = "";
+    private boolean voiceOk;
+
+    static final float PAD = 56;
+    static final float HEADER = 100;
+    static final float MIN_TARGET = 64;
+
+    private static final int[] PRESET_MINUTES = {12, 18, 7, 45, 4, 30};
+
+    public AppUi(Host host, TimerBook timers, ShoppingList shopping, Settings settings) {
+        this.host = host;
+        this.timers = timers;
+        this.shopping = shopping;
+        this.settings = settings;
+        this.lastInteraction = host.now();
+    }
+
+    public Screen screen() { return screen; }
+
+    public void setTimeZone(TimeZone tz) { this.timeZone = tz; }
+
+    public void show(Screen s) {
+        screen = s;
+        scroll[s.ordinal()] = 0;
+        lastInteraction = host.now();
+        host.requestRedraw();
+    }
+
+    // ------------------------------------------------------------------ theme & locale
+
+    public Palette palette() {
+        if (settings.themeOverride >= 0) return Palette.get(settings.themeOverride);
+        return Palette.get(ThemeSchedule.phaseAt(minuteOfDay(host.now()), settings.themeStarts));
+    }
+
+    public I18n i18n() {
+        switch (settings.language) {
+            case ES: return I18n.ES;
+            case EN: return I18n.EN;
+            default: return host.systemSpanish() ? I18n.ES : I18n.EN;
+        }
+    }
+
+    private boolean use24h() {
+        switch (settings.clock) {
+            case H24: return true;
+            case H12: return false;
+            default: return host.systemUses24h();
+        }
+    }
+
+    private int minuteOfDay(long now) {
+        Calendar c = Calendar.getInstance(timeZone);
+        c.setTimeInMillis(now);
+        return c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE);
+    }
+
+    private String[] timeParts(long now) {
+        Calendar c = Calendar.getInstance(timeZone);
+        c.setTimeInMillis(now);
+        int h = c.get(Calendar.HOUR_OF_DAY), m = c.get(Calendar.MINUTE);
+        String mm = (m < 10 ? "0" : "") + m;
+        if (use24h()) return new String[]{(h < 10 ? "0" : "") + h + ":" + mm, ""};
+        int h12 = h % 12 == 0 ? 12 : h % 12;
+        String suffix = i18n().spanish ? (h < 12 ? "a. m." : "p. m.") : (h < 12 ? "am" : "pm");
+        return new String[]{h12 + ":" + mm, suffix};
+    }
+
+    private String dateText(long now) {
+        I18n t = i18n();
+        SimpleDateFormat f = new SimpleDateFormat(t.spanish ? "EEEE, d 'de' MMMM" : "EEEE d MMMM", t.locale);
+        f.setTimeZone(timeZone);
+        String s = f.format(new Date(now));
+        return s.substring(0, 1).toUpperCase(t.locale) + s.substring(1);
+    }
+
+    private static String fmtMinutes(int minuteOfDay) {
+        int h = minuteOfDay / 60, m = minuteOfDay % 60;
+        return (h < 10 ? "0" : "") + h + ":" + (m < 10 ? "0" : "") + m;
+    }
+
+    // ------------------------------------------------------------------ timing
+
+    /**
+     * Advances state: completes due timers (in case an alarm was delayed) and
+     * returns to the clock after inactivity. Call before each frame.
+     */
+    public void tick() {
+        long now = host.now();
+        if (!timers.completeDue(now).isEmpty()) host.timersChanged();
+        if (screen != Screen.HOME && !timers.anyRinging()) {
+            boolean persistent = screen == Screen.TIMERS && timers.anyRunning();
+            if (!persistent && now - lastInteraction >= settings.idleReturnSeconds * 1000L) {
+                screen = Screen.HOME;
+            }
+        }
+    }
+
+    /**
+     * Milliseconds until something visible changes. Countdowns tick per second
+     * only while a timer is running and visible; otherwise the clock needs one
+     * redraw per minute. No persistent animation.
+     */
+    public long nextRedrawDelay() {
+        long now = host.now();
+        long toMinute = 60_000 - (now % 60_000) + 20;
+        long delay = toMinute;
+        boolean secondsVisible = timers.anyRunning()
+                && (screen == Screen.HOME || screen == Screen.TIMERS);
+        if (secondsVisible) delay = Math.min(delay, 1000 - (now % 1000) + 10);
+        long next = timers.nextEnd();
+        if (next > 0) delay = Math.min(delay, Math.max(10, next - now + 10));
+        if (screen != Screen.HOME) {
+            long idle = lastInteraction + settings.idleReturnSeconds * 1000L - now;
+            delay = Math.min(delay, Math.max(50, idle + 20));
+        }
+        return Math.max(10, delay);
+    }
+
+    // ------------------------------------------------------------------ touch
+
+    private static final class Hit {
+        final float l, t, r, b, radius;
+        final Runnable action;
+        final boolean highlight;
+
+        Hit(float l, float t, float r, float b, float radius, boolean highlight, Runnable action) {
+            this.l = l; this.t = t; this.r = r; this.b = b;
+            this.radius = radius; this.highlight = highlight; this.action = action;
+        }
+
+        boolean contains(float x, float y) {
+            return x >= l && x <= r && y >= t && y <= b;
+        }
+    }
+
+    /** Registers a touch target, expanded to the minimum target size. */
+    private void hit(float l, float t, float r, float b, float radius, Runnable action) {
+        float cx = (l + r) / 2, cy = (t + b) / 2;
+        float hw = Math.max((r - l) / 2, MIN_TARGET / 2), hh = Math.max((b - t) / 2, MIN_TARGET / 2);
+        hits.add(new Hit(cx - hw, cy - hh, cx + hw, cy + hh, radius, true, action));
+    }
+
+    private void hitPlain(float l, float t, float r, float b, Runnable action) {
+        hits.add(new Hit(l, t, r, b, 0, false, action));
+    }
+
+    private Hit find(float x, float y) {
+        for (int i = hits.size() - 1; i >= 0; i--) if (hits.get(i).contains(x, y)) return hits.get(i);
+        return null;
+    }
+
+    public void onDown(float x, float y) {
+        lastInteraction = host.now();
+        downX = x;
+        downY = y;
+        dragging = false;
+        pressed = find(x, y);
+        host.requestRedraw();
+    }
+
+    public void onMove(float x, float y) {
+        if (!dragging && Math.abs(y - downY) > 14) {
+            dragging = maxScroll[screen.ordinal()] > 0;
+            if (dragging) { pressed = null; downY = y; }
+        }
+        if (dragging) {
+            int i = screen.ordinal();
+            scroll[i] = Math.max(0, Math.min(maxScroll[i], scroll[i] - (y - downY)));
+            downY = y;
+            host.requestRedraw();
+        }
+        if (pressed != null && !pressed.contains(x, y)) { pressed = null; host.requestRedraw(); }
+    }
+
+    public void onUp(float x, float y) {
+        lastInteraction = host.now();
+        Hit h = pressed;
+        pressed = null;
+        if (!dragging && h != null && h.contains(x, y)) h.action.run();
+        dragging = false;
+        host.requestRedraw();
+    }
+
+    public void onCancel() {
+        pressed = null;
+        dragging = false;
+        host.requestRedraw();
+    }
+
+    /** Convenience for tests and automation: a complete tap. */
+    public void tap(float x, float y) {
+        onDown(x, y);
+        onUp(x, y);
+    }
+
+    /** Hardware/gesture back. Returns false when already home. */
+    public boolean onBack() {
+        lastInteraction = host.now();
+        if (timers.anyRinging()) return true;
+        if (screen == Screen.NEW_TIMER) { show(Screen.TIMERS); return true; }
+        if (screen != Screen.HOME) { show(Screen.HOME); return true; }
+        return false;
+    }
+
+    // ------------------------------------------------------------------ drawing
+
+    public void draw(Painter p, float width, float height) {
+        W = width;
+        H = height;
+        hits.clear();
+        Palette c = palette();
+        p.fillRect(0, 0, W, H, c.background);
+        if (timers.anyRinging()) {
+            drawRinging(p, c);
+        } else {
+            switch (screen) {
+                case HOME: drawHome(p, c); break;
+                case TIMERS: drawTimers(p, c); break;
+                case NEW_TIMER: drawNewTimer(p, c); break;
+                case SHOPPING: drawShopping(p, c); break;
+                case SETTINGS: drawSettings(p, c); break;
+                case MUSIC: drawPlaceholder(p, c, Icons.Icon.MUSIC, i18n().musicTitle, i18n().musicBody, i18n().musicNext); break;
+                case LIGHTS: drawPlaceholder(p, c, Icons.Icon.BULB, i18n().lightsTitle, i18n().lightsBody, i18n().lightsNext); break;
+                case VOICE: drawVoice(p, c); break;
+            }
+        }
+    }
+
+    /** Draws pressed state for a target if it is the one under the finger. */
+    private void pressedBg(Painter p, Palette c, float l, float t, float r, float b, float radius) {
+        if (isPressed(l, t, r, b)) p.fillRoundRect(l, t, r, b, radius, c.surface);
+    }
+
+    /** True if the finger is down on the target whose visual bounds are given (centres match). */
+    private boolean isPressed(float l, float t, float r, float b) {
+        if (pressed == null) return false;
+        float cx = (l + r) / 2, cy = (t + b) / 2;
+        return Math.abs((pressed.l + pressed.r) / 2 - cx) < 2 && Math.abs((pressed.t + pressed.b) / 2 - cy) < 2;
+    }
+
+    // ---- shared components
+
+    private float header(Painter p, Palette c, String title, String subtitle, Screen backTo) {
+        long now = host.now();
+        I18n t = i18n();
+        // Back
+        pressedBg(p, c, 12, 18, 84, 90, 36);
+        Icons.draw(p, Icons.Icon.BACK, 48, 54, 30, 2.4f, c.text);
+        final Screen dest = backTo;
+        hit(12, 18, 84, 90, 36, () -> show(dest));
+        // Title
+        float tx = 100;
+        p.text(title, tx, 66, 32, Painter.Weight.REGULAR, c.text, Painter.LEFT, 0.005f);
+        if (subtitle != null && !subtitle.isEmpty()) {
+            float tw = p.measure(title, 32, Painter.Weight.REGULAR, 0.005f);
+            p.text(subtitle, tx + tw + 16, 66, 22, Painter.Weight.REGULAR, c.muted, Painter.LEFT, 0.02f);
+        }
+        // Small clock top-right so the time is always visible in the kitchen.
+        String[] tp = timeParts(now);
+        String time = tp[1].isEmpty() ? tp[0] : tp[0] + " " + tp[1];
+        p.text(time, W - PAD, 64, 24, Painter.Weight.REGULAR, c.muted, Painter.RIGHT, 0.02f);
+        return W - PAD - p.measure(time, 24, Painter.Weight.REGULAR, 0.02f) - 32;
+    }
+
+    enum PillStyle { OUTLINE, FILLED, QUIET }
+
+    /** Pill button whose right edge is at r. Returns its left edge. */
+    private float pillRight(Painter p, Palette c, float r, float cy, String label, Icons.Icon icon,
+                            PillStyle style, int tint, Runnable action) {
+        float size = 22, h = 52;
+        float tw = p.measure(label, size, Painter.Weight.MEDIUM, 0.02f);
+        float iw = icon == null ? 0 : 30;
+        float w = Math.max(96, tw + iw + 48);
+        float l = r - w;
+        pill(p, c, l, cy - h / 2, r, cy + h / 2, label, icon, style, tint, action);
+        return l;
+    }
+
+    private void pill(Painter p, Palette c, float l, float t, float r, float b, String label, Icons.Icon icon,
+                      PillStyle style, int tint, Runnable action) {
+        float h = b - t, rad = h / 2;
+        float size = h >= 80 ? 32 : 22;
+        int fg;
+        if (style == PillStyle.FILLED) {
+            p.fillRoundRect(l, t, r, b, rad, tint);
+            fg = c.background;
+            if (isPressed(l, t, r, b)) {
+                p.fillRoundRect(l, t, r, b, rad, Colors.withAlpha(c.background, 0.18f));
+            }
+        } else {
+            pressedBg(p, c, l, t, r, b, rad);
+            if (style == PillStyle.OUTLINE) p.strokeRoundRect(l, t, r, b, rad, 1.6f, tint);
+            fg = style == PillStyle.QUIET ? c.muted : c.text;
+        }
+        float tw = p.measure(label, size, Painter.Weight.MEDIUM, 0.02f);
+        float iw = icon == null ? 0 : size + 8;
+        float x0 = (l + r) / 2 - (tw + iw) / 2;
+        float baseline = (t + b) / 2 + size * 0.36f;
+        if (icon != null) Icons.draw(p, icon, x0 + size / 2, (t + b) / 2, size, 2.2f, fg);
+        p.text(label, x0 + iw, baseline, size, Painter.Weight.MEDIUM, fg, Painter.LEFT, 0.02f);
+        hit(l, t, r, b, rad, action);
+    }
+
+    /** Segmented control right-aligned at r. */
+    private void segmented(Painter p, Palette c, float r, float cy, String[] options, int selected, IntConsumer onSelect) {
+        float size = 21, h = 54, padX = 20;
+        float[] widths = new float[options.length];
+        float total = 0;
+        for (int i = 0; i < options.length; i++) {
+            widths[i] = Math.max(MIN_TARGET, p.measure(options[i], size, Painter.Weight.REGULAR, 0.01f) + padX * 2);
+            total += widths[i];
+        }
+        float x = r - total, t = cy - h / 2, b = cy + h / 2;
+        p.strokeRoundRect(x, t, r, b, h / 2, 1.2f, c.hairline);
+        for (int i = 0; i < options.length; i++) {
+            float l = x, rr = x + widths[i];
+            boolean sel = i == selected;
+            if (sel) {
+                p.fillRoundRect(l + 3, t + 3, rr - 3, b - 3, (h - 6) / 2, c.surface);
+                p.strokeRoundRect(l + 3, t + 3, rr - 3, b - 3, (h - 6) / 2, 1.4f, c.accent);
+            } else {
+                pressedBg(p, c, l + 3, t + 3, rr - 3, b - 3, (h - 6) / 2);
+            }
+            p.text(options[i], (l + rr) / 2, cy + size * 0.36f, size,
+                    sel ? Painter.Weight.MEDIUM : Painter.Weight.REGULAR, sel ? c.text : c.muted, Painter.CENTER, 0.01f);
+            final int idx = i;
+            hit(l + 3, t + 3, rr - 3, b - 3, (h - 6) / 2, () -> onSelect.accept(idx));
+            x = rr;
+        }
+    }
+
+    private void iconButton(Painter p, Palette c, float cx, float cy, Icons.Icon icon, float size, int color,
+                            boolean ring, Runnable action) {
+        float r = 30;
+        pressedBg(p, c, cx - r, cy - r, cx + r, cy + r, r);
+        if (ring) p.circle(cx, cy, r, 1.4f, c.hairline);
+        Icons.draw(p, icon, cx, cy, size, 2.2f, color);
+        hit(cx - r, cy - r, cx + r, cy + r, r, action);
+    }
+
+    // ---- home
+
+    private void drawHome(Painter p, Palette c) {
+        long now = host.now();
+        I18n t = i18n();
+
+        // Settings, discreet top-right.
+        iconButton(p, c, W - 50, 50, Icons.Icon.SLIDERS, 28, c.muted, false, () -> show(Screen.SETTINGS));
+
+        // Date and clock, left.
+        p.text(dateText(now), PAD + 4, 108, 27, Painter.Weight.REGULAR, c.accent, Painter.LEFT, 0.02f);
+        String[] tp = timeParts(now);
+        float maxClockW = W * 0.58f;
+        float size = Draw.shrinkToFit(p, tp[0], 212, Painter.Weight.LIGHT, -0.01f, maxClockW, 120);
+        float clockBaseline = 296;
+        p.text(tp[0], PAD - size * 0.04f, clockBaseline, size, Painter.Weight.LIGHT, c.text, Painter.LEFT, -0.01f);
+        if (!tp[1].isEmpty()) {
+            float cw = p.measure(tp[0], size, Painter.Weight.LIGHT, -0.01f);
+            p.text(tp[1], PAD + cw + 8, clockBaseline, 34, Painter.Weight.REGULAR, c.muted, Painter.LEFT, 0.02f);
+        }
+        hitPlain(0, 120, W * 0.6f, 320, () -> { /* tapping the clock just wakes */ });
+
+        // Right column: active timers (weather joins this column in phase 3).
+        List<NamedTimer> active = new ArrayList<>();
+        for (NamedTimer tm : timers.sorted(now)) if (tm.state != NamedTimer.State.DONE) active.add(tm);
+        if (!active.isEmpty()) {
+            float x = W * 0.66f, y = 150;
+            int shown = Math.min(2, active.size());
+            for (int i = 0; i < shown; i++) {
+                NamedTimer tm = active.get(i);
+                boolean paused = tm.state == NamedTimer.State.PAUSED;
+                String label = paused ? tm.name + " · " + t.paused : tm.name;
+                p.text(Draw.fit(p, label, 23, Painter.Weight.REGULAR, 0.02f, W - PAD - x), x, y, 23,
+                        Painter.Weight.REGULAR, c.muted, Painter.LEFT, 0.02f);
+                Draw.tabular(p, Durations.clock(tm.remainingSeconds(now)), x - 2, y + 58, 58,
+                        Painter.Weight.LIGHT, paused ? c.muted : c.text, Painter.LEFT);
+                y += 104;
+            }
+            if (active.size() > shown) {
+                // Overflow count sits on the last name line, right-aligned.
+                p.text("+" + (active.size() - shown), W - PAD, y - 104, 23, Painter.Weight.MEDIUM, c.accent, Painter.RIGHT, 0.02f);
+            }
+            hitPlain(x - 24, 110, W, 330, () -> show(Screen.TIMERS));
+        }
+
+        drawNav(p, c);
+    }
+
+    private void drawNav(Painter p, Palette c) {
+        I18n t = i18n();
+        String[] labels = {t.music, t.lights, t.ask, t.timers, t.list};
+        Icons.Icon[] icons = {Icons.Icon.MUSIC, Icons.Icon.BULB, Icons.Icon.MIC, Icons.Icon.TIMER, Icons.Icon.LIST};
+        Screen[] dest = {Screen.MUSIC, Screen.LIGHTS, Screen.VOICE, Screen.TIMERS, Screen.SHOPPING};
+        float span = W - 2 * (PAD - 16), cell = span / 5f;
+        float iconY = 392, labelY = 446;
+        for (int i = 0; i < 5; i++) {
+            float cx = PAD - 16 + cell * (i + 0.5f);
+            float l = cx - cell / 2 + 6, r = cx + cell / 2 - 6;
+            pressedBg(p, c, l, 346, r, 468, 24);
+            boolean mic = i == 2;
+            int iconColor = c.text;
+            if (mic) {
+                p.circle(cx, iconY, 33, 1.6f, c.accent);
+                Icons.draw(p, icons[i], cx, iconY, 32, 2.2f, iconColor);
+            } else {
+                boolean live = i == 3 && timers.anyRunning();
+                Icons.draw(p, icons[i], cx, iconY, 34, 2.1f, live ? c.amber : iconColor);
+            }
+            String label = Draw.fit(p, labels[i], 20, Painter.Weight.REGULAR, 0.03f, cell - 12);
+            p.text(label, cx, labelY, 20, Painter.Weight.REGULAR, c.muted, Painter.CENTER, 0.03f);
+            final Screen d = dest[i];
+            hitPlain(l, 346, r, 468, () -> show(d));
+        }
+    }
+
+    // ---- timers
+
+    private void drawTimers(Painter p, Palette c) {
+        long now = host.now();
+        I18n t = i18n();
+        float right = header(p, c, t.timers, null, Screen.HOME);
+        pillRight(p, c, right, 52, t.newTimer, Icons.Icon.PLUS, PillStyle.OUTLINE, c.accent, this::openNewTimer);
+
+        List<NamedTimer> list = timers.sorted(now);
+        if (list.isEmpty()) {
+            maxScroll[Screen.TIMERS.ordinal()] = 0;
+            p.text(t.noTimers, W / 2, 210, 32, Painter.Weight.LIGHT, c.text, Painter.CENTER, 0.01f);
+            p.text(t.noTimersHint, W / 2, 256, 22, Painter.Weight.REGULAR, c.muted, Painter.CENTER, 0.02f);
+            // Quick-start presets.
+            int n = 4;
+            String[] labels = new String[n];
+            float[] widths = new float[n];
+            float total = 0, gap = 16;
+            for (int i = 0; i < n; i++) {
+                labels[i] = t.presetNames[i] + " · " + PRESET_MINUTES[i] + " min";
+                widths[i] = p.measure(labels[i], 22, Painter.Weight.MEDIUM, 0.02f) + 52;
+                total += widths[i] + (i > 0 ? gap : 0);
+            }
+            float x = W / 2 - total / 2;
+            for (int i = 0; i < n; i++) {
+                final int idx = i;
+                pill(p, c, x, 300, x + widths[i], 364, labels[i], null, PillStyle.OUTLINE, c.hairline, () -> {
+                    timers.start(t.presetNames[idx], PRESET_MINUTES[idx] * 60_000L, host.now());
+                    host.timersChanged();
+                });
+                x += widths[i] + gap;
+            }
+            return;
+        }
+
+        float top = HEADER + 4, rowH = 118;
+        int si = Screen.TIMERS.ordinal();
+        maxScroll[si] = Math.max(0, list.size() * rowH - (H - top));
+        scroll[si] = Math.min(scroll[si], maxScroll[si]);
+        p.save();
+        p.clip(0, top, W, H);
+        for (int i = 0; i < list.size(); i++) {
+            float y0 = top + i * rowH - scroll[si];
+            if (y0 > H || y0 + rowH < top) continue;
+            drawTimerRow(p, c, list.get(i), y0, rowH, now, top);
+        }
+        p.restore();
+        drawScrollbar(p, c, si, top);
+    }
+
+    private void drawTimerRow(Painter p, Palette c, NamedTimer tm, float y0, float rowH, long now, float clipTop) {
+        I18n t = i18n();
+        boolean ringing = tm.isRinging();
+        boolean paused = tm.state == NamedTimer.State.PAUSED;
+        String label = paused ? tm.name + " · " + t.paused : tm.name;
+        p.text(Draw.fit(p, label, 23, Painter.Weight.REGULAR, 0.02f, W * 0.45f), PAD, y0 + 32, 23,
+                Painter.Weight.REGULAR, ringing ? c.terracotta : c.muted, Painter.LEFT, 0.02f);
+        if (ringing) {
+            p.text(t.done, PAD - 3, y0 + 94, 62, Painter.Weight.LIGHT, c.terracotta, Painter.LEFT, 0);
+        } else {
+            Draw.tabular(p, Durations.clock(tm.remainingSeconds(now)), PAD - 3, y0 + 94, 62,
+                    Painter.Weight.LIGHT, paused ? c.muted : c.text, Painter.LEFT);
+        }
+        // Progress doubles as the row divider.
+        float ly = y0 + rowH - 6;
+        p.line(PAD, ly, W - PAD, ly, 2f, c.hairline);
+        float prog = tm.progress(now);
+        if (prog > 0) p.line(PAD, ly, PAD + (W - 2 * PAD) * prog, ly, 2f, ringing ? c.terracotta : c.accent);
+
+        // Controls, right to left. Only register targets fully inside the list area.
+        float cy = y0 + 62;
+        boolean visible = cy - 32 >= clipTop;
+        float cx = W - PAD - 26;
+        final int id = tm.id;
+        if (visible) {
+            iconButton(p, c, cx, cy, Icons.Icon.CLOSE, 24, c.muted, false, () -> {
+                timers.cancel(id);
+                host.timersChanged();
+            });
+            float l = pillRight(p, c, cx - 46, cy, t.plusMinute, null, PillStyle.OUTLINE, c.hairline, () -> {
+                timers.extend(id, 60_000L, host.now());
+                host.timersChanged();
+            });
+            if (!ringing) {
+                iconButton(p, c, l - 50, cy, paused ? Icons.Icon.PLAY : Icons.Icon.PAUSE, 24, c.text, true, () -> {
+                    if (timers.byId(id).state == NamedTimer.State.PAUSED) timers.resume(id, host.now());
+                    else timers.pause(id, host.now());
+                    host.timersChanged();
+                });
+            }
+        }
+    }
+
+    private void drawScrollbar(Painter p, Palette c, int si, float top) {
+        if (maxScroll[si] <= 0) return;
+        float viewH = H - top - 16, contentH = viewH + maxScroll[si];
+        float barH = Math.max(40, viewH * viewH / contentH);
+        float y = top + 8 + (viewH - barH) * (scroll[si] / maxScroll[si]);
+        p.line(W - 14, y, W - 14, y + barH, 4, c.hairline);
+    }
+
+    private void openNewTimer() {
+        draftName = "";
+        draftSeconds = 0;
+        show(Screen.NEW_TIMER);
+    }
+
+    private void drawNewTimer(Painter p, Palette c) {
+        I18n t = i18n();
+        header(p, c, t.newTimerTitle, null, Screen.TIMERS);
+
+        // Left: name choices.
+        float colL = PAD, colR = W * 0.47f, gap = 14, chipH = 58;
+        float chipW = (colR - colL - gap) / 2;
+        String[] names = new String[t.presetNames.length + 1];
+        System.arraycopy(t.presetNames, 0, names, 0, t.presetNames.length);
+        boolean customSelected = !draftName.isEmpty() && indexOf(t.presetNames, draftName) < 0;
+        names[names.length - 1] = customSelected ? draftName : t.custom;
+        for (int i = 0; i < names.length; i++) {
+            int col = i % 2, row = i / 2;
+            float l = colL + col * (chipW + gap), top = 116 + row * (chipH + gap);
+            boolean custom = i == names.length - 1;
+            boolean sel = custom ? customSelected : names[i].equals(draftName);
+            if (sel) {
+                p.fillRoundRect(l, top, l + chipW, top + chipH, chipH / 2, c.surface);
+                p.strokeRoundRect(l, top, l + chipW, top + chipH, chipH / 2, 1.6f, c.accent);
+            } else {
+                pressedBg(p, c, l, top, l + chipW, top + chipH, chipH / 2);
+                p.strokeRoundRect(l, top, l + chipW, top + chipH, chipH / 2, 1.2f, c.hairline);
+            }
+            String label = Draw.fit(p, names[i], 23, Painter.Weight.REGULAR, 0.01f, chipW - 28);
+            p.text(label, l + chipW / 2, top + chipH / 2 + 8, 23, sel ? Painter.Weight.MEDIUM : Painter.Weight.REGULAR,
+                    sel ? c.text : c.muted, Painter.CENTER, 0.01f);
+            final int idx = i;
+            hit(l, top, l + chipW, top + chipH, chipH / 2, () -> {
+                if (idx == names.length - 1) {
+                    host.requestText(t.timerNameTitle, t.genericTimer, customSelected ? draftName : "", text -> {
+                        draftName = text.trim();
+                        host.requestRedraw();
+                    });
+                } else {
+                    draftName = t.presetNames[idx];
+                    if (draftSeconds == 0 || isPresetDuration(draftSeconds)) draftSeconds = PRESET_MINUTES[idx] * 60L;
+                    host.requestRedraw();
+                }
+            });
+        }
+
+        // Right: duration.
+        float rx = (W * 0.53f + W - PAD) / 2;
+        Draw.tabular(p, Durations.clock(draftSeconds), rx, 214, 108, Painter.Weight.LIGHT,
+                draftSeconds == 0 ? c.muted : c.text, Painter.CENTER);
+        p.text(t.minutesCaption, rx, 250, 20, Painter.Weight.REGULAR, c.muted, Painter.CENTER, 0.06f);
+        String[] steps = {t.minus1, t.plus1, t.plus5, t.plus10};
+        final int[] deltas = {-1, 1, 5, 10};
+        float bw = 76, bg = 12, total = bw * 4 + bg * 3, x = rx - total / 2;
+        for (int i = 0; i < 4; i++) {
+            final int d = deltas[i];
+            pill(p, c, x, 274, x + bw, 330, steps[i], null, PillStyle.OUTLINE, c.hairline, () -> {
+                draftSeconds = Math.max(0, Math.min(23 * 3600 + 59 * 60, draftSeconds + d * 60L));
+                host.requestRedraw();
+            });
+            x += bw + bg;
+        }
+        boolean ready = draftSeconds > 0;
+        float sw = 248;
+        pill(p, c, rx - sw / 2, 360, rx + sw / 2, 428, t.start, Icons.Icon.PLAY,
+                ready ? PillStyle.FILLED : PillStyle.OUTLINE, ready ? c.accent : c.hairline, () -> {
+                    if (draftSeconds <= 0) return;
+                    timers.start(draftName.isEmpty() ? t.genericTimer : draftName, draftSeconds * 1000L, host.now());
+                    host.timersChanged();
+                    show(Screen.TIMERS);
+                });
+    }
+
+    private static boolean isPresetDuration(long seconds) {
+        for (int m : PRESET_MINUTES) if (m * 60L == seconds) return true;
+        return false;
+    }
+
+    private static int indexOf(String[] a, String s) {
+        for (int i = 0; i < a.length; i++) if (a[i].equals(s)) return i;
+        return -1;
+    }
+
+    // ---- shopping
+
+    private void drawShopping(Painter p, Palette c) {
+        I18n t = i18n();
+        int remaining = shopping.remainingCount();
+        String sub = shopping.all().isEmpty() ? null : remaining + " " + t.toBuy;
+        float right = header(p, c, t.shoppingTitle, sub, Screen.HOME);
+        float l = pillRight(p, c, right, 52, t.add, Icons.Icon.PLUS, PillStyle.OUTLINE, c.accent, () ->
+                host.requestText(t.addItemTitle, t.addItemHint, "", text -> {
+                    for (String part : text.split("\\s*,\\s*")) shopping.add(part, host.now());
+                    host.shoppingChanged();
+                    host.requestRedraw();
+                }));
+        if (shopping.purchasedCount() > 0) {
+            pillRight(p, c, l - 12, 52, t.clearBought, null, PillStyle.QUIET, c.hairline, () -> {
+                shopping.clearPurchased();
+                host.shoppingChanged();
+            });
+        }
+
+        List<ShoppingList.Item> items = shopping.ordered();
+        int si = Screen.SHOPPING.ordinal();
+        if (items.isEmpty()) {
+            maxScroll[si] = 0;
+            Icons.draw(p, Icons.Icon.LIST, W / 2, 210, 48, 2f, c.accent);
+            p.text(t.shoppingEmpty, W / 2, 292, 30, Painter.Weight.LIGHT, c.text, Painter.CENTER, 0.01f);
+            p.text(t.shoppingEmptyHint, W / 2, 334, 22, Painter.Weight.REGULAR, c.muted, Painter.CENTER, 0.02f);
+            return;
+        }
+        float top = HEADER + 6, rowH = 68, colGap = 40;
+        float colW = (W - 2 * PAD - colGap) / 2;
+        int visibleRows = (int) ((H - top - 8) / rowH);
+        int perCol = Math.max(visibleRows, (items.size() + 1) / 2);
+        maxScroll[si] = Math.max(0, perCol * rowH - (H - top - 8));
+        scroll[si] = Math.min(scroll[si], maxScroll[si]);
+        p.save();
+        p.clip(0, top, W, H);
+        for (int i = 0; i < items.size(); i++) {
+            int col = i / perCol, row = i % perCol;
+            float x = PAD + col * (colW + colGap);
+            float y = top + row * rowH - scroll[si];
+            if (y + rowH < top || y > H) continue;
+            drawItem(p, c, items.get(i), x, y, colW, rowH, top);
+        }
+        p.restore();
+        drawScrollbar(p, c, si, top);
+    }
+
+    private void drawItem(Painter p, Palette c, ShoppingList.Item item, float x, float y, float w, float h, float clipTop) {
+        float cy = y + h / 2;
+        boolean visible = y >= clipTop - 1;
+        if (visible) pressedBg(p, c, x - 12, y + 4, x + w - 64, y + h - 4, 14);
+        if (item.purchased) {
+            p.circle(x + 16, cy, 14, 0, c.sage);
+            Icons.draw(p, Icons.Icon.CHECK, x + 16, cy, 20, 2.4f, c.background);
+        } else {
+            p.circle(x + 16, cy, 14, 1.6f, c.muted);
+        }
+        float tx = x + 48, maxW = w - 48 - 64;
+        String text = Draw.fit(p, item.text, 26, Painter.Weight.REGULAR, 0.005f, maxW);
+        p.text(text, tx, cy + 9, 26, Painter.Weight.REGULAR, item.purchased ? c.muted : c.text, Painter.LEFT, 0.005f);
+        if (item.purchased) {
+            float tw = p.measure(text, 26, Painter.Weight.REGULAR, 0.005f);
+            p.line(tx, cy + 1, tx + tw, cy + 1, 1.6f, c.muted);
+        }
+        if (!visible) return;
+        final int id = item.id;
+        hitPlain(x - 12, y, x + w - 64, y + h, () -> {
+            shopping.toggle(id);
+            host.shoppingChanged();
+        });
+        iconButton(p, c, x + w - 26, cy, Icons.Icon.CLOSE, 20, c.muted, false, () -> {
+            shopping.remove(id);
+            host.shoppingChanged();
+        });
+    }
+
+    // ---- settings
+
+    private void drawSettings(Painter p, Palette c) {
+        I18n t = i18n();
+        header(p, c, t.settings, null, Screen.HOME);
+        int si = Screen.SETTINGS.ordinal();
+        float top = HEADER + 4, rowH = 80;
+        String[] themes = t.themeNames();
+        int rows = 9;
+        maxScroll[si] = Math.max(0, rows * rowH + 40 - (H - top));
+        scroll[si] = Math.min(scroll[si], maxScroll[si]);
+        p.save();
+        p.clip(0, top, W, H);
+        float y = top - scroll[si];
+        float r = W - PAD;
+
+        y = settingRow(p, c, y, rowH, top, t.clock, (cy) -> segmented(p, c, r, cy,
+                new String[]{t.auto, t.h24, t.h12}, settings.clock.ordinal(), i -> {
+                    settings.clock = Settings.Clock.values()[i];
+                    host.settingsChanged();
+                }));
+        y = settingRow(p, c, y, rowH, top, t.language, (cy) -> segmented(p, c, r, cy,
+                new String[]{t.auto, "English", "Español"}, settings.language.ordinal(), i -> {
+                    settings.language = Settings.Language.values()[i];
+                    host.settingsChanged();
+                }));
+        y = settingRow(p, c, y, rowH, top, t.theme, (cy) -> segmented(p, c, r, cy,
+                new String[]{t.auto, themes[0], themes[1], themes[2], themes[3]}, settings.themeOverride + 1, i -> {
+                    settings.themeOverride = i - 1;
+                    host.settingsChanged();
+                }));
+        for (int k = 0; k < 4; k++) {
+            final int idx = k;
+            y = settingRow(p, c, y, rowH, top, themes[k] + " " + t.starts, (cy) -> {
+                float cx = r - 30;
+                iconButton(p, c, cx, cy, Icons.Icon.PLUS, 22, c.text, true, () -> {
+                    if (settings.shiftStart(idx, 30)) host.settingsChanged();
+                });
+                Draw.tabular(p, fmtMinutes(settings.themeStarts[idx]), cx - 54, cy + 9, 26,
+                        Painter.Weight.REGULAR, c.text, Painter.RIGHT);
+                iconButton(p, c, cx - 54 - 72 - 40, cy, Icons.Icon.MINUS, 22, c.text, true, () -> {
+                    if (settings.shiftStart(idx, -30)) host.settingsChanged();
+                });
+            });
+        }
+        int nb = 0;
+        for (int i = 0; i < Settings.NIGHT_BRIGHTNESS_CHOICES.length; i++) {
+            if (Math.abs(Settings.NIGHT_BRIGHTNESS_CHOICES[i] - settings.nightBrightness) < 0.001f) nb = i;
+        }
+        final int nbSel = nb;
+        y = settingRow(p, c, y, rowH, top, t.nightBrightness, (cy) -> segmented(p, c, r, cy,
+                new String[]{t.veryLow, t.low, t.medium}, nbSel, i -> {
+                    settings.nightBrightness = Settings.NIGHT_BRIGHTNESS_CHOICES[i];
+                    host.settingsChanged();
+                }));
+        int idleSel = 1;
+        for (int i = 0; i < Settings.IDLE_CHOICES.length; i++) {
+            if (Settings.IDLE_CHOICES[i] == settings.idleReturnSeconds) idleSel = i;
+        }
+        final int idle = idleSel;
+        y = settingRow(p, c, y, rowH, top, t.returnToClock, (cy) -> segmented(p, c, r, cy,
+                new String[]{"30 s", "1 min", "2 min", "5 min"}, idle, i -> {
+                    settings.idleReturnSeconds = Settings.IDLE_CHOICES[i];
+                    host.settingsChanged();
+                }));
+        p.text(t.about + " · v0.2.0", PAD, y + 34, 20, Painter.Weight.REGULAR, c.muted, Painter.LEFT, 0.02f);
+        p.restore();
+        drawScrollbar(p, c, si, top);
+    }
+
+    private interface RowContent { void draw(float cy); }
+
+    private float settingRow(Painter p, Palette c, float y, float rowH, float clipTop, String label, RowContent content) {
+        float cy = y + rowH / 2;
+        if (y + rowH >= clipTop && y <= H) {
+            p.text(label, PAD, cy + 9, 25, Painter.Weight.REGULAR, c.text, Painter.LEFT, 0.005f);
+            int before = hits.size();
+            content.draw(cy);
+            // Drop targets that are scrolled under the header.
+            if (cy - 27 < clipTop) {
+                while (hits.size() > before) hits.remove(hits.size() - 1);
+            }
+        }
+        return y + rowH;
+    }
+
+    // ---- placeholders & voice
+
+    private void drawPlaceholder(Painter p, Palette c, Icons.Icon icon, String title, String body, String next) {
+        header(p, c, title, null, Screen.HOME);
+        Icons.draw(p, icon, W / 2, 200, 60, 2f, c.accent);
+        p.text(body, W / 2, 290, 28, Painter.Weight.LIGHT, c.text, Painter.CENTER, 0.005f);
+        p.text(next, W / 2, 330, 22, Painter.Weight.REGULAR, c.muted, Painter.CENTER, 0.02f);
+    }
+
+    private void drawVoice(Painter p, Palette c) {
+        I18n t = i18n();
+        header(p, c, t.voiceTitle, null, Screen.HOME);
+        p.text(t.voiceBody, W / 2, 168, 24, Painter.Weight.REGULAR, c.muted, Painter.CENTER, 0.01f);
+        float w = 320;
+        pill(p, c, W / 2 - w / 2, 196, W / 2 + w / 2, 260, t.typeCommand, Icons.Icon.MIC, PillStyle.OUTLINE, c.champagne,
+                () -> host.requestText(t.commandTitle, t.commandHint, "", text -> {
+                    runCommand(text);
+                    host.requestRedraw();
+                }));
+        if (!voiceResult.isEmpty()) {
+            String line = Draw.fit(p, voiceResult, 28, Painter.Weight.REGULAR, 0.005f, W - 2 * PAD);
+            p.text(line, W / 2, 330, 28, Painter.Weight.REGULAR, voiceOk ? c.sage : c.terracotta, Painter.CENTER, 0.005f);
+        }
+        p.text(Draw.fit(p, t.voiceExamples, 20, Painter.Weight.REGULAR, 0.01f, W - 2 * PAD),
+                W / 2, 420, 20, Painter.Weight.REGULAR, c.muted, Painter.CENTER, 0.01f);
+    }
+
+    /**
+     * Executes a typed (later: spoken) command locally and returns the reply
+     * in the language it was given in.
+     */
+    public String runCommand(String text) {
+        Command cmd = CommandParser.parse(text);
+        I18n t = cmd.lang == Command.Lang.ES ? I18n.ES : I18n.EN;
+        long now = host.now();
+        voiceOk = true;
+        switch (cmd.type) {
+            case SET_TIMER: {
+                String name = cmd.name.isEmpty() ? t.genericTimer : cmd.name;
+                timers.start(name, cmd.durationMs, now);
+                host.timersChanged();
+                voiceResult = t.timerSet(cmd.name, t.spokenDuration(cmd.durationMs));
+                break;
+            }
+            case TIMER_REMAINING: {
+                NamedTimer tm = cmd.name.isEmpty() ? timers.onlyActive() : timers.findActive(cmd.name);
+                if (tm == null) {
+                    voiceOk = false;
+                    voiceResult = cmd.name.isEmpty() && !timers.isEmpty() ? t.whichTimer() : t.noSuchTimer();
+                } else {
+                    voiceResult = t.timeLeft(tm.name, t.spokenDuration(tm.remainingSeconds(now) * 1000));
+                }
+                break;
+            }
+            case CANCEL_TIMER:
+            case PAUSE_TIMER:
+            case RESUME_TIMER: {
+                NamedTimer tm = cmd.name.isEmpty() ? timers.onlyActive() : timers.findActive(cmd.name);
+                if (tm == null) {
+                    voiceOk = false;
+                    voiceResult = cmd.name.isEmpty() && !timers.isEmpty() ? t.whichTimer() : t.noSuchTimer();
+                    break;
+                }
+                if (cmd.type == Command.Type.CANCEL_TIMER) {
+                    timers.cancel(tm.id);
+                    voiceResult = t.cancelled(tm.name);
+                } else if (cmd.type == Command.Type.PAUSE_TIMER) {
+                    timers.pause(tm.id, now);
+                    voiceResult = t.pausedMsg(tm.name);
+                } else {
+                    timers.resume(tm.id, now);
+                    voiceResult = t.resumedMsg(tm.name);
+                }
+                host.timersChanged();
+                break;
+            }
+            case ADD_ITEMS: {
+                List<String> added = new ArrayList<>();
+                for (String it : cmd.items) {
+                    ShoppingList.Item item = shopping.add(it, now);
+                    if (item != null) added.add(item.text);
+                }
+                host.shoppingChanged();
+                voiceResult = t.added(String.join(", ", added));
+                break;
+            }
+            default:
+                voiceOk = false;
+                voiceResult = t.notUnderstood();
+        }
+        return voiceResult;
+    }
+
+    // ---- ringing
+
+    private void drawRinging(Painter p, Palette c) {
+        I18n t = i18n();
+        List<NamedTimer> ringing = timers.ringing();
+        StringBuilder names = new StringBuilder();
+        for (NamedTimer tm : ringing) {
+            if (names.length() > 0) names.append(" · ");
+            names.append(tm.name);
+        }
+        String title = names.toString();
+        float size = Draw.shrinkToFit(p, title, 92, Painter.Weight.REGULAR, 0, W - 2 * PAD, 44);
+        Icons.draw(p, Icons.Icon.TIMER, W / 2, 94, 44, 2f, c.terracotta);
+        p.text(title, W / 2, 222, size, Painter.Weight.REGULAR, c.terracotta, Painter.CENTER, 0);
+        p.text(t.timesUp, W / 2, 272, 30, Painter.Weight.LIGHT, c.text, Painter.CENTER, 0.02f);
+        float bw = 260, gap = 24, top = 316, bottom = 410;
+        pill(p, c, W / 2 - gap / 2 - bw, top, W / 2 - gap / 2, bottom, t.stop, null, PillStyle.FILLED, c.terracotta, () -> {
+            timers.acknowledgeAll();
+            host.timersChanged();
+        });
+        pill(p, c, W / 2 + gap / 2, top, W / 2 + gap / 2 + bw, bottom, t.plusMinute, null, PillStyle.OUTLINE, c.muted, () -> {
+            long now = host.now();
+            for (NamedTimer tm : timers.ringing()) timers.extend(tm.id, 60_000L, now);
+            host.timersChanged();
+        });
+    }
+
+    // ------------------------------------------------------------------ demo
+
+    /** Sample data for previews and emulator screenshots. Never used in normal runs. */
+    public static void seedDemo(TimerBook timers, ShoppingList shopping, long now) {
+        timers.start("Pasta", 12 * 60_000L, now - (3 * 60_000L + 25_000L));
+        NamedTimer oven = timers.start("Oven", 45 * 60_000L, now - 6 * 60_000L);
+        timers.start("Eggs", 7 * 60_000L, now - 5 * 60_000L);
+        timers.pause(oven.id, now);
+        String[] items = {"Leche", "Eggs", "Plátanos", "Sourdough bread", "Aceite de oliva", "Tomatoes", "Jamón serrano", "Coffee beans"};
+        for (int i = 0; i < items.length; i++) shopping.add(items[i], now - (items.length - i) * 1000L);
+        shopping.toggle(shopping.find("Coffee beans").id);
+        shopping.toggle(shopping.find("Tomatoes").id);
+    }
+}
