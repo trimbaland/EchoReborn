@@ -25,6 +25,8 @@ final class Store {
     final Settings settings;
     private final Context app;
     private final SharedPreferences prefs;
+    /** Kept apart from other state; app data is excluded from backup (allowBackup=false). */
+    private final SharedPreferences secrets;
     private final List<Listener> listeners = new ArrayList<>();
 
     static synchronized Store get(Context context) {
@@ -35,6 +37,7 @@ final class Store {
     private Store(Context app) {
         this.app = app;
         this.prefs = app.getSharedPreferences("echo_reborn", Context.MODE_PRIVATE);
+        this.secrets = app.getSharedPreferences("echo_reborn_secrets", Context.MODE_PRIVATE);
         this.timers = TimerBook.decode(prefs.getString("timers", null));
         this.shopping = ShoppingList.decode(prefs.getString("shopping", null));
         this.settings = Settings.decode(prefs.getString("settings", null));
@@ -63,6 +66,22 @@ final class Store {
     void saveSettings() {
         prefs.edit().putString("settings", settings.encode()).apply();
         notifyListeners();
+    }
+
+    String geminiKey() {
+        return secrets.getString("gemini_key", "");
+    }
+
+    void setGeminiKey(String key) {
+        secrets.edit().putString("gemini_key", key == null ? "" : key.trim()).apply();
+        notifyListeners();
+    }
+
+    /** Masked hint for the settings screen; never the key itself. */
+    String geminiKeyHint() {
+        String k = geminiKey();
+        if (k.isEmpty()) return "";
+        return "••••" + (k.length() > 8 ? k.substring(k.length() - 4) : "");
     }
 
     /** Marks due timers as finished; used by the alarm and boot receivers. */

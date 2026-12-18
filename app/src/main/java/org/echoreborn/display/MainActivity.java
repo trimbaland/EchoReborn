@@ -26,13 +26,17 @@ import java.util.ArrayList;
 import java.util.Locale;
 import java.util.TimeZone;
 
-public final class MainActivity extends Activity implements AppUi.Host, Store.Listener, DisplayView.FrameListener {
+public final class MainActivity extends Activity implements AppUi.Host, Store.Listener, DisplayView.FrameListener,
+        VoiceController.PermissionAsker {
+
+    private static final int REQUEST_MIC = 7;
 
     private Store store;
     private AppUi ui;
     private DisplayView view;
     private float appliedBrightness = Float.NaN;
     private AlertDialog dialog;
+    private VoiceController voice;
 
     private final BroadcastReceiver clockChanges = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
@@ -53,6 +57,9 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         ui = new AppUi(this, store.timers, store.shopping, store.settings);
         view = new DisplayView(this);
         view.bind(ui, this);
+        ui.setMusic(new SpotifyMusic(this));
+        voice = new VoiceController(this, store, ui, this, this::requestRedraw);
+        ui.setVoice(voice);
         setContentView(view, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         handleDebugExtras(getIntent());
@@ -83,6 +90,8 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
 
     @Override
     protected void onPause() {
+        // Never leave the microphone streaming when the display is not in front.
+        voice.stop();
         view.setActive(false);
         store.removeListener(this);
         unregisterReceiver(clockChanges);
@@ -150,13 +159,43 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
 
     @Override
     public void requestText(String title, String hint, String initial, AppUi.TextCallback cb) {
+        showTextDialog(title, hint, initial, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, cb);
+    }
+
+    @Override public String geminiKeyStatus() { return store.geminiKeyHint(); }
+
+    @Override
+    public void editGeminiKey() {
+        boolean es = ui.i18n().spanish;
+        showTextDialog(es ? "Clave de la API de Gemini" : "Gemini API key",
+                es ? "Pega la clave de Google AI Studio" : "Paste your Google AI Studio key", "",
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+                text -> {
+                    voice.stop();
+                    store.setGeminiKey(text);
+                });
+    }
+
+    @Override public void askForMicrophone() {
+        requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, REQUEST_MIC);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(requestCode, permissions, results);
+        if (requestCode == REQUEST_MIC) {
+            voice.onPermissionResult(results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED);
+        }
+    }
+
+    private void showTextDialog(String title, String hint, String initial, int inputType, AppUi.TextCallback cb) {
         if (dialog != null) dialog.dismiss();
         EditText input = new EditText(this);
         input.setSingleLine(true);
         input.setHint(hint);
         input.setText(initial);
         input.setSelection(input.getText().length());
-        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        input.setInputType(inputType);
         input.setImeOptions(EditorInfo.IME_ACTION_DONE);
         input.setTextSize(22);
         FrameLayout box = new FrameLayout(this);
