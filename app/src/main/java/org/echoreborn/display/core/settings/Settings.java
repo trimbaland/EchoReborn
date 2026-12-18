@@ -1,0 +1,66 @@
+package org.echoreborn.display.core.settings;
+
+import org.echoreborn.display.core.theme.ThemeSchedule;
+import org.echoreborn.display.core.util.Codec;
+
+import java.util.List;
+
+/** User preferences. Serialised as one line; unknown/invalid values fall back to defaults. */
+public final class Settings {
+    public enum Clock { SYSTEM, H24, H12 }
+    public enum Language { AUTO, EN, ES }
+
+    public Clock clock = Clock.SYSTEM;
+    public Language language = Language.AUTO;
+    /** -1 = automatic schedule, otherwise a fixed palette id (preview). */
+    public int themeOverride = -1;
+    public int[] themeStarts = ThemeSchedule.DEFAULT_STARTS.clone();
+    /** Window brightness used in the night theme, 0.01-1. */
+    public float nightBrightness = 0.04f;
+    /** Return to the clock after this many seconds of inactivity. */
+    public int idleReturnSeconds = 60;
+
+    public static final int[] IDLE_CHOICES = {30, 60, 120, 300};
+    public static final float[] NIGHT_BRIGHTNESS_CHOICES = {0.02f, 0.04f, 0.10f};
+
+    public String encode() {
+        return Codec.join("v1", clock.name(), language.name(), themeOverride,
+                themeStarts[0], themeStarts[1], themeStarts[2], themeStarts[3],
+                nightBrightness, idleReturnSeconds);
+    }
+
+    public static Settings decode(String data) {
+        Settings s = new Settings();
+        if (data == null || !data.startsWith("v1\t")) return s;
+        List<String> f = Codec.fields(data);
+        if (f.size() < 10) return s;
+        try { s.clock = Clock.valueOf(f.get(1)); } catch (IllegalArgumentException ignored) { }
+        try { s.language = Language.valueOf(f.get(2)); } catch (IllegalArgumentException ignored) { }
+        int o = Codec.parseInt(f.get(3), -1);
+        s.themeOverride = (o >= -1 && o <= 3) ? o : -1;
+        int[] starts = {
+            Codec.parseInt(f.get(4), -1), Codec.parseInt(f.get(5), -1),
+            Codec.parseInt(f.get(6), -1), Codec.parseInt(f.get(7), -1)
+        };
+        if (ThemeSchedule.isValid(starts)) s.themeStarts = starts;
+        try {
+            float nb = Float.parseFloat(f.get(8));
+            if (nb >= 0.01f && nb <= 1f) s.nightBrightness = nb;
+        } catch (NumberFormatException ignored) { }
+        int idle = Codec.parseInt(f.get(9), 60);
+        if (idle >= 10 && idle <= 3600) s.idleReturnSeconds = idle;
+        return s;
+    }
+
+    /**
+     * Moves one schedule boundary by deltaMinutes while keeping the order valid.
+     * Returns false if the move would collide with a neighbour.
+     */
+    public boolean shiftStart(int index, int deltaMinutes) {
+        int[] next = themeStarts.clone();
+        next[index] = next[index] + deltaMinutes;
+        if (!ThemeSchedule.isValid(next)) return false;
+        themeStarts = next;
+        return true;
+    }
+}

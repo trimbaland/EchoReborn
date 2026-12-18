@@ -1,0 +1,248 @@
+package org.echoreborn.display.core.timers;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * All cooking timers. Pure logic: callers pass the current wall-clock time so
+ * behaviour is deterministic and testable. Not thread-safe; the Android layer
+ * accesses it from the main thread only.
+ */
+public final class TimerBook {
+    public static final long MAX_DURATION_MS = 24L * 60 * 60 * 1000;
+    public static final int MAX_TIMERS = 12;
+
+    private final List<NamedTimer> timers = new ArrayList<>();
+    private int nextId = 1;
+
+    public List<NamedTimer> all() {
+        return Collections.unmodifiableList(timers);
+    }
+
+    public boolean isEmpty() {
+        return timers.isEmpty();
+    }
+
+    /** Ringing first, then running/paused by soonest end, so the most urgent is on top. */
+    public List<NamedTimer> sorted(long now) {
+        List<NamedTimer> out = new ArrayList<>(timers);
+        out.sort((a, b) -> {
+            int ra = rank(a), rb = rank(b);
+            if (ra != rb) return Integer.compare(ra, rb);
+            return Long.compare(a.remaining(now), b.remaining(now));
+        });
+        return out;
+    }
+
+    private static int rank(NamedTimer t) {
+        if (t.isRinging()) return 0;
+        if (t.state == NamedTimer.State.RUNNING) return 1;
+        if (t.state == NamedTimer.State.PAUSED) return 2;
+        return 3;
+    }
+
+    /**
+     * Starts a timer. If a timer with the same name (case-insensitive) is not
+     * finished, a numbered name is used ("Pasta 2") rather than replacing it.
+     */
+    public NamedTimer start(String name, long durationMs, long now) {
+        if (durationMs <= 0) throw new IllegalArgumentException("duration must be positive");
+        durationMs = Math.min(durationMs, MAX_DURATION_MS);
+        if (timers.size() >= MAX_TIMERS) removeOldestFinished();
+        if (timers.size() >= MAX_TIMERS) throw new IllegalStateException("too many timers");
+        String clean = cleanName(name);
+        NamedTimer t = new NamedTimer(nextId++, uniqueName(clean), durationMs, now);
+        timers.add(t);
+        return t;
+    }
+
+    private void removeOldestFinished() {
+        for (int i = 0; i < timers.size(); i++) {
+            NamedTimer t = timers.get(i);
+            if (t.state == NamedTimer.State.DONE && t.acknowledged) { timers.remove(i); return; }
+        }
+    }
+
+    static String cleanName(String name) {
+        String n = name == null ? "" : name.trim().replaceAll("\\s+", " ");
+        if (n.length() > 24) n = n.substring(0, 24).trim();
+        if (n.isEmpty()) return "";
+        return n.substring(0, 1).toUpperCase(Locale.ROOT) + n.substring(1);
+    }
+
+    private String uniqueName(String base) {
+        if (base.isEmpty()) base = "Timer";
+        if (!nameInUse(base)) return base;
+        for (int i = 2; i < 100; i++) {
+            String candidate = base + " " + i;
+            if (!nameInUse(candidate)) return candidate;
+        }
+        return base;
+    }
+
+    private boolean nameInUse(String name) {
+        for (NamedTimer t : timers) {
+            if (!isFinished(t) && t.name.equalsIgnoreCase(name)) return true;
+        }
+        return false;
+    }
+
+    public NamedTimer byId(int id) {
+        for (NamedTimer t : timers) if (t.id == id) return t;
+        return null;
+    }
+
+    /** Active (not acknowledged-done) timer by name; prefix match as a fallback. */
+    public NamedTimer findActive(String name) {
+        if (name == null) return null;
+        String n = name.trim().toLowerCase(Locale.ROOT);
+        if (n.isEmpty()) return null;
+        for (NamedTimer t : timers) {
+            if (!isFinished(t) && t.name.toLowerCase(Locale.ROOT).equals(n)) return t;
+        }
+        for (NamedTimer t : timers) {
+            if (!isFinished(t) && t.name.toLowerCase(Locale.ROOT).startsWith(n)) return t;
+        }
+        return null;
+    }
+
+    private static boolean isFinished(NamedTimer t) {
+        return t.state == NamedTimer.State.DONE && t.acknowledged;
+    }
+
+    /** The only unfinished timer, if exactly one exists (for "how long is left?"). */
+    public NamedTimer onlyActive() {
+        NamedTimer found = null;
+        for (NamedTimer t : timers) {
+            if (isFinished(t) || t.state == NamedTimer.State.DONE) continue;
+            if (found != null) return null;
+            found = t;
+        }
+        return found;
+    }
+
+    public boolean pause(int id, long now) {
+        NamedTimer t = byId(id);
+        if (t == null || t.state != NamedTimer.State.RUNNING) return false;
+        t.remainingMs = Math.max(0, t.endAtMs - now);
+        t.state = NamedTimer.State.PAUSED;
+        return true;
+    }
+
+    public boolean resume(int id, long now) {
+        NamedTimer t = byId(id);
+        if (t == null || t.state != NamedTimer.State.PAUSED) return false;
+        t.endAtMs = now + t.remainingMs;
+        t.state = NamedTimer.State.RUNNING;
+        return true;
+    }
+
+    /** Adds time. Extending a finished timer restarts it with the extra time. */
+    public boolean extend(int id, long extraMs, long now) {
+        NamedTimer t = byId(id);
+        if (t == null || extraMs <= 0) return false;
+        switch (t.state) {
+            case RUNNING:
+                t.endAtMs = Math.min(t.endAtMs + extraMs, now + MAX_DURATION_MS);
+                t.durationMs += extraMs;
+                break;
+            case PAUSED:
+                t.remainingMs = Math.min(t.remainingMs + extraMs, MAX_DURATION_MS);
+                t.durationMs += extraMs;
+                break;
+            case DONE:
+                t.state = NamedTimer.State.RUNNING;
+                t.acknowledged = false;
+                t.durationMs = extraMs;
+                t.endAtMs = now + extraMs;
+                break;
+        }
+        return true;
+    }
+
+    public boolean cancel(int id) {
+        for (int i = 0; i < timers.size(); i++) {
+            if (timers.get(i).id == id) { timers.remove(i); return true; }
+        }
+        return false;
+    }
+
+    /**
+     * Marks every running timer whose end has passed as DONE. Handles several
+     * timers completing together (or while the device was asleep/off).
+     * @return the timers that just completed, in completion order.
+     */
+    public List<NamedTimer> completeDue(long now) {
+        List<NamedTimer> done = new ArrayList<>();
+        for (NamedTimer t : timers) {
+            if (t.state == NamedTimer.State.RUNNING && t.endAtMs <= now) {
+                t.state = NamedTimer.State.DONE;
+                t.acknowledged = false;
+                done.add(t);
+            }
+        }
+        done.sort((a, b) -> Long.compare(a.endAtMs, b.endAtMs));
+        return done;
+    }
+
+    public List<NamedTimer> ringing() {
+        List<NamedTimer> out = new ArrayList<>();
+        for (NamedTimer t : timers) if (t.isRinging()) out.add(t);
+        return out;
+    }
+
+    public boolean anyRinging() {
+        for (NamedTimer t : timers) if (t.isRinging()) return true;
+        return false;
+    }
+
+    public boolean anyRunning() {
+        for (NamedTimer t : timers) if (t.state == NamedTimer.State.RUNNING) return true;
+        return false;
+    }
+
+    /** Stops the alarm for all ringing timers and removes them from the list. */
+    public int acknowledgeAll() {
+        int n = 0;
+        for (int i = timers.size() - 1; i >= 0; i--) {
+            NamedTimer t = timers.get(i);
+            if (t.state == NamedTimer.State.DONE) { timers.remove(i); n++; }
+        }
+        return n;
+    }
+
+    /** Next wall-clock end among running timers, or -1. */
+    public long nextEnd() {
+        long best = -1;
+        for (NamedTimer t : timers) {
+            if (t.state == NamedTimer.State.RUNNING && (best < 0 || t.endAtMs < best)) best = t.endAtMs;
+        }
+        return best;
+    }
+
+    public String encode() {
+        StringBuilder b = new StringBuilder("v1\t").append(nextId);
+        for (NamedTimer t : timers) b.append('\n').append(t.encode());
+        return b.toString();
+    }
+
+    public static TimerBook decode(String data) {
+        TimerBook book = new TimerBook();
+        if (data == null || data.isEmpty()) return book;
+        String[] lines = data.split("\n");
+        if (!lines[0].startsWith("v1\t")) return book;
+        int maxId = 0;
+        for (int i = 1; i < lines.length; i++) {
+            NamedTimer t = NamedTimer.decode(lines[i]);
+            if (t != null && book.byId(t.id) == null) {
+                book.timers.add(t);
+                maxId = Math.max(maxId, t.id);
+            }
+        }
+        int stored = org.echoreborn.display.core.util.Codec.parseInt(lines[0].substring(3), 1);
+        book.nextId = Math.max(stored, maxId + 1);
+        return book;
+    }
+}
