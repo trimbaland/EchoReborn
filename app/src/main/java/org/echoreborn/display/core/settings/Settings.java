@@ -19,6 +19,20 @@ public final class Settings {
     public float nightBrightness = 0.04f;
     /** Return to the clock after this many seconds of inactivity. */
     public int idleReturnSeconds = 60;
+    /** Index into {@link #ASSISTANT_MODELS}. */
+    public int assistantModel = 0;
+
+    /**
+     * Gemini Live models offered in Settings. The first is what Google's current
+     * WebSocket examples use; the second is the older native-audio model, kept
+     * as a fallback because Live models change often.
+     */
+    public static final String[] ASSISTANT_MODELS = {"gemini-3.8-live", "gemini-2.5-flash-native-audio-latest"};
+    public static final String[] ASSISTANT_MODEL_LABELS = {"3.8 Live", "2.5 Flash audio"};
+
+    public String assistantModelId() {
+        return ASSISTANT_MODELS[Math.max(0, Math.min(ASSISTANT_MODELS.length - 1, assistantModel))];
+    }
 
     public static final int[] IDLE_CHOICES = {30, 60, 120, 300};
     public static final float[] NIGHT_BRIGHTNESS_CHOICES = {0.02f, 0.04f, 0.10f};
@@ -26,7 +40,7 @@ public final class Settings {
     public String encode() {
         return Codec.join("v1", clock.name(), language.name(), themeOverride,
                 themeStarts[0], themeStarts[1], themeStarts[2], themeStarts[3],
-                nightBrightness, idleReturnSeconds);
+                nightBrightness, idleReturnSeconds, assistantModel);
     }
 
     public static Settings decode(String data) {
@@ -49,6 +63,10 @@ public final class Settings {
         } catch (NumberFormatException ignored) { }
         int idle = Codec.parseInt(f.get(9), 60);
         if (idle >= 10 && idle <= 3600) s.idleReturnSeconds = idle;
+        if (f.size() >= 11) {
+            int m = Codec.parseInt(f.get(10), 0);
+            if (m >= 0 && m < ASSISTANT_MODELS.length) s.assistantModel = m;
+        }
         return s;
     }
 

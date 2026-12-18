@@ -104,4 +104,32 @@ public class CommandParserTest {
         assertEquals(Command.Type.UNKNOWN, CommandParser.parse("").type);
         assertEquals(Command.Type.UNKNOWN, CommandParser.parse("timer").type);
     }
+
+    private static void song(String in, String title, String artist, Command.Lang lang) {
+        Command c = CommandParser.parse(in);
+        assertEquals(in, Command.Type.PLAY_SONG, c.type);
+        assertEquals(in + " (title)", title, c.name);
+        assertEquals(in + " (artist)", artist, c.artist);
+        assertEquals(in + " (lang)", lang, c.lang);
+    }
+
+    @Test public void playSongs() {
+        song("Play Wonderwall by Oasis", "Wonderwall", "Oasis", Command.Lang.EN);
+        song("play bohemian rhapsody", "bohemian rhapsody", "", Command.Lang.EN);
+        song("Pon Mediterráneo de Joan Manuel Serrat", "Mediterráneo", "Joan Manuel Serrat", Command.Lang.ES);
+        song("ponme la canción Corazón partío de Alejandro Sanz", "Corazón partío", "Alejandro Sanz", Command.Lang.ES);
+        // Timers and the shopping list still win over "pon".
+        assertEquals(Command.Type.SET_TIMER, CommandParser.parse("pon un temporizador de cinco minutos").type);
+        assertEquals(Command.Type.ADD_ITEMS, CommandParser.parse("pon leche en la lista").type);
+    }
+
+    @Test public void musicControls() {
+        assertEquals(Command.MusicAction.PAUSE, CommandParser.parse("pause the music").action);
+        assertEquals(Command.MusicAction.NEXT, CommandParser.parse("next song").action);
+        assertEquals(Command.MusicAction.NEXT, CommandParser.parse("Siguiente canción").action);
+        assertEquals(Command.MusicAction.PAUSE, CommandParser.parse("para la música").action);
+        assertEquals(Command.MusicAction.PLAY, CommandParser.parse("play music").action);
+        // A timer pause is still a timer command.
+        assertEquals(Command.Type.PAUSE_TIMER, CommandParser.parse("pause the pasta timer").type);
+    }
 }

@@ -63,6 +63,8 @@ public final class CommandParser {
         if ((c = cancel(n, lang)) != null) return c;
         if ((c = pauseResume(n, lang)) != null) return c;
         if ((c = setTimer(n, lang)) != null) return c;
+        if ((c = musicControl(n)) != null) return c;
+        if ((c = playSong(raw, n)) != null) return c;
         return Command.unknown(lang);
     }
 
@@ -305,6 +307,44 @@ public final class CommandParser {
         }
         if (items.isEmpty()) return null;
         return new Command(Command.Type.ADD_ITEMS, l, "", 0, items);
+    }
+
+    /** "pause the music", "next song", "para la música", "siguiente canción". */
+    private static Command musicControl(String n) {
+        String t = n.replaceAll("^(please |por favor )", "");
+        if (t.matches("^(pause|stop)( the)?( music| song)?$")) return music(Command.MusicAction.PAUSE, Command.Lang.EN);
+        if (t.matches("^(resume|continue)( the)? (music|song)$") || t.equals("play music")) return music(Command.MusicAction.PLAY, Command.Lang.EN);
+        if (t.matches("^(next|skip)( the)?( song| track)?$")) return music(Command.MusicAction.NEXT, Command.Lang.EN);
+        if (t.matches("^(previous|last|go back)( song| track)?$")) return music(Command.MusicAction.PREVIOUS, Command.Lang.EN);
+        if (t.matches("^(pausa|para|parar|deten|quita)( la)? (musica|cancion)$") || t.equals("pausa")) return music(Command.MusicAction.PAUSE, Command.Lang.ES);
+        if (t.matches("^(continua|sigue|reanuda)( la)? (musica|cancion)$")) return music(Command.MusicAction.PLAY, Command.Lang.ES);
+        if (t.matches("^(siguiente|la siguiente|pasa)( cancion)?$") || t.equals("siguiente cancion")) return music(Command.MusicAction.NEXT, Command.Lang.ES);
+        if (t.matches("^(anterior|la anterior)( cancion)?$")) return music(Command.MusicAction.PREVIOUS, Command.Lang.ES);
+        return null;
+    }
+
+    private static Command music(Command.MusicAction a, Command.Lang lang) {
+        return new Command(Command.Type.MUSIC_CONTROL, lang, "", "", a, 0, null);
+    }
+
+    /**
+     * "play Mediterráneo by Serrat", "play Wonderwall", "pon Mediterráneo de Serrat",
+     * "ponme la canción Despacito". Title and artist keep their original accents.
+     */
+    private static Command playSong(String raw, String n) {
+        Matcher m = Pattern.compile("^(?:please )?play (?:the song |some )?(.+?)(?: by (.+?))?(?: on spotify)?$").matcher(n);
+        Command.Lang lang = Command.Lang.EN;
+        if (!m.find()) {
+            m = Pattern.compile("^(?:por favor )?(?:pon|ponme|reproduce|toca) (?:la cancion |el tema |algo de )?(.+?)(?: de (.+?))?(?: en spotify)?$").matcher(n);
+            lang = Command.Lang.ES;
+            if (!m.find()) return null;
+        }
+        String titleNorm = m.group(1).trim();
+        if (titleNorm.isEmpty() || titleNorm.matches("^(music|musica|something|algo|la radio|the radio)$")) return null;
+        String artistNorm = m.group(2) == null ? "" : m.group(2).trim();
+        String title = recoverOriginal(raw, titleNorm).replaceAll("[.!?¿¡\"“”«»]", "").trim();
+        String artist = artistNorm.isEmpty() ? "" : recoverOriginal(raw, artistNorm).replaceAll("[.!?¿¡\"“”«»]", "").trim();
+        return new Command(Command.Type.PLAY_SONG, lang, title, artist, null, 0, null);
     }
 
     /**

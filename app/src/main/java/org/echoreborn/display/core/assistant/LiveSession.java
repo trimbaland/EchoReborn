@@ -1,0 +1,307 @@
+package org.echoreborn.display.core.assistant;
+
+import org.echoreborn.display.core.util.Json;
+
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
+
+/**
+ * One Gemini Live API conversation over the WebSocket
+ * BidiGenerateContent endpoint: sends the setup, streams microphone audio,
+ * plays reply audio, keeps transcripts, and runs tool calls locally.
+ *
+ * Threading: network sends go through a single background sender thread (so
+ * the Android main thread never touches the socket); tool calls run on the
+ * supplied main executor because they touch UI-owned state.
+ */
+public final class LiveSession {
+
+    public enum State { OFF, CONNECTING, LISTENING, SPEAKING, ERROR }
+
+    /** The socket, abstracted for tests. */
+    public interface Transport {
+        void send(String json) throws Exception;
+        void close();
+    }
+
+    /** Reply audio sink: 16-bit mono PCM at 24 kHz. */
+    public interface AudioOut {
+        void play(byte[] pcm24k);
+        /** Drop anything queued (the user interrupted). */
+        void flush();
+    }
+
+    public interface Listener {
+        /** Called on the main executor whenever state or transcripts change. */
+        void onSessionChanged(LiveSession session);
+    }
+
+    public static final String ENDPOINT =
+            "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
+
+    private final String model;
+    private final String systemPrompt;
+    private final HouseholdTools tools;
+    private final AudioOut audio;
+    private final Executor main;
+    private final Listener listener;
+    private final ExecutorService sender = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "live-sender");
+        t.setDaemon(true);
+        return t;
+    });
+
+    private volatile Transport transport;
+    private volatile State state = State.OFF;
+    private volatile String userText = "";
+    private volatile String replyText = "";
+    private volatile String error = "";
+    private volatile boolean newTurn = true;
+    private volatile long lastActivity;
+    private final List<String> toolLog = new ArrayList<>();
+
+    public LiveSession(String model, String systemPrompt, HouseholdTools tools, AudioOut audio,
+                       Executor main, Listener listener) {
+        this.model = model;
+        this.systemPrompt = systemPrompt;
+        this.tools = tools;
+        this.audio = audio;
+        this.main = main;
+        this.listener = listener;
+    }
+
+    // ------------------------------------------------------------ getters
+
+    public State state() { return state; }
+    public String userText() { return userText; }
+    public String replyText() { return replyText; }
+    public String error() { return error; }
+    public long lastActivity() { return lastActivity; }
+
+    public synchronized List<String> toolLog() { return new ArrayList<>(toolLog); }
+
+    public boolean isActive() {
+        return state == State.CONNECTING || state == State.LISTENING || state == State.SPEAKING;
+    }
+
+    // ------------------------------------------------------------ lifecycle
+
+    /** Call before the transport connects. */
+    public void begin(Transport t, long now) {
+        transport = t;
+        lastActivity = now;
+        userText = "";
+        replyText = "";
+        error = "";
+        setState(State.CONNECTING);
+    }
+
+    /** Transport is open: send the setup message. */
+    public void onOpen() {
+        send(setupMessage());
+    }
+
+    public String setupMessage() {
+        Map<String, Object> setup = Json.o(
+                "model", "models/" + model,
+                "generationConfig", Json.o("responseModalities", Json.a("AUDIO")),
+                "systemInstruction", Json.o("parts", Json.a(Json.o("text", systemPrompt))),
+                "tools", Json.a(Json.o("functionDeclarations", tools.declarations())),
+                "inputAudioTranscription", Json.o(),
+                "outputAudioTranscription", Json.o());
+        return Json.write(Json.o("setup", setup));
+    }
+
+    /** Microphone audio: 16-bit mono PCM at 16 kHz. Ignored until set-up completes. */
+    public void sendAudio(byte[] pcm16k, int length) {
+        if (state != State.LISTENING && state != State.SPEAKING) return;
+        byte[] chunk = length == pcm16k.length ? pcm16k : java.util.Arrays.copyOf(pcm16k, length);
+        String data = Base64.getEncoder().encodeToString(chunk);
+        send(Json.write(Json.o("realtimeInput",
+                Json.o("audio", Json.o("data", data, "mimeType", "audio/pcm;rate=16000")))));
+    }
+
+    /** Typed input into the same conversation. */
+    public void sendText(String text) {
+        if (!isActive()) return;
+        newTurn = false;
+        userText = text;
+        replyText = "";
+        send(Json.write(Json.o("realtimeInput", Json.o("text", text))));
+        changed();
+    }
+
+    /** Ends the conversation (user tapped stop, or idle timeout). */
+    public void end() {
+        Transport t = transport;
+        transport = null;
+        audio.flush();
+        if (t != null) {
+            try {
+                sender.execute(t::close);
+            } catch (java.util.concurrent.RejectedExecutionException e) {
+                t.close();
+            }
+        }
+        if (state != State.ERROR) setState(State.OFF);
+    }
+
+    public void shutdown() {
+        end();
+        sender.shutdown();
+    }
+
+    private void send(String json) {
+        final Transport t = transport;
+        if (t == null) return;
+        try {
+            sender.execute(() -> {
+                try {
+                    t.send(json);
+                } catch (Exception e) {
+                    if (transport == t) fail("Connection lost");
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException ignored) {
+            // Session already shut down.
+        }
+    }
+
+    // ------------------------------------------------------------ incoming
+
+    /** Called on the socket thread for every server message. */
+    public void onMessage(String json, long now) {
+        Map<String, Object> msg;
+        try {
+            msg = Json.obj(Json.parse(json));
+        } catch (RuntimeException e) {
+            return; // ignore malformed frames
+        }
+        if (msg == null) return;
+        lastActivity = now;
+
+        if (msg.containsKey("setupComplete")) {
+            setState(State.LISTENING);
+            return;
+        }
+        Map<String, Object> content = Json.obj(msg.get("serverContent"));
+        if (content != null) {
+            handleContent(content);
+            return;
+        }
+        Map<String, Object> toolCall = Json.obj(msg.get("toolCall"));
+        if (toolCall != null) {
+            handleToolCall(toolCall);
+            return;
+        }
+        if (msg.containsKey("goAway")) {
+            // Server will close soon; finish cleanly so the next tap starts fresh.
+            main.execute(this::end);
+        }
+    }
+
+    private void handleContent(Map<String, Object> c) {
+        boolean dirty = false;
+        String in = Json.str(Json.path(c, "inputTranscription", "text"));
+        if (in != null && !in.isEmpty()) {
+            if (newTurn) { userText = ""; replyText = ""; newTurn = false; }
+            userText = (userText + in).replaceAll("\\s+", " ");
+            dirty = true;
+        }
+        String outT = Json.str(Json.path(c, "outputTranscription", "text"));
+        if (outT != null && !outT.isEmpty()) {
+            replyText = (replyText + outT).replaceAll("\\s+", " ");
+            dirty = true;
+        }
+        if (Boolean.TRUE.equals(c.get("interrupted"))) {
+            audio.flush();
+            state = State.LISTENING;
+            dirty = true;
+        }
+        List<Object> parts = Json.arr(Json.path(c, "modelTurn", "parts"));
+        if (parts != null) {
+            for (Object p : parts) {
+                String data = Json.str(Json.path(p, "inlineData", "data"));
+                if (data != null && !data.isEmpty()) {
+                    try {
+                        audio.play(Base64.getDecoder().decode(data));
+                    } catch (IllegalArgumentException ignored) { }
+                    if (state != State.SPEAKING) { state = State.SPEAKING; dirty = true; }
+                }
+            }
+        }
+        if (Boolean.TRUE.equals(c.get("turnComplete"))) {
+            newTurn = true;
+            if (state == State.SPEAKING) state = State.LISTENING;
+            dirty = true;
+        }
+        if (dirty) changed();
+    }
+
+    private void handleToolCall(Map<String, Object> toolCall) {
+        List<Object> calls = Json.arr(toolCall.get("functionCalls"));
+        if (calls == null) return;
+        main.execute(() -> {
+            List<Object> responses = new ArrayList<>();
+            for (Object o : calls) {
+                Map<String, Object> call = Json.obj(o);
+                if (call == null) continue;
+                String name = Json.str(call.get("name"));
+                Map<String, Object> result = tools.execute(name == null ? "" : name, Json.obj(call.get("args")));
+                synchronized (this) {
+                    toolLog.add(name + " -> " + Json.write(result));
+                    if (toolLog.size() > 20) toolLog.remove(0);
+                }
+                Map<String, Object> r = Json.o("name", name, "response", Json.o("result", result));
+                Object id = call.get("id");
+                if (id != null) r.put("id", id);
+                responses.add(r);
+            }
+            send(Json.write(Json.o("toolResponse", Json.o("functionResponses", responses))));
+            changed();
+        });
+    }
+
+    public void onClosed(int code, String reason) {
+        transport = null;
+        audio.flush();
+        if (state == State.CONNECTING) {
+            fail(describeClose(code, reason));
+        } else if (state != State.ERROR) {
+            setState(State.OFF);
+        }
+    }
+
+    public void onError(Exception e) {
+        fail(e instanceof java.net.UnknownHostException ? "No internet connection" : "Couldn't reach Gemini");
+    }
+
+    /** Human-readable reason; the API puts useful text (e.g. invalid key) in the close reason. */
+    static String describeClose(int code, String reason) {
+        String r = reason == null ? "" : reason.trim();
+        if (r.toLowerCase(java.util.Locale.ROOT).contains("api key")) return "Gemini rejected the API key";
+        if (!r.isEmpty()) return r.length() > 80 ? r.substring(0, 80) + "…" : r;
+        return "Gemini closed the connection (" + code + ")";
+    }
+
+    private void fail(String message) {
+        error = message;
+        transport = null;
+        audio.flush();
+        setState(State.ERROR);
+    }
+
+    private void setState(State s) {
+        state = s;
+        changed();
+    }
+
+    private void changed() {
+        main.execute(() -> listener.onSessionChanged(this));
+    }
+}

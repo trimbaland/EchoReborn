@@ -1,0 +1,180 @@
+package org.echoreborn.display.core.assistant;
+
+import org.echoreborn.display.core.music.MusicPort;
+import org.echoreborn.display.core.shopping.ShoppingList;
+import org.echoreborn.display.core.timers.TimerBook;
+import org.echoreborn.display.core.util.Json;
+import org.junit.Before;
+import org.junit.Test;
+
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+import java.util.TimeZone;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
+
+import static org.junit.Assert.*;
+
+/** Feeds recorded-style Live API server messages to the session; no network. */
+public class LiveSessionTest {
+
+    static final class FakeMusic implements MusicPort {
+        boolean installed = true;
+        String last = "";
+        final List<String> actions = new ArrayList<>();
+        @Override public boolean available() { return installed; }
+        @Override public String appName() { return "Spotify"; }
+        @Override public boolean playSong(String title, String artist) {
+            last = artist.isEmpty() ? title : title + " — " + artist;
+            actions.add("song:" + last);
+            return true;
+        }
+        @Override public void play() { actions.add("play"); }
+        @Override public void pause() { actions.add("pause"); }
+        @Override public void next() { actions.add("next"); }
+        @Override public void previous() { actions.add("previous"); }
+        @Override public String lastRequest() { return last; }
+    }
+
+    static final class FakeHousehold implements HouseholdTools.Household {
+        final TimerBook timers = new TimerBook();
+        final ShoppingList shopping = new ShoppingList();
+        final FakeMusic music = new FakeMusic();
+        long now = 1_700_000_000_000L;
+        int timerSaves, shoppingSaves;
+        @Override public TimerBook timers() { return timers; }
+        @Override public ShoppingList shopping() { return shopping; }
+        @Override public MusicPort music() { return music; }
+        @Override public long now() { return now; }
+        @Override public void timersChanged() { timerSaves++; }
+        @Override public void shoppingChanged() { shoppingSaves++; }
+    }
+
+    private final List<String> sent = new CopyOnWriteArrayList<>();
+    private final List<byte[]> played = new CopyOnWriteArrayList<>();
+    private int flushes;
+    private FakeHousehold home;
+    private LiveSession session;
+
+    @Before public void setUp() {
+        home = new FakeHousehold();
+        session = new LiveSession("gemini-3.8-live", AssistantPrompt.build(home.now, TimeZone.getTimeZone("Europe/London")),
+                new HouseholdTools(home),
+                new LiveSession.AudioOut() {
+                    @Override public void play(byte[] pcm) { played.add(pcm); }
+                    @Override public void flush() { flushes++; }
+                },
+                Runnable::run, s -> { });
+        session.begin(new LiveSession.Transport() {
+            @Override public void send(String json) { sent.add(json); }
+            @Override public void close() { }
+        }, home.now);
+    }
+
+    /** Sends run on a background thread; wait for them. */
+    private String lastSent(int expectedCount) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+        while (sent.size() < expectedCount && System.nanoTime() < deadline) Thread.sleep(5);
+        assertTrue("expected " + expectedCount + " sends, got " + sent.size(), sent.size() >= expectedCount);
+        return sent.get(expectedCount - 1);
+    }
+
+    @Test public void setupMessageShape() throws Exception {
+        session.onOpen();
+        Object setup = Json.path(Json.parse(lastSent(1)), "setup");
+        assertEquals("models/gemini-3.8-live", Json.path(setup, "model"));
+        assertEquals(Json.a("AUDIO"), Json.path(setup, "generationConfig", "responseModalities"));
+        assertNotNull(Json.path(setup, "inputAudioTranscription"));
+        assertNotNull(Json.path(setup, "outputAudioTranscription"));
+        String prompt = Json.str(((Map<?, ?>) Json.arr(Json.path(setup, "systemInstruction", "parts")).get(0)).get("text"));
+        assertTrue(prompt.contains("Castilian"));
+        List<Object> fns = Json.arr(Json.path(Json.arr(Json.path(setup, "tools")).get(0), "functionDeclarations"));
+        List<String> names = new ArrayList<>();
+        for (Object f : fns) names.add(Json.str(Json.path(f, "name")));
+        assertTrue(names.containsAll(java.util.Arrays.asList("set_timer", "add_to_shopping_list", "play_song", "control_music")));
+        assertEquals(LiveSession.State.CONNECTING, session.state());
+    }
+
+    @Test public void audioFlowsOnlyAfterSetupComplete() throws Exception {
+        session.sendAudio(new byte[320], 320);
+        Thread.sleep(50);
+        assertTrue(sent.isEmpty());
+        session.onMessage("{\"setupComplete\":{}}", home.now);
+        assertEquals(LiveSession.State.LISTENING, session.state());
+        byte[] pcm = new byte[3200];
+        pcm[0] = 7;
+        session.sendAudio(pcm, 3200);
+        Object input = Json.path(Json.parse(lastSent(1)), "realtimeInput", "audio");
+        assertEquals("audio/pcm;rate=16000", Json.path(input, "mimeType"));
+        assertEquals(7, Base64.getDecoder().decode(Json.str(Json.path(input, "data")))[0]);
+    }
+
+    @Test public void replyAudioTranscriptsAndInterruption() {
+        session.onMessage("{\"setupComplete\":{}}", home.now);
+        String audio = Base64.getEncoder().encodeToString("pcm!".getBytes(StandardCharsets.US_ASCII));
+        session.onMessage("{\"serverContent\":{\"inputTranscription\":{\"text\":\"¿Cuánto falta\"}}}", home.now);
+        session.onMessage("{\"serverContent\":{\"inputTranscription\":{\"text\":\" para la pasta?\"}}}", home.now);
+        session.onMessage("{\"serverContent\":{\"modelTurn\":{\"parts\":[{\"inlineData\":{\"mimeType\":\"audio/pcm;rate=24000\",\"data\":\""
+                + audio + "\"}}]},\"outputTranscription\":{\"text\":\"Quedan cinco minutos.\"}}}", home.now);
+        assertEquals(LiveSession.State.SPEAKING, session.state());
+        assertEquals("¿Cuánto falta para la pasta?", session.userText());
+        assertEquals("Quedan cinco minutos.", session.replyText());
+        assertEquals("pcm!", new String(played.get(0), StandardCharsets.US_ASCII));
+
+        session.onMessage("{\"serverContent\":{\"interrupted\":true}}", home.now);
+        assertEquals(LiveSession.State.LISTENING, session.state());
+        assertTrue(flushes >= 1);
+
+        session.onMessage("{\"serverContent\":{\"turnComplete\":true}}", home.now);
+        // Next user speech starts a fresh transcript.
+        session.onMessage("{\"serverContent\":{\"inputTranscription\":{\"text\":\"Thanks\"}}}", home.now);
+        assertEquals("Thanks", session.userText());
+        assertEquals("", session.replyText());
+    }
+
+    @Test public void toolCallsRunLocallyAndRespondWithIds() throws Exception {
+        session.onMessage("{\"setupComplete\":{}}", home.now);
+        session.onMessage("{\"toolCall\":{\"functionCalls\":["
+                + "{\"id\":\"c1\",\"name\":\"set_timer\",\"args\":{\"name\":\"pasta\",\"duration_seconds\":720}},"
+                + "{\"id\":\"c2\",\"name\":\"add_to_shopping_list\",\"args\":{\"items\":[\"leche\",\"eggs\"]}},"
+                + "{\"id\":\"c3\",\"name\":\"play_song\",\"args\":{\"title\":\"Mediterráneo\",\"artist\":\"Joan Manuel Serrat\"}}"
+                + "]}}", home.now);
+        assertEquals("Pasta", home.timers.all().get(0).name);
+        assertEquals(720_000L, home.timers.all().get(0).durationMs);
+        assertEquals(2, home.shopping.all().size());
+        assertEquals("song:Mediterráneo — Joan Manuel Serrat", home.music.actions.get(0));
+        assertEquals(1, home.timerSaves);
+
+        Object resp = Json.parse(lastSent(1));
+        List<Object> rs = Json.arr(Json.path(resp, "toolResponse", "functionResponses"));
+        assertEquals(3, rs.size());
+        assertEquals("c1", Json.path(rs.get(0), "id"));
+        assertEquals("set_timer", Json.path(rs.get(0), "name"));
+        assertEquals(Boolean.TRUE, Json.path(rs.get(0), "response", "result", "ok"));
+        assertEquals(Json.a("Leche", "Eggs"), Json.path(rs.get(1), "response", "result", "added"));
+    }
+
+    @Test public void goAwayEndsCleanlyAndSetupErrorsAreReadable() {
+        session.onMessage("{\"setupComplete\":{}}", home.now);
+        session.onMessage("{\"goAway\":{\"timeLeft\":\"50s\"}}", home.now);
+        assertEquals(LiveSession.State.OFF, session.state());
+
+        assertEquals("Gemini rejected the API key", LiveSession.describeClose(1007, "API key not valid. Please pass a valid API key."));
+        assertEquals("Gemini closed the connection (1011)", LiveSession.describeClose(1011, ""));
+    }
+
+    @Test public void closeDuringConnectIsAnError() {
+        session.onClosed(1007, "API key not valid.");
+        assertEquals(LiveSession.State.ERROR, session.state());
+        assertEquals("Gemini rejected the API key", session.error());
+    }
+
+    @Test public void malformedMessagesAreIgnored() {
+        session.onMessage("not json", home.now);
+        session.onMessage("[]", home.now);
+        assertEquals(LiveSession.State.CONNECTING, session.state());
+    }
+}

@@ -1,0 +1,233 @@
+package org.echoreborn.display.core.assistant;
+
+import org.echoreborn.display.core.music.MusicPort;
+import org.echoreborn.display.core.shopping.ShoppingList;
+import org.echoreborn.display.core.timers.NamedTimer;
+import org.echoreborn.display.core.timers.TimerBook;
+import org.echoreborn.display.core.util.Json;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * The functions Gemini may call. Each declaration is sent in the session
+ * setup; {@link #execute} runs a call against local state and returns the
+ * result sent back to the model. Must run on the thread that owns the state
+ * (the main thread on Android).
+ */
+public final class HouseholdTools {
+
+    /** Access to the household state the tools act on. */
+    public interface Household {
+        TimerBook timers();
+        ShoppingList shopping();
+        MusicPort music();
+        long now();
+        void timersChanged();
+        void shoppingChanged();
+    }
+
+    private final Household h;
+
+    public HouseholdTools(Household household) {
+        this.h = household;
+    }
+
+    // ------------------------------------------------------------ declarations
+
+    private static Map<String, Object> fn(String name, String description, Map<String, Object> props, String... required) {
+        Map<String, Object> f = Json.o("name", name, "description", description);
+        if (props != null && !props.isEmpty()) {
+            Map<String, Object> params = Json.o("type", "OBJECT", "properties", props);
+            if (required.length > 0) params.put("required", Json.a((Object[]) required));
+            f.put("parameters", params);
+        }
+        return f;
+    }
+
+    private static Map<String, Object> str(String description) {
+        return Json.o("type", "STRING", "description", description);
+    }
+
+    private static final String TIMER_NAME =
+            "Timer name as the user said it, e.g. 'pasta' or 'horno'. Empty if they gave no name and only one timer exists.";
+
+    public List<Object> declarations() {
+        return Json.a(
+            fn("set_timer", "Start a countdown timer. Timers ring on the display even if the app is closed.",
+                Json.o("name", str("Short name, e.g. 'pasta', 'oven', 'arroz'. Empty for an unnamed timer."),
+                       "duration_seconds", Json.o("type", "INTEGER", "description", "Total length in seconds.")),
+                "duration_seconds"),
+            fn("list_timers", "List all timers with their remaining time and state.", null),
+            fn("cancel_timer", "Cancel (delete) a timer.", Json.o("name", str(TIMER_NAME))),
+            fn("pause_timer", "Pause a running timer.", Json.o("name", str(TIMER_NAME))),
+            fn("resume_timer", "Resume a paused timer.", Json.o("name", str(TIMER_NAME))),
+            fn("add_time_to_timer", "Add time to a timer (restarts it if it has finished).",
+                Json.o("name", str(TIMER_NAME),
+                       "seconds", Json.o("type", "INTEGER", "description", "Seconds to add.")),
+                "seconds"),
+            fn("add_to_shopping_list", "Add one or more items to the shared shopping list. Keep each item in the language the user said it.",
+                Json.o("items", Json.o("type", "ARRAY", "items", Json.o("type", "STRING"),
+                        "description", "Item names, e.g. ['leche', 'eggs'].")),
+                "items"),
+            fn("get_shopping_list", "Read the shopping list (items still to buy and items already bought).", null),
+            fn("mark_bought", "Mark an item on the shopping list as bought.", Json.o("item", str("Item name.")), "item"),
+            fn("remove_from_shopping_list", "Remove an item from the shopping list.", Json.o("item", str("Item name.")), "item"),
+            fn("play_song", "Play a specific song in the household's music app (Spotify, free account).",
+                Json.o("title", str("Song title, in its original language and spelling."),
+                       "artist", str("Artist name, if known.")),
+                "title"),
+            fn("control_music", "Pause, resume or skip the music.",
+                Json.o("action", Json.o("type", "STRING", "enum", Json.a("play", "pause", "next", "previous"))),
+                "action")
+        );
+    }
+
+    // ------------------------------------------------------------ execution
+
+    public Map<String, Object> execute(String name, Map<String, Object> args) {
+        if (args == null) args = Json.o();
+        try {
+            switch (name) {
+                case "set_timer": return setTimer(args);
+                case "list_timers": return listTimers();
+                case "cancel_timer":
+                case "pause_timer":
+                case "resume_timer":
+                case "add_time_to_timer": return timerAction(name, args);
+                case "add_to_shopping_list": return addItems(args);
+                case "get_shopping_list": return getList();
+                case "mark_bought":
+                case "remove_from_shopping_list": return itemAction(name, args);
+                case "play_song": return playSong(args);
+                case "control_music": return controlMusic(args);
+                default: return error("Unknown function " + name);
+            }
+        } catch (RuntimeException e) {
+            return error(e.getClass().getSimpleName() + ": " + e.getMessage());
+        }
+    }
+
+    private static Map<String, Object> error(String message) {
+        return Json.o("ok", false, "error", message);
+    }
+
+    private static String s(Map<String, Object> args, String key) {
+        Object v = args.get(key);
+        return v == null ? "" : String.valueOf(v).trim();
+    }
+
+    private static long n(Map<String, Object> args, String key) {
+        Object v = args.get(key);
+        if (v instanceof Number) return ((Number) v).longValue();
+        try { return Math.round(Double.parseDouble(String.valueOf(v))); } catch (RuntimeException e) { return -1; }
+    }
+
+    private Map<String, Object> setTimer(Map<String, Object> a) {
+        long secs = n(a, "duration_seconds");
+        if (secs <= 0) return error("duration_seconds must be positive");
+        String name = s(a, "name");
+        NamedTimer t = h.timers().start(name.isEmpty() ? "Timer" : name, secs * 1000L, h.now());
+        h.timersChanged();
+        return Json.o("ok", true, "name", t.name, "duration_seconds", secs);
+    }
+
+    private Map<String, Object> describe(NamedTimer t) {
+        return Json.o("name", t.name,
+                "state", t.isRinging() ? "ringing" : t.state.name().toLowerCase(java.util.Locale.ROOT),
+                "remaining_seconds", t.remainingSeconds(h.now()));
+    }
+
+    private Map<String, Object> listTimers() {
+        List<Object> out = new ArrayList<>();
+        for (NamedTimer t : h.timers().sorted(h.now())) out.add(describe(t));
+        return Json.o("ok", true, "timers", out);
+    }
+
+    private NamedTimer resolve(String name) {
+        if (name.isEmpty()) return h.timers().onlyActive();
+        return h.timers().findActive(name);
+    }
+
+    private Map<String, Object> timerAction(String fn, Map<String, Object> a) {
+        NamedTimer t = resolve(s(a, "name"));
+        if (t == null) {
+            boolean ambiguous = s(a, "name").isEmpty() && !h.timers().isEmpty();
+            return Json.o("ok", false, "error", ambiguous ? "Several timers exist; ask which one." : "No such timer.",
+                    "timers", listTimers().get("timers"));
+        }
+        long now = h.now();
+        boolean ok;
+        switch (fn) {
+            case "cancel_timer": ok = h.timers().cancel(t.id); break;
+            case "pause_timer": ok = h.timers().pause(t.id, now); break;
+            case "resume_timer": ok = h.timers().resume(t.id, now); break;
+            default:
+                long secs = n(a, "seconds");
+                ok = secs > 0 && h.timers().extend(t.id, secs * 1000L, now);
+        }
+        if (ok) h.timersChanged();
+        Map<String, Object> r = Json.o("ok", ok, "name", t.name);
+        if (ok && !fn.equals("cancel_timer")) r.put("timer", describe(t));
+        if (!ok) r.put("error", "Not possible in the timer's current state.");
+        return r;
+    }
+
+    private Map<String, Object> addItems(Map<String, Object> a) {
+        List<Object> items = Json.arr(a.get("items"));
+        List<Object> added = new ArrayList<>();
+        if (items != null) {
+            for (Object o : items) {
+                ShoppingList.Item it = h.shopping().add(String.valueOf(o), h.now());
+                if (it != null) added.add(it.text);
+            }
+        }
+        if (added.isEmpty()) return error("No items given.");
+        h.shoppingChanged();
+        return Json.o("ok", true, "added", added, "to_buy_count", h.shopping().remainingCount());
+    }
+
+    private Map<String, Object> getList() {
+        List<Object> toBuy = new ArrayList<>(), bought = new ArrayList<>();
+        for (ShoppingList.Item i : h.shopping().ordered()) (i.purchased ? bought : toBuy).add(i.text);
+        return Json.o("ok", true, "to_buy", toBuy, "bought", bought);
+    }
+
+    private Map<String, Object> itemAction(String fn, Map<String, Object> a) {
+        ShoppingList.Item i = h.shopping().find(s(a, "item"));
+        if (i == null) return error("Not on the list.");
+        boolean ok;
+        if (fn.equals("mark_bought")) {
+            ok = !i.purchased && h.shopping().toggle(i.id);
+        } else {
+            ok = h.shopping().remove(i.id);
+        }
+        if (ok) h.shoppingChanged();
+        return Json.o("ok", ok, "item", i.text);
+    }
+
+    private Map<String, Object> playSong(Map<String, Object> a) {
+        MusicPort m = h.music();
+        if (!m.available()) return error("No music app is installed on the display. Spotify (free) is needed.");
+        String title = s(a, "title");
+        if (title.isEmpty()) return error("title is required");
+        boolean ok = m.playSong(title, s(a, "artist"));
+        return ok ? Json.o("ok", true, "requested", m.lastRequest(),
+                        "note", "Spotify Free may add ads or limit on-demand time.")
+                  : error("The music app did not accept the request.");
+    }
+
+    private Map<String, Object> controlMusic(Map<String, Object> a) {
+        MusicPort m = h.music();
+        if (!m.available()) return error("No music app is installed on the display.");
+        switch (s(a, "action")) {
+            case "play": m.play(); break;
+            case "pause": m.pause(); break;
+            case "next": m.next(); break;
+            case "previous": m.previous(); break;
+            default: return error("Unknown action.");
+        }
+        return Json.o("ok", true);
+    }
+}

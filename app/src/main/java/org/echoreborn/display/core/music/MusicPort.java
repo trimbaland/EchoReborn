@@ -1,0 +1,44 @@
+package org.echoreborn.display.core.music;
+
+/**
+ * Music playback seen from the UI and the assistant. The Android
+ * implementation hands song requests to the Spotify app (free tier) via
+ * Android's standard "play from search" request; no Spotify developer
+ * account or Premium subscription is involved.
+ */
+public interface MusicPort {
+    /** True when a supported music app is installed. */
+    boolean available();
+
+    /** Name of the music app, for display ("Spotify"). */
+    String appName();
+
+    /**
+     * Asks the music app to play a specific song. Title is required; artist
+     * may be empty. Returns false if no music app could take the request.
+     */
+    boolean playSong(String title, String artist);
+
+    void play();
+
+    void pause();
+
+    void next();
+
+    void previous();
+
+    /** Last song requested ("Mediterráneo — Serrat"), or empty. */
+    String lastRequest();
+
+    /** No-op implementation for previews and devices without a music app. */
+    MusicPort NONE = new MusicPort() {
+        @Override public boolean available() { return false; }
+        @Override public String appName() { return "Spotify"; }
+        @Override public boolean playSong(String title, String artist) { return false; }
+        @Override public void play() { }
+        @Override public void pause() { }
+        @Override public void next() { }
+        @Override public void previous() { }
+        @Override public String lastRequest() { return ""; }
+    };
+}
