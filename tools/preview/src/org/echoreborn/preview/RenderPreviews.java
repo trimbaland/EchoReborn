@@ -1,0 +1,166 @@
+package org.echoreborn.preview;
+
+import org.echoreborn.display.core.settings.Settings;
+import org.echoreborn.display.core.shopping.ShoppingList;
+import org.echoreborn.display.core.timers.TimerBook;
+import org.echoreborn.display.core.ui.AppUi;
+
+import javax.imageio.ImageIO;
+import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.util.Calendar;
+import java.util.TimeZone;
+
+/**
+ * Renders every screen through the real {@link AppUi} drawing code at the
+ * Echo Show 5's 960x480, plus a phone aspect ratio, into PNGs.
+ *
+ * These are design previews, not emulator screenshots: fonts are the same
+ * bundled Jost files, but text rasterisation differs slightly from Android.
+ *
+ * Usage: RenderPreviews <fontDir> <outDir>
+ */
+public final class RenderPreviews {
+
+    static final class FakeHost implements AppUi.Host {
+        long now;
+        boolean spanish;
+        FakeHost(long now) { this.now = now; }
+        @Override public long now() { return now; }
+        @Override public void timersChanged() { }
+        @Override public void shoppingChanged() { }
+        @Override public void settingsChanged() { }
+        @Override public void requestText(String title, String hint, String initial, AppUi.TextCallback cb) { }
+        @Override public void requestRedraw() { }
+        @Override public boolean systemUses24h() { return true; }
+        @Override public boolean systemSpanish() { return spanish; }
+    }
+
+    private final File fontDir, outDir;
+
+    RenderPreviews(File fontDir, File outDir) {
+        this.fontDir = fontDir;
+        this.outDir = outDir;
+    }
+
+    static long at(int hour, int minute) {
+        Calendar c = Calendar.getInstance(TimeZone.getTimeZone("Europe/London"));
+        c.set(2026, Calendar.DECEMBER, 18, hour, minute, 0);
+        c.set(Calendar.MILLISECOND, 0);
+        return c.getTimeInMillis();
+    }
+
+    void render(String name, AppUi ui, int w, int h) throws Exception {
+        // Logical height is always 480; scale to the pixel size.
+        float u = h / 480f;
+        BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = img.createGraphics();
+        g.scale(u, u);
+        ui.tick();
+        ui.draw(new AwtPainter(g, fontDir), w / u, 480);
+        g.dispose();
+        ImageIO.write(img, "png", new File(outDir, name + ".png"));
+        System.out.println("wrote " + name + ".png (" + w + "x" + h + ")");
+    }
+
+    AppUi ui(FakeHost host, boolean demo) {
+        TimerBook t = new TimerBook();
+        ShoppingList s = new ShoppingList();
+        if (demo) AppUi.seedDemo(t, s, host.now);
+        AppUi ui = new AppUi(host, t, s, new Settings());
+        ui.setTimeZone(TimeZone.getTimeZone("Europe/London"));
+        return ui;
+    }
+
+    void run() throws Exception {
+        outDir.mkdirs();
+        int W = 960, H = 480;
+
+        // Home in each automatic theme, at times inside each schedule band.
+        int[][] times = {{7, 42}, {13, 5}, {19, 30}, {23, 48}};
+        String[] keys = {"morning", "day", "evening", "night"};
+        for (int i = 0; i < 4; i++) {
+            FakeHost host = new FakeHost(at(times[i][0], times[i][1]));
+            render("01-home-" + keys[i], ui(host, false), W, H);
+        }
+        FakeHost host = new FakeHost(at(18, 25));
+        AppUi ui = ui(host, true);
+        render("02-home-evening-with-timers", ui, W, H);
+
+        ui.show(AppUi.Screen.TIMERS);
+        render("03-timers-evening", ui, W, H);
+        ui.settings.themeOverride = 1;
+        render("03-timers-day", ui, W, H);
+        ui.settings.themeOverride = 3;
+        render("03-timers-night", ui, W, H);
+        ui.settings.themeOverride = -1;
+
+        AppUi empty = ui(new FakeHost(at(13, 5)), false);
+        empty.show(AppUi.Screen.TIMERS);
+        render("04-timers-empty-day", empty, W, H);
+
+        // New timer: choose Pasta, then +1.
+        AppUi nt = ui(new FakeHost(at(13, 5)), false);
+        nt.show(AppUi.Screen.TIMERS);
+        nt.draw(new AwtPainter(new BufferedImage(1, 1, 1).createGraphics(), fontDir), W, H);
+        nt.tap(W - 56 - 24 - 32 - 60, 52); // "New" pill sits left of the header clock
+        if (nt.screen() != AppUi.Screen.NEW_TIMER) nt.show(AppUi.Screen.NEW_TIMER);
+        nt.draw(new AwtPainter(new BufferedImage(1, 1, 1).createGraphics(), fontDir), W, H);
+        nt.tap(56 + 90, 116 + 29); // first chip: Pasta
+        render("05-new-timer-day", nt, W, H);
+
+        ui.show(AppUi.Screen.SHOPPING);
+        render("06-shopping-evening", ui, W, H);
+        ui.settings.themeOverride = 0;
+        render("06-shopping-morning", ui, W, H);
+        ui.settings.themeOverride = -1;
+
+        AppUi settingsUi = ui(new FakeHost(at(13, 5)), false);
+        settingsUi.show(AppUi.Screen.SETTINGS);
+        render("07-settings-day", settingsUi, W, H);
+
+        AppUi voice = ui(new FakeHost(at(13, 5)), false);
+        voice.show(AppUi.Screen.VOICE);
+        voice.runCommand("Pon un temporizador de diez minutos para la pasta");
+        render("08-voice-test-day", voice, W, H);
+
+        AppUi music = ui(new FakeHost(at(13, 5)), false);
+        music.show(AppUi.Screen.MUSIC);
+        render("09-music-placeholder-day", music, W, H);
+
+        // Ringing: two timers finish together, at night.
+        FakeHost nightHost = new FakeHost(at(23, 10));
+        AppUi ring = ui(nightHost, false);
+        ring.timers.start("Pasta", 60_000, nightHost.now - 60_000);
+        ring.timers.start("Garlic bread", 60_000, nightHost.now - 60_000);
+        render("10-ringing-two-timers-night", ring, W, H);
+        FakeHost dayRingHost = new FakeHost(at(13, 5));
+        AppUi ringDay = ui(dayRingHost, false);
+        ringDay.timers.start("Pasta", 60_000, dayRingHost.now - 60_000);
+        render("10-ringing-day", ringDay, W, H);
+
+        // Spanish UI.
+        FakeHost esHost = new FakeHost(at(18, 25));
+        esHost.spanish = true;
+        AppUi es = ui(esHost, true);
+        render("11-home-spanish-evening", es, W, H);
+        es.show(AppUi.Screen.TIMERS);
+        render("11-timers-spanish-evening", es, W, H);
+        es.show(AppUi.Screen.SETTINGS);
+        render("11-settings-spanish-evening", es, W, H);
+
+        // 12-hour clock.
+        AppUi h12 = ui(new FakeHost(at(19, 30)), false);
+        h12.settings.clock = Settings.Clock.H12;
+        render("12-home-12h-evening", h12, W, H);
+
+        // Phone aspect ratio (e.g. 2340x1080 landscape) for testing on a phone.
+        AppUi phone = ui(new FakeHost(at(18, 25)), true);
+        render("13-phone-2340x1080-home", phone, 2340, 1080);
+    }
+
+    public static void main(String[] args) throws Exception {
+        new RenderPreviews(new File(args[0]), new File(args[1])).run();
+    }
+}
