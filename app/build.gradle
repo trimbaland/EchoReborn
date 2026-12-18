@@ -1,0 +1,4 @@
+plugins { id 'com.android.application' }
+android { namespace 'org.echoreborn.display'; compileSdk 35
+ defaultConfig { applicationId 'org.echoreborn.display'; minSdk 26; targetSdk 30; versionCode 1; versionName '0.1' }
+}
