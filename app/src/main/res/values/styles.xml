@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Near-black window background: no bright flash on launch, even at night. -->
+    <style name="Theme.EchoReborn" parent="android:Theme.DeviceDefault.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">@color/start_background</item>
+        <item name="android:colorBackground">@color/start_background</item>
+        <item name="android:navigationBarColor">@color/start_background</item>
+        <item name="android:statusBarColor">@color/start_background</item>
+    </style>
+</resources>

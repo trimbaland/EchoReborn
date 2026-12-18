@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Echo Reborn</string>
+    <string name="channel_timers">Kitchen timers</string>
+    <string name="times_up">Time\'s up</string>
+    <string name="stop">Stop</string>
+</resources>

@@ -1,9 +1,247 @@
 package org.echoreborn.display;
-import android.app.*; import android.os.*; import android.graphics.Color; import android.view.*; import android.widget.*; import java.text.SimpleDateFormat; import java.util.*;
-public class MainActivity extends Activity {
- Handler handler=new Handler(); LinearLayout root; TextView clock,date; int phase=-1; 
- int[] bg={0xffded6c8,0xff242622,0xff29231e,0xff080808}, fg={0xff48443b,0xffebe5d9,0xffe1c5a2,0xff766451};
- Runnable tick=new Runnable(){public void run(){int h=Calendar.getInstance().get(Calendar.HOUR_OF_DAY);int p=h<6||h>=22?3:h<10?0:h<17?1:2;if(p!=phase){phase=p;root.setBackgroundColor(bg[p]);clock.setTextColor(fg[p]);date.setTextColor(fg[p]);} Date now=new Date();clock.setText(new SimpleDateFormat("HH:mm",Locale.getDefault()).format(now));date.setText(new SimpleDateFormat("EEEE, d MMMM",Locale.getDefault()).format(now));handler.postDelayed(this,1000);}};
- public void onCreate(Bundle b){super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);getWindow().getDecorView().setSystemUiVisibility(5894);root=new LinearLayout(this);root.setOrientation(1);root.setGravity(Gravity.CENTER);clock=new TextView(this);clock.setTextSize(84);clock.setGravity(Gravity.CENTER);clock.setTypeface(android.graphics.Typeface.create("sans-serif-light",0));date=new TextView(this);date.setTextSize(18);date.setGravity(Gravity.CENTER);root.addView(clock);root.addView(date);setContentView(root);}
- protected void onResume(){super.onResume();handler.removeCallbacks(tick);handler.post(tick);} protected void onPause(){handler.removeCallbacks(tick);super.onPause();}
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.ApplicationInfo;
+import android.os.Bundle;
+import android.text.InputType;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+
+import org.echoreborn.display.core.settings.Settings;
+import org.echoreborn.display.core.shopping.ShoppingList;
+import org.echoreborn.display.core.theme.Palette;
+import org.echoreborn.display.core.timers.NamedTimer;
+import org.echoreborn.display.core.ui.AppUi;
+
+import java.util.ArrayList;
+import java.util.Locale;
+import java.util.TimeZone;
+
+public final class MainActivity extends Activity implements AppUi.Host, Store.Listener, DisplayView.FrameListener {
+
+    private Store store;
+    private AppUi ui;
+    private DisplayView view;
+    private float appliedBrightness = Float.NaN;
+    private AlertDialog dialog;
+
+    private final BroadcastReceiver clockChanges = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            ui.setTimeZone(TimeZone.getDefault());
+            requestRedraw();
+        }
+    };
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        Window w = getWindow();
+        w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                | WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
+                | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
+
+        store = Store.get(this);
+        ui = new AppUi(this, store.timers, store.shopping, store.settings);
+        view = new DisplayView(this);
+        view.bind(ui, this);
+        setContentView(view, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        handleDebugExtras(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleDebugExtras(intent);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        hideSystemUi();
+        store.addListener(this);
+        IntentFilter f = new IntentFilter();
+        f.addAction(Intent.ACTION_TIMEZONE_CHANGED);
+        f.addAction(Intent.ACTION_TIME_CHANGED);
+        f.addAction(Intent.ACTION_LOCALE_CHANGED);
+        registerReceiver(clockChanges, f);
+        ui.setTimeZone(TimeZone.getDefault());
+        // Catch anything that finished while we were away, then re-sync alarms.
+        store.completeDueAndSync();
+        view.setActive(true);
+    }
+
+    @Override
+    protected void onPause() {
+        view.setActive(false);
+        store.removeListener(this);
+        unregisterReceiver(clockChanges);
+        if (dialog != null) { dialog.dismiss(); dialog = null; }
+        super.onPause();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) hideSystemUi();
+    }
+
+    @SuppressWarnings("deprecation")
+    private void hideSystemUi() {
+        // Immersive sticky; the WindowInsetsController API needs API 30+.
+        view.setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_FULLSCREEN);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (!ui.onBack()) super.onBackPressed();
+    }
+
+    // ------------------------------------------------------------ brightness
+
+    /** Night theme dims the actual backlight, not just the colours. */
+    @Override
+    public void onFrameDrawn() {
+        Palette p = ui.palette();
+        float target = p.id == Palette.NIGHT ? store.settings.nightBrightness
+                : WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+        if (target != appliedBrightness) {
+            WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.screenBrightness = target;
+            getWindow().setAttributes(lp);
+            appliedBrightness = target;
+            getWindow().getDecorView().setBackgroundColor(p.background);
+        }
+    }
+
+    // ------------------------------------------------------------ AppUi.Host
+
+    @Override public long now() { return System.currentTimeMillis(); }
+
+    @Override public void timersChanged() { store.saveTimers(); }
+
+    @Override public void shoppingChanged() { store.saveShopping(); }
+
+    @Override public void settingsChanged() {
+        store.saveSettings();
+        appliedBrightness = Float.NaN;
+    }
+
+    @Override public void requestRedraw() { view.invalidate(); }
+
+    @Override public boolean systemUses24h() { return android.text.format.DateFormat.is24HourFormat(this); }
+
+    @Override public boolean systemSpanish() { return "es".equals(Locale.getDefault().getLanguage()); }
+
+    @Override
+    public void requestText(String title, String hint, String initial, AppUi.TextCallback cb) {
+        if (dialog != null) dialog.dismiss();
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setHint(hint);
+        input.setText(initial);
+        input.setSelection(input.getText().length());
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        input.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        input.setTextSize(22);
+        FrameLayout box = new FrameLayout(this);
+        int pad = Math.round(24 * getResources().getDisplayMetrics().density);
+        box.setPadding(pad, pad / 2, pad, 0);
+        box.addView(input);
+        String ok = ui.i18n().spanish ? "Aceptar" : "OK";
+        String cancel = ui.i18n().spanish ? "Cancelar" : "Cancel";
+        AlertDialog d = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle(title)
+                .setView(box)
+                .setPositiveButton(ok, (di, which) -> submit(input, cb))
+                .setNegativeButton(cancel, null)
+                .create();
+        input.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                submit(input, cb);
+                d.dismiss();
+                return true;
+            }
+            return false;
+        });
+        d.setOnShowListener(di -> {
+            input.requestFocus();
+            if (d.getWindow() != null) {
+                d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+            }
+        });
+        d.setOnDismissListener(di -> hideSystemUi());
+        dialog = d;
+        d.show();
+    }
+
+    private static void submit(EditText input, AppUi.TextCallback cb) {
+        String text = input.getText().toString().trim();
+        if (!text.isEmpty()) cb.onText(text);
+    }
+
+    // ------------------------------------------------------------ Store.Listener
+
+    @Override public void onStoreChanged() { view.invalidate(); }
+
+    // ------------------------------------------------------------ debug automation
+
+    /**
+     * Debug builds only: lets CI/emulator scripts open a screen with sample data,
+     * e.g. adb shell am start -n org.echoreborn.display/.MainActivity
+     *      --es screen TIMERS --ei theme 2 --ez demo true --es lang ES
+     */
+    private void handleDebugExtras(Intent intent) {
+        boolean debuggable = (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+        if (!debuggable || intent == null || intent.getExtras() == null) return;
+        if (intent.getBooleanExtra("reset", false)) {
+            for (NamedTimer t : new ArrayList<>(store.timers.all())) store.timers.cancel(t.id);
+            for (ShoppingList.Item i : new ArrayList<>(store.shopping.all())) store.shopping.remove(i.id);
+            store.saveTimers();
+            store.saveShopping();
+        }
+        if (intent.getBooleanExtra("demo", false) && store.timers.isEmpty() && store.shopping.all().isEmpty()) {
+            AppUi.seedDemo(store.timers, store.shopping, now());
+            store.saveTimers();
+            store.saveShopping();
+        }
+        if (intent.hasExtra("theme")) {
+            store.settings.themeOverride = Math.max(-1, Math.min(3, intent.getIntExtra("theme", -1)));
+            settingsChanged();
+        }
+        String lang = intent.getStringExtra("lang");
+        if (lang != null) {
+            try {
+                store.settings.language = Settings.Language.valueOf(lang);
+                settingsChanged();
+            } catch (IllegalArgumentException ignored) { }
+        }
+        String command = intent.getStringExtra("command");
+        if (command != null) ui.runCommand(command);
+        String screen = intent.getStringExtra("screen");
+        if (screen != null) {
+            try {
+                ui.show(AppUi.Screen.valueOf(screen));
+            } catch (IllegalArgumentException ignored) { }
+        }
+        if (intent.hasExtra("ringIn")) {
+            store.timers.start("Pasta", Math.max(1, intent.getIntExtra("ringIn", 3)) * 1000L, now());
+            store.saveTimers();
+        }
+    }
 }

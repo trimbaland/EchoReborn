@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="channel_timers">Temporizadores de cocina</string>
+    <string name="times_up">¡Tiempo!</string>
+    <string name="stop">Parar</string>
+</resources>
