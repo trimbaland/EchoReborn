@@ -73,3 +73,18 @@ jobs:
         with:
           name: design-previews-960x480
           path: tools/preview/out/
+
+      - name: Collect Android packaging tools (no keys or household data)
+        run: |
+          sdk="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          test -f "$sdk/lib/apksigner.jar" && test -x "$sdk/zipalign"
+          mkdir -p packaging-tools
+          cp "$sdk/lib/apksigner.jar" "$sdk/zipalign" packaging-tools/
+          if [ -d "$sdk/lib64" ]; then
+            find "$sdk/lib64" -maxdepth 1 -type f -name 'libc++.so*' -exec cp {} packaging-tools/ \;
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-packaging-tools
+          path: packaging-tools/

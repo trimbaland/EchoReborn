@@ -70,9 +70,9 @@ public final class HouseholdTools {
     public List<Object> declarations() {
         return Json.a(
             fn("get_weather","Fetch current weather, next-hour rain forecast, next 6 hours precipitation probabilities, daily forecasts and sunrise/sunset. Call for every live weather or sunset question.",
-                Json.o("location",str("Town or city, optionally region and country separated by commas. Empty for home. Resolve references to earlier cities in the conversation."))),
-            fn("get_local_time","Get actual current local time in a city. Ask which city if country is ambiguous.",
-                Json.o("location",str("Town or city, optionally region and country separated by commas. Empty for home."))),
+                Json.o("location",str("Empty means local device time, even if no town is saved. Otherwise country or city, optionally region and country separated by commas. Resolve references to earlier cities in the conversation."))),
+            fn("get_local_time","Read actual current time from the system clock. Use empty location for here/local time, no town needed. A country name such as UK or Spain or a city is also accepted; only clarify if the tool returns multiple different current times or ambiguity.",
+                Json.o("location",str("Empty means local device time, even if no town is saved. Otherwise country or city, optionally region and country separated by commas."))),
             fn("set_timer", "Start a countdown timer. Timers ring on the display even if the app is closed.",
                 Json.o("name", str("Short name, e.g. 'pasta', 'oven', 'arroz'. Empty for an unnamed timer."),
                        "duration_seconds", Json.o("type", "INTEGER", "description", "Total length in seconds.")),

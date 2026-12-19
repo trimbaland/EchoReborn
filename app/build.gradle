@@ -14,8 +14,8 @@ android {
         // exact-alarm / notification-permission changes of API 31-34, which
         // would add runtime prompts on a wall display. Not for Play Store.
         targetSdk 30
-        versionCode 8
-        versionName '0.3.5'
+        versionCode 9
+        versionName '0.3.6'
         ndk { abiFilters 'armeabi-v7a', 'arm64-v8a' }
     }
 

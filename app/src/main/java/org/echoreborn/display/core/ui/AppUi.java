@@ -908,7 +908,7 @@ public final class AppUi {
         int si = Screen.SETTINGS.ordinal();
         float top = HEADER + 4, rowH = 80;
         String[] themes = t.themeNames();
-        int rows = 13;
+        int rows = 14;
         maxScroll[si] = Math.max(0, rows * rowH + 40 - (H - top));
         scroll[si] = Math.min(scroll[si], maxScroll[si]);
         p.save();
@@ -926,27 +926,6 @@ public final class AppUi {
                     settings.language = Settings.Language.values()[i];
                     host.settingsChanged();
                 }));
-        y = settingRow(p, c, y, rowH, top, t.geminiKey, (cy) -> {
-            String status = host.geminiKeyStatus();
-            boolean set = status != null && !status.isEmpty();
-            float l = pillRight(p, c, r, cy, set ? t.changeKey : t.setKey, null, PillStyle.OUTLINE,
-                    set ? c.hairline : c.accent, host::editGeminiKey);
-            p.text(set ? status : t.notSet, l - 20, cy + 8, 22, Painter.Weight.REGULAR, c.muted, Painter.RIGHT, 0.02f);
-        });
-        y = settingRow(p, c, y, rowH, top, t.geminiModel, (cy) -> segmented(p, c, r, cy,
-                Settings.ASSISTANT_MODEL_LABELS, settings.assistantModel, i -> {
-                    settings.assistantModel = i;
-                    host.settingsChanged();
-                }));
-        y = settingRow(p, c, y, rowH, top, t.theme, (cy) -> segmented(p, c, r, cy,
-                new String[]{t.auto, themes[0], themes[1], themes[2], themes[3]}, settings.themeOverride + 1, i -> {
-                    settings.themeOverride = i - 1;
-                    host.settingsChanged();
-                }));
-        y = settingRow(p,c,y,rowH,top,"Jarvis",cy->{
-            float left=pillRight(p,c,r,cy,t.spanish?"Configurar":"Set up",null,PillStyle.OUTLINE,c.accent,host::configureWake);
-            p.text(Draw.fit(p,host.wakeStatus(),21,Painter.Weight.REGULAR,0,left-PAD-160),left-20,cy+8,21,Painter.Weight.REGULAR,c.muted,Painter.RIGHT,0);
-        });
         y = settingRow(p,c,y,rowH,top,t.spanish?"Ciudad de casa":"Home town",cy->{
             float left=pillRight(p,c,r,cy,t.spanish?"Editar":"Edit",null,PillStyle.OUTLINE,c.accent,()->host.requestText(
                     t.spanish?"Ciudad de casa":"Home town",t.spanish?"Ciudad, región, país":"Town, region, country",settings.homeTown,text->{
@@ -955,6 +934,31 @@ public final class AppUi {
             p.text(Draw.fit(p,settings.homeTown.isEmpty()?t.notSet:settings.homeTown,21,Painter.Weight.REGULAR,0,left-PAD-240),
                     left-20,cy+8,21,Painter.Weight.REGULAR,c.muted,Painter.RIGHT,0);
         });
+        y = settingRow(p, c, y, rowH, top, t.geminiKey, (cy) -> {
+            String status = host.geminiKeyStatus();
+            boolean set = status != null && !status.isEmpty();
+            float l = pillRight(p, c, r, cy, set ? t.changeKey : t.setKey, null, PillStyle.OUTLINE,
+                    set ? c.hairline : c.accent, host::editGeminiKey);
+            p.text(set ? status : t.notSet, l - 20, cy + 8, 22, Painter.Weight.REGULAR, c.muted, Painter.RIGHT, 0.02f);
+        });
+        y = settingRow(p, c, y, rowH, top, t.theme, (cy) -> segmented(p, c, r, cy,
+                new String[]{t.auto, themes[0], themes[1], themes[2], themes[3]}, settings.themeOverride + 1, i -> {
+                    settings.themeOverride = i - 1;
+                    host.settingsChanged();
+                }));
+        y = settingRow(p, c, y, rowH, top, t.geminiModel, (cy) -> segmented(p, c, r, cy,
+                Settings.ASSISTANT_MODEL_LABELS, settings.assistantModel, i -> {
+                    settings.assistantModel = i;
+                    host.settingsChanged();
+                }));
+        y = settingRow(p,c,y,rowH,top,"Jarvis",cy->{
+            float left=pillRight(p,c,r,cy,t.spanish?"Configurar":"Set up",null,PillStyle.OUTLINE,c.accent,host::configureWake);
+            p.text(Draw.fit(p,host.wakeStatus(),21,Painter.Weight.REGULAR,0,left-PAD-160),left-20,cy+8,21,Painter.Weight.REGULAR,c.muted,Painter.RIGHT,0);
+        });
+        y = settingRow(p,c,y,rowH,top,t.spanish?"Sensibilidad":"Wake sensitivity",cy->segmented(p,c,r,cy,
+                t.spanish?new String[]{"Baja","Media","Alta"}:new String[]{"Low","Balanced","High"},settings.wakeSensitivity,i->{
+                    settings.wakeSensitivity=i;host.settingsChanged();
+                }));
         for (int k = 0; k < 4; k++) {
             final int idx = k;
             y = settingRow(p, c, y, rowH, top, themes[k] + " " + t.starts, (cy) -> {
@@ -989,7 +993,7 @@ public final class AppUi {
                     settings.idleReturnSeconds = Settings.IDLE_CHOICES[i];
                     host.settingsChanged();
                 }));
-        p.text(t.about + " · v0.3.5", PAD, y + 34, 20, Painter.Weight.REGULAR, c.muted, Painter.LEFT, 0.02f);
+        p.text(t.about + " · v0.3.6", PAD, y + 34, 20, Painter.Weight.REGULAR, c.muted, Painter.LEFT, 0.02f);
         p.restore();
         drawScrollbar(p, c, si, top);
     }

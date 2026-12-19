@@ -186,6 +186,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
 
     @Override public void settingsChanged() {
         store.saveSettings();
+        voice.refreshWake();
         appliedBrightness = Float.NaN;
     }
 
@@ -224,22 +225,47 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     @Override public void configureWake(){
         boolean es=ui.i18n().spanish;
         boolean trained=!store.wakeTemplates().isEmpty();
+        String[] options=trained?new String[]{es?"Probar Jarvis":"Test wake word",es?"Añadir voz":"Add voice",
+                    store.wakeEnabled()?(es?"Desactivar":"Turn off"):(es?"Activar":"Enable"),es?"Borrar voces":"Forget voices"}
+                :new String[]{es?"Entrenar Jarvis":"Teach Jarvis"};
         new AlertDialog.Builder(this).setTitle("Jarvis")
-            .setMessage(es?"Modo experimental local. Graba tres ejemplos de Jarvis, uno cada vez. No requiere cuenta.":"Experimental local wake word. Record three short samples of Jarvis, one at a time. No account or key. Say Jarvis on its own, then wait for the listening screen.")
-            .setPositiveButton(trained?(es?"Añadir voz":"Add voice"):(es?"Entrenar":"Teach"),(d,w)->{
-                if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
-                    requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},REQUEST_WAKE_MIC);
-                else trainWake();
-            })
-            .setNeutralButton(store.wakeEnabled()?(es?"Desactivar":"Turn off"):(es?"Activar":"Enable"),(d,w)->{
-                if(store.wakeEnabled()){store.setWakeEnabled(false);wake.disarm();}
-                else if(trained){store.setWakeEnabled(true);voice.refreshWake();}
-                else trainWake();
-                requestRedraw();
-            })
-            .setNegativeButton(trained?(es?"Borrar voces":"Forget voices"):(es?"Cancelar":"Cancel"),(d,w)->{
-                if(trained){wake.disarm();store.saveWakeTemplates(new java.util.ArrayList<>());requestRedraw();}
-            }).show();
+            .setItems(options,(d,i)->{
+                if(!trained||i==1)trainWake();
+                else if(i==0)testWake();
+                else if(i==2){store.setWakeEnabled(!store.wakeEnabled());voice.refreshWake();requestRedraw();}
+                else new AlertDialog.Builder(this).setTitle(es?"Borrar voces guardadas?":"Forget saved voices?")
+                    .setPositiveButton(es?"Borrar":"Forget",(dd,w)->{wake.disarm();store.saveWakeTemplates(new java.util.ArrayList<>());requestRedraw();})
+                    .setNegativeButton(es?"Cancelar":"Cancel",null).show();
+            }).setNegativeButton(es?"Cerrar":"Close",null).show();
+    }
+    private void testWake(){
+        if(!voice.canEnrolWake())return;
+        boolean es=ui.i18n().spanish;
+        AlertDialog test=new AlertDialog.Builder(this).setTitle(es?"Probar Jarvis":"Test wake word")
+            .setMessage(es?"Preparando micrófono…":"Preparing microphone…")
+            .setNegativeButton(es?"Cerrar":"Close",(d,w)->wake.disarm()).create();
+        test.setOnCancelListener(d->wake.disarm());
+        test.show();
+        wake.test(store.wakeTemplates(),store.settings.wakeSensitivity,new WakeController.WakeTest(){
+            long lastResult;
+            public void feedback(String message){
+                if(!test.isShowing())return;
+                String text;
+                switch(message){
+                    case "matched":lastResult=android.os.SystemClock.elapsedRealtime();text=es?"✓ Jarvis reconocido.":"✓ Jarvis recognised.";break;
+                    case "missed":lastResult=android.os.SystemClock.elapsedRealtime();text=es?"Voz detectada, pero no coincidió.":"Speech detected, but the word didn't match.";break;
+                    case "sound":if(android.os.SystemClock.elapsedRealtime()-lastResult<3000)return;text=es?"Micrófono: sonido detectado.":"Microphone: sound detected.";break;
+                    default:text=es?"Micrófono listo.":"Microphone ready.";
+                }
+                test.setMessage(text+"\n\n"+(es?"Di Jarvis desde tu distancia habitual y haz una pausa.":"Say Jarvis from your usual distance, then pause."));
+            }
+            public void finished(String error){
+                if(test.isShowing())test.dismiss();
+                if(error!=null&&!error.equals("Cancelled")&&!isFinishing()&&!isDestroyed())
+                    new AlertDialog.Builder(MainActivity.this).setMessage(error).setPositiveButton("OK",null).show();
+                voice.refreshWake();requestRedraw();
+            }
+        });
     }
     private void trainWake(){
         boolean es=ui.i18n().spanish;

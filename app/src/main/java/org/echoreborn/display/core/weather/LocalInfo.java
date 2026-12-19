@@ -16,6 +16,29 @@ public final class LocalInfo {
     private static final int MAX_BYTES=128*1024;
     private static final long PLACE_TTL=7*24*60*60*1000L, WEATHER_TTL=5*60*1000L;
     private final Fetch fetch;
+    private final HomePreset preset;
+    /** Optional private household profile, packaged offline rather than in public source. */
+    public static final class HomePreset {
+        public final String town,zone;
+        public final double lat,lon;
+        private final List<String> names;
+        private HomePreset(String town,String zone,double lat,double lon,List<String> names){
+            this.town=town;this.zone=zone;this.lat=lat;this.lon=lon;this.names=names;
+        }
+        public static HomePreset parse(String json){
+            try {
+                Object v=Json.parse(json);
+                String town=cleanTown(str(Json.path(v,"town"))),zone=str(Json.path(v,"timezone"));
+                double lat=((Number)Json.path(v,"latitude")).doubleValue(),lon=((Number)Json.path(v,"longitude")).doubleValue();
+                if(town.isEmpty()||!ZoneId.getAvailableZoneIds().contains(zone)||!Double.isFinite(lat)||!Double.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180)return null;
+                List<String> names=new ArrayList<>();names.add(norm(town));
+                List<Object> a=Json.arr(Json.path(v,"aliases"));
+                if(a!=null)for(Object item:a){if(names.size()>=8)break;String name=cleanTown(str(item));if(!name.isEmpty())names.add(norm(name));}
+                return new HomePreset(town,zone,lat,lon,names);
+            }catch(RuntimeException ignored){return null;}
+        }
+        boolean matches(String town){return names.contains(norm(town));}
+    }
     private final Map<String,Cached<Place>> places=lru();
     private final Map<String,Cached<Object>> forecasts=lru();
     private static <T> Map<String,Cached<T>> lru() {
@@ -36,8 +59,10 @@ public final class LocalInfo {
         final Map<String,Object> response;
         LocationProblem(Map<String,Object> response){this.response=response;}
     }
-    public LocalInfo(){this(LocalInfo::download);}
-    public LocalInfo(Fetch fetch){this.fetch=fetch;}
+    public LocalInfo(){this(LocalInfo::download,null);}
+    public LocalInfo(HomePreset preset){this(LocalInfo::download,preset);}
+    public LocalInfo(Fetch fetch){this(fetch,null);}
+    public LocalInfo(Fetch fetch,HomePreset preset){this.fetch=fetch;this.preset=preset;}
     public static String cleanTown(String text){
         if(text==null)return "";
         String s=text.trim().replaceAll("[\\p{Cntrl}]+"," ").replaceAll("\\s+"," ");
@@ -88,6 +113,7 @@ public final class LocalInfo {
         }catch(RuntimeException e){return null;}
     }
     private Place resolve(String town,long now) throws IOException,LocationProblem {
+        if(preset!=null&&preset.matches(town))return new Place(preset.town,preset.zone,preset.lat,preset.lon);
         String key=norm(town);
         synchronized(places){Cached<Place> p=places.get(key);if(p!=null&&p.fresh(now,PLACE_TTL))return p.value;}
         String[] pieces=town.split(",");
@@ -115,11 +141,19 @@ public final class LocalInfo {
         }
         Place p=choices.get(0);synchronized(places){places.put(key,new Cached<>(now,p));}return p;
     }
-    /** Country-only questions must be clarified; different cities may have different times. */
+    /** The display clock needs no geocoding or town for local time. */
     public Map<String,Object> lookup(String action,String requested,String home,long now){
+        return lookup(action,requested,home,now,ZoneId.systemDefault().getId());
+    }
+    public Map<String,Object> lookup(String action,String requested,String home,long now,String deviceZone){
         String town=cleanTown(requested);
-        if(town.isEmpty())town=cleanTown(home);
-        if(town.isEmpty())return error("Home town not set. Ask for a town or city or set Home town in Settings.");
+        if("get_local_time".equals(action)){
+            if(CountryClock.localAlias(town))return CountryClock.at(cleanTown(home).isEmpty()?"Local device":cleanTown(home),deviceZone,now);
+            Map<String,Object> country=CountryClock.country(town,now);
+            if(country!=null)return country;
+        }
+        if(CountryClock.localAlias(town))town=cleanTown(home);
+        if(town.isEmpty())return error("Home town not set. Set Home town in Settings for local weather, or specify a place for this forecast.");
         try{
             Place p=resolve(town,now);
             ZonedDateTime local=Instant.ofEpochMilli(now).atZone(ZoneId.of(p.zone));

@@ -11,7 +11,8 @@ import java.util.List;
  */
 public final class LocalKeyword {
     public static final int RATE=16000, FRAME=320, DIM=12, MIN=12, MAX=80, PER_VOICE=3, MAX_TEMPLATES=9;
-    private static final int FFT=512, BANDS=24;
+    private static final int FFT=512, BANDS=24, FORMAT=0x4a563032;
+    public static final int LOW=0, BALANCED=1, HIGH=2;
     private static final double[] WINDOW=new double[FRAME];
     private static final int[] EDGE=new int[BANDS+2];
     static{
@@ -27,85 +28,104 @@ public final class LocalKeyword {
         double sum=0;for(short x:pcm)sum+=(double)x*x;return Math.sqrt(sum/pcm.length);
     }
 
-    /**
-     * Explicit 2.6-second enrollment sample; no need to cross an absolute VAD gate
-     * to advance the dialog. Relative energy picks a short utterance out of quiet
-     * background and rejects silence, sustained noise and overlong speech.
-     * PCM lives only in this temporary capture and is discarded after conversion.
-     */
+    /** One shared extraction pipeline for enrolment and runtime. */
     public static final class Capture {
         public static final int FRAMES=130;
-        private final short[][] pcm=new short[FRAMES][];
-        private final double[] energy=new double[FRAMES];
-        private int count;
+        private final List<short[]> pcm=new ArrayList<>();
         public boolean accept(short[] frame){
-            if(frame.length!=FRAME||count>=FRAMES)return true;
-            pcm[count]=frame.clone();energy[count]=rms(frame);count++;
-            return count==FRAMES;
+            if(frame.length!=FRAME||pcm.size()>=FRAMES)return true;
+            pcm.add(frame.clone());return pcm.size()==FRAMES;
         }
-        public double level(){return count>0?energy[count-1]:0;}
-        public float[][] finish(){
-            if(count!=FRAMES)return null;
-            double[] sorted=energy.clone();java.util.Arrays.sort(sorted);
-            double noise=sorted[FRAMES/5],peak=sorted[FRAMES*94/100];
-            if(peak<28||peak<noise*1.5+8)return null;
-            double threshold=Math.max(24,Math.max(noise*1.5+6,peak*0.10));
-            int first=-1,last=-1,voiced=0,bestFirst=-1,bestLast=-1,bestVoiced=0;
-            for(int i=0;i<FRAMES;i++){
-                if(energy[i]>=threshold){
-                    if(last>=0&&i-last>10){
-                        if(voiced>bestVoiced){bestFirst=first;bestLast=last;bestVoiced=voiced;}
-                        first=-1;voiced=0;
-                    }
-                    if(first<0)first=i;
-                    last=i;voiced++;
-                }
-            }
-            if(voiced>bestVoiced){bestFirst=first;bestLast=last;bestVoiced=voiced;}
-            int len=bestLast-bestFirst+1;
-            if(bestVoiced<8||len<MIN||len>MAX)return null;
-            // Reject multiple distinct speech bursts of similar size (e.g. repeating twice).
-            if(bestVoiced<0.65*java.util.Arrays.stream(energy).filter(x->x>=threshold).count())return null;
-            float[][] out=new float[len][];
-            for(int i=0;i<len;i++)out[i]=features(pcm[bestFirst+i]);
-            return out;
-        }
+        public double level(){return pcm.isEmpty()?0:rms(pcm.get(pcm.size()-1));}
+        public float[][] finish(){return pcm.size()==FRAMES?extract(pcm):null;}
     }
-    /** VAD collects a short word plus internal gaps; waits for ~180 ms silence. */
+    private static float[][] extract(List<short[]> pcm){
+        int n=pcm.size();if(n<MIN)return null;
+        double[] energy=new double[n];for(int i=0;i<n;i++)energy[i]=rms(pcm.get(i));
+        double[] sorted=energy.clone();java.util.Arrays.sort(sorted);
+        double noise=sorted[n/5],peak=sorted[n-1];
+        if(peak<18||peak<noise*1.35+5)return null;
+        double threshold=Math.max(16,Math.max(noise*1.4+4,peak*0.025));
+        int first=-1,last=-1,voiced=0,bestFirst=-1,bestLast=-1,bestVoiced=0,total=0;
+        for(int i=0;i<n;i++){
+            if(energy[i]>=threshold){
+                total++;
+                if(last>=0&&i-last>12){
+                    if(voiced>bestVoiced){bestFirst=first;bestLast=last;bestVoiced=voiced;}
+                    first=-1;voiced=0;
+                }
+                if(first<0)first=i;
+                last=i;voiced++;
+            }
+        }
+        if(voiced>bestVoiced){bestFirst=first;bestLast=last;bestVoiced=voiced;}
+        int len=bestLast-bestFirst+1;
+        if(bestVoiced<8||len<MIN||len>MAX||bestVoiced<0.65*total)return null;
+        // Estimate per-band ambient power from quiet frames, then subtract it
+        // consistently in both paths. Avoid normalising silence as speech.
+        double[] floor=new double[BANDS];int quiet=0;
+        for(int i=0;i<n;i++)if(energy[i]<=Math.max(noise*1.25+3,16)&&quiet<32){
+            double[] mel=melPowers(pcm.get(i));for(int j=0;j<BANDS;j++)floor[j]+=mel[j];quiet++;
+        }
+        for(int j=0;j<BANDS;j++)floor[j]/=Math.max(1,quiet);
+        float[][] out=new float[len][];
+        for(int i=0;i<len;i++)out[i]=features(pcm.get(bestFirst+i),floor);
+        // Three-frame smoothing reduces hop alignment and pitch variation.
+        float[][] smoothed=new float[len][DIM];
+        for(int i=0;i<len;i++){
+            double norm=0;
+            for(int d=0;d<DIM;d++){
+                float v=out[i][d]*2+out[Math.max(0,i-1)][d]+out[Math.min(len-1,i+1)][d];
+                smoothed[i][d]=v;norm+=v*v;
+            }
+            norm=Math.sqrt(norm+1e-6);for(int d=0;d<DIM;d++)smoothed[i][d]/=norm;
+        }
+        return smoothed;
+    }
+    /** Adaptive energy gate. Bounded pre-roll keeps initial consonants; the exact
+     * same extractor trims trailing silence and normalises enrollment/detection. */
     public static final class Segmenter {
-        private final List<float[]> frames=new ArrayList<>();
-        private int quiet;
+        private final short[][] before=new short[20][FRAME];
+        private int beforePos,beforeCount;
+        private final List<short[]> active=new ArrayList<>();
+        private final double[] history=new double[80];
+        private final int sensitivity;
+        private int historySize,historyPos,frameCount,quiet;
         private boolean tooLong;
-        private double noise=20;
-        private int calibrate=12;
+        private double noise=12;
+        public Segmenter(){this(BALANCED);}
+        public Segmenter(int sensitivity){this.sensitivity=Math.max(LOW,Math.min(HIGH,sensitivity));}
+        public double noise(){return noise;}
         public float[][] accept(short[] pcm){
             if(pcm.length!=FRAME)return null;
             double rms=rms(pcm);
-            if(calibrate>0){noise=0.7*noise+0.3*rms;calibrate--;return null;}
-            boolean speech=rms>Math.max(28,noise*1.8+8);
-            if(speech){
-                quiet=0;
-                if(!tooLong){
-                    if(frames.size()>=MAX){frames.clear();tooLong=true;}
-                    else frames.add(features(pcm));
-                }
-                return null;
+            history[historyPos]=rms;historyPos=(historyPos+1)%history.length;historySize=Math.min(historySize+1,history.length);
+            if(++frameCount%8==0&&(active.isEmpty()||tooLong)){
+                double[] recent=java.util.Arrays.copyOf(history,historySize);java.util.Arrays.sort(recent);
+                double measured=recent[Math.max(0,historySize/5)];noise=Math.max(1,measured);
             }
-            if(frames.isEmpty()&&!tooLong){noise=0.95*noise+0.05*Math.min(rms,noise*2+20);return null;}
-            quiet++;
-            if(quiet<9){
-                if(!tooLong&&frames.size()<MAX)frames.add(features(pcm));
-                return null;
+            double ratio=sensitivity==HIGH?1.30:sensitivity==LOW?1.85:1.52;
+            double gate=Math.max(sensitivity==HIGH?15:22,noise*ratio+4);
+            boolean speech=rms>gate;
+            if(frameCount<=12){remember(pcm);return null;}
+            if(active.isEmpty()&&!tooLong){
+                if(!speech){remember(pcm);return null;}
+                for(int i=0;i<beforeCount;i++)active.add(before[(beforePos-beforeCount+i+before.length)%before.length].clone());
+                beforeCount=0;quiet=0;
             }
-            float[][] result=null;
             if(!tooLong){
-                int size=Math.max(0,frames.size()-8);
-                if(size>=MIN&&size<=MAX)result=frames.subList(0,size).toArray(new float[0][]);
+                active.add(pcm.clone());
+                if(active.size()>Capture.FRAMES){active.clear();tooLong=true;}
             }
-            frames.clear();quiet=0;tooLong=false;return result;
+            quiet=speech?0:quiet+1;
+            if(quiet<15)return null;
+            float[][] word=tooLong?null:extract(active);
+            active.clear();tooLong=false;quiet=0;remember(pcm);return word;
         }
+        private void remember(short[] pcm){System.arraycopy(pcm,0,before[beforePos],0,FRAME);beforePos=(beforePos+1)%before.length;beforeCount=Math.min(beforeCount+1,before.length);}
     }
-    static float[] features(short[] pcm){
+    static float[] features(short[] pcm){return features(pcm,new double[BANDS]);}
+    private static double[] melPowers(short[] pcm){
         double[] re=new double[FFT],im=new double[FFT];
         for(int i=0;i<FRAME;i++)re[i]=WINDOW[i]*(pcm[i]-(i>0?0.95*pcm[i-1]:0));
         for(int i=1,j=0;i<FFT;i++){
@@ -132,12 +152,20 @@ public final class LocalKeyword {
                 double w=k<=m?(k-a)/(double)Math.max(1,m-a):(z-k)/(double)Math.max(1,z-m);
                 sum+=w*(re[k]*re[k]+im[k]*im[k]);
             }
-            mel[b]=Math.log1p(sum);
+            mel[b]=sum;
         }
+        return mel;
+    }
+    private static float[] features(short[] pcm,double[] floor){
+        double[] mel=melPowers(pcm);double max=1;
+        for(int b=0;b<BANDS;b++){mel[b]=Math.max(0,mel[b]-floor[b]*1.1);max=Math.max(max,mel[b]);}
+        // Dynamic floor keeps gain changes from shifting spectral shape.
+        for(int b=0;b<BANDS;b++)mel[b]=Math.log(Math.max(max*0.0003,Math.max(floor[b]*0.07,mel[b])));
         float[] out=new float[DIM];double norm=0;
         for(int c=1;c<=DIM;c++){
             double sum=0;
             for(int b=0;b<BANDS;b++)sum+=mel[b]*Math.cos(Math.PI*c*(b+0.5)/BANDS);
+            sum*=c<=4?1.0:c<=8?0.78:0.48;
             out[c-1]=(float)sum;norm+=sum*sum;
         }
         norm=Math.sqrt(norm+1e-6);
@@ -149,7 +177,7 @@ public final class LocalKeyword {
     }
     /** Whole-utterance DTW, bounded length and warp, normalized by path length. */
     public static double distance(float[][] a,float[][] b){
-        if(!valid(a)||!valid(b)||a.length<0.60*b.length||a.length>1.67*b.length)return Double.POSITIVE_INFINITY;
+        if(!valid(a)||!valid(b)||a.length<0.53*b.length||a.length>1.88*b.length)return Double.POSITIVE_INFINITY;
         int n=a.length,m=b.length;
         double[] prev=new double[m+1],cur=new double[m+1];
         int[] pn=new int[m+1],cn=new int[m+1];
@@ -157,11 +185,12 @@ public final class LocalKeyword {
         for(int i=1;i<=n;i++){
             java.util.Arrays.fill(cur,Double.POSITIVE_INFINITY);java.util.Arrays.fill(cn,0);
             for(int j=1;j<=m;j++){
-                if(Math.abs(i/(double)n-j/(double)m)>0.28)continue;
+                if(Math.abs(i/(double)n-j/(double)m)>0.35)continue;
                 double best=prev[j-1];int count=pn[j-1];
                 if(prev[j]+0.04<best){best=prev[j]+0.04;count=pn[j];}
                 if(cur[j-1]+0.04<best){best=cur[j-1]+0.04;count=cn[j-1];}
-                cur[j]=best+frame(a[i-1],b[j-1]);cn[j]=count+1;
+                double early=i<=Math.max(4,n/3)&&j<=Math.max(4,m/3)?2.6:1.0;
+                cur[j]=best+early*frame(a[i-1],b[j-1]);cn[j]=count+1;
             }
             double[] t=prev;prev=cur;cur=t;int[] u=pn;pn=cn;cn=u;
         }
@@ -181,35 +210,54 @@ public final class LocalKeyword {
             if(distance(samples.get(i),samples.get(j))>0.38)return false;
         return true;
     }
-    public static boolean matches(float[][] word,List<float[][]> samples){
-        for(int k=0;k+PER_VOICE<=samples.size();k+=PER_VOICE){
-            List<float[][]> group=samples.subList(k,k+PER_VOICE);
-            if(!consistent(group))continue;
-            double cross=0;
-            for(int i=0;i<3;i++)for(int j=i+1;j<3;j++)cross=Math.max(cross,distance(group.get(i),group.get(j)));
-            double cutoff=Math.max(0.12,Math.min(0.32,cross*1.25+0.035));
-            int hits=0;
-            for(float[][] template:group)if(distance(word,template)<=cutoff)hits++;
-            if(hits>=2)return true;
+    /** Compute thresholds once per armed microphone, not on every utterance. */
+    public static final class Matcher {
+        private final List<float[][]> samples;
+        private final double[] thresholds;
+        public Matcher(List<float[][]> samples,int sensitivity){
+            this.samples=new ArrayList<>(samples);
+            thresholds=new double[samples.size()/PER_VOICE];
+            for(int group=0;group<thresholds.length;group++){
+                List<float[][]> p=this.samples.subList(group*PER_VOICE,group*PER_VOICE+PER_VOICE);
+                if(!consistent(p)){thresholds[group]=-1;continue;}
+                double cross=0;
+                for(int i=0;i<3;i++)for(int j=i+1;j<3;j++)cross=Math.max(cross,distance(p.get(i),p.get(j)));
+                double lower=sensitivity==HIGH?0.235:sensitivity==LOW?0.15:0.19;
+                double upper=sensitivity==HIGH?0.265:sensitivity==LOW?0.21:0.245;
+                thresholds[group]=Math.max(lower,Math.min(upper,cross*1.3+0.07));
+            }
         }
-        return false;
+        public double score(float[][] word){
+            double best=Double.POSITIVE_INFINITY;
+            for(int group=0;group<thresholds.length;group++){
+                if(thresholds[group]<=0)continue;
+                double[] d=new double[3];
+                for(int j=0;j<3;j++)d[j]=distance(word,samples.get(group*3+j));
+                java.util.Arrays.sort(d);
+                // Require two independent examples, not just one lucky match.
+                best=Math.min(best,d[1]/thresholds[group]);
+            }
+            return best;
+        }
+        public boolean matches(float[][] word){return score(word)<=1.0;}
     }
+    public static boolean matches(float[][] word,List<float[][]> samples){return new Matcher(samples,BALANCED).matches(word);}
     /** Encoded features only. Raw PCM is never persisted. */
     public static byte[] encode(List<float[][]> profiles){
         int count=profiles.size();
         if(count==0)return new byte[0];
         if(count>MAX_TEMPLATES||count%PER_VOICE!=0)throw new IllegalArgumentException();
-        int bytes=4;
+        int bytes=8;
         for(float[][] a:profiles){if(!valid(a))throw new IllegalArgumentException();bytes+=4+a.length*DIM*4;}
-        ByteBuffer out=ByteBuffer.allocate(bytes).putInt(count);
+        ByteBuffer out=ByteBuffer.allocate(bytes).putInt(FORMAT).putInt(count);
         for(float[][] a:profiles){out.putInt(a.length);for(float[] f:a)for(float x:f)out.putFloat(x);}
         return out.array();
     }
     public static List<float[][]> decode(byte[] bytes){
         List<float[][]> out=new ArrayList<>();
-        if(bytes==null||bytes.length==0||bytes.length>MAX_TEMPLATES*(4+MAX*DIM*4)+4)return out;
+        if(bytes==null||bytes.length==0||bytes.length>MAX_TEMPLATES*(4+MAX*DIM*4)+8)return out;
         try{
-            ByteBuffer in=ByteBuffer.wrap(bytes);int n=in.getInt();
+            ByteBuffer in=ByteBuffer.wrap(bytes);if(in.getInt()!=FORMAT)return new ArrayList<>();int n=in.getInt();
             if(n<=0||n>MAX_TEMPLATES||n%PER_VOICE!=0)return new ArrayList<>();
             for(int i=0;i<n;i++){
                 int len=in.getInt();if(len<MIN||len>MAX)return new ArrayList<>();

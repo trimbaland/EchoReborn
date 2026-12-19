@@ -23,6 +23,7 @@ final class Store {
     final TimerBook timers;
     final ShoppingList shopping;
     final Settings settings;
+    final org.echoreborn.display.core.weather.LocalInfo.HomePreset homePreset;
     private final Context app;
     private final SharedPreferences prefs;
     /** Kept apart from other state; app data is excluded from backup (allowBackup=false). */
@@ -41,6 +42,19 @@ final class Store {
         this.timers = TimerBook.decode(prefs.getString("timers", null));
         this.shopping = ShoppingList.decode(prefs.getString("shopping", null));
         this.settings = Settings.decode(prefs.getString("settings", null));
+        org.echoreborn.display.core.weather.LocalInfo.HomePreset preset=null;
+        try(java.io.InputStream in=app.getAssets().open("household-home.json");
+            java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){
+            byte[] buf=new byte[512];int n;
+            while((n=in.read(buf))!=-1){if(out.size()+n>4096)throw new java.io.IOException();out.write(buf,0,n);}
+            preset=org.echoreborn.display.core.weather.LocalInfo.HomePreset.parse(out.toString("UTF-8"));
+        }catch(java.io.IOException ignored){}
+        this.homePreset=preset;
+        // Do not overwrite an explicitly chosen town, even in a newly personalized update.
+        if(preset!=null&&!prefs.getBoolean("household_preset_applied",false)){
+            if(settings.homeTown.isEmpty())settings.homeTown=preset.town;
+            prefs.edit().putBoolean("household_preset_applied",true).putString("settings",settings.encode()).apply();
+        }
     }
 
     void addListener(Listener l) { if (!listeners.contains(l)) listeners.add(l); }

@@ -42,6 +42,27 @@ public class LocalInfoTest {
         Map<String,Object> time=service.lookup("get_local_time","Springfield, Illinois","",NOW);
         assertEquals("2026-12-19 05:08:00 -06:00",time.get("local_time"));
     }
+    @Test public void clockAndSingleZoneCountriesDoNotNeedNetwork(){
+        LocalInfo service=new LocalInfo(url->{throw new AssertionError("network called");});
+        assertEquals("2026-12-19 11:08:00 Z",service.lookup("get_local_time","","",NOW,"Europe/London").get("local_time"));
+        assertEquals("Europe/London",service.lookup("get_local_time","UK","",NOW).get("timezone"));
+        assertEquals("Europe/London",service.lookup("get_local_time","Reino Unido","",NOW).get("timezone"));
+        assertEquals("2026-07-01 13:00:00 +01:00",service.lookup("get_local_time","United Kingdom","",
+                Instant.parse("2026-07-01T12:00:00Z").toEpochMilli()).get("local_time"));
+        assertEquals("Europe/Paris",service.lookup("get_local_time","France","",NOW).get("timezone"));
+        assertEquals(false,service.lookup("get_local_time","Brazil","",NOW).get("ok"));
+    }
+    @Test public void privatePresetAvoidsGeocodingAndDoesNotOverrideOtherTown(){
+        LocalInfo.HomePreset p=LocalInfo.HomePreset.parse(Json.write(Json.o("town","Exampletown, UK","timezone","Europe/London","latitude",51.5,"longitude",-0.1,"aliases",Json.a("Exampletown","Example town"))));
+        List<String> urls=new ArrayList<>();
+        LocalInfo service=new LocalInfo(url->{urls.add(url);return Json.o("current",Json.o("temperature_2m",12.0));},p);
+        assertEquals(true,service.lookup("get_weather","","Exampletown, UK",NOW).get("ok"));
+        assertEquals(1,urls.size());assertTrue(urls.get(0).contains("latitude=51.5"));
+        assertEquals(true,service.lookup("get_weather","Example town","",NOW).get("ok"));
+        assertEquals(1,urls.size());
+        assertEquals(false,service.lookup("get_weather","","Other Town",NOW).get("ok"));
+        assertTrue(urls.get(1).contains("geocoding"));
+    }
     @Test public void missingAndNetworkFailureNeverFabricate(){
         LocalInfo service=new LocalInfo(url->{throw new IOException();});
         assertEquals(false,service.lookup("get_weather","","",NOW).get("ok"));

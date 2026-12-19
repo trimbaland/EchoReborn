@@ -23,6 +23,8 @@ public final class Settings {
     public int assistantModel = 0;
     /** Fixed display location; town/region only, never GPS. */
     public String homeTown = "";
+    /** 0 low, 1 balanced, 2 high. User can reduce false activations. */
+    public int wakeSensitivity=2;
 
     /**
      * Gemini Live models offered in Settings. The first is what Google's current
@@ -42,7 +44,7 @@ public final class Settings {
     public String encode() {
         return Codec.join("v1", clock.name(), language.name(), themeOverride,
                 themeStarts[0], themeStarts[1], themeStarts[2], themeStarts[3],
-                nightBrightness, idleReturnSeconds, assistantModel, homeTown);
+                nightBrightness, idleReturnSeconds, assistantModel, homeTown, wakeSensitivity);
     }
 
     public static Settings decode(String data) {
@@ -70,6 +72,7 @@ public final class Settings {
             if (m >= 0 && m < ASSISTANT_MODELS.length) s.assistantModel = m;
         }
         if (f.size() >= 12) s.homeTown = org.echoreborn.display.core.weather.LocalInfo.cleanTown(f.get(11));
+        if (f.size() >= 13) s.wakeSensitivity = Math.max(0,Math.min(2,Codec.parseInt(f.get(12),2)));
         return s;
     }
 

@@ -49,7 +49,7 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
     private static final long IDLE_END_MS = 20_000, FOLLOWUP_MS=8000, FOLLOWUP_MAX_MS=15000;
     private long followUpStart;
     private volatile long lastFollowUpSound;
-    private final org.echoreborn.display.core.weather.LocalInfo localInfo=new org.echoreborn.display.core.weather.LocalInfo();
+    private final org.echoreborn.display.core.weather.LocalInfo localInfo;
     private static final long MAX_SESSION_MS = 9 * 60_000;
 
     private final Context context;
@@ -116,6 +116,7 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
     VoiceController(Context context, Store store, AppUi ui, PermissionAsker permissions, Runnable redraw) {
         this.context = context.getApplicationContext();
         this.store = store;
+        this.localInfo=new org.echoreborn.display.core.weather.LocalInfo(store.homePreset);
         this.ui = ui;
         this.permissions = permissions;
         this.redraw = redraw;
@@ -132,7 +133,7 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
         if(foreground&&!pending&&!waitingForMicPermission&&!cleaning&&session==null&&configured()&&!store.timers.anyRinging()
                 &&context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED){
             if(wake.enrolling())return;
-            if(store.wakeEnabled()){wake.arm(store.wakeTemplates());return;}
+            if(store.wakeEnabled()){wake.arm(store.wakeTemplates(),store.settings.wakeSensitivity);return;}
         }
         wake.disarm();
     }

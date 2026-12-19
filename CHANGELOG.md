@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.6 — reliable local context and wake test
+- Device clock and offline country timezone index; local time no longer asks where the user lives. Country aliases in English/Spanish; clarify only actual multi-zone cases.
+- Optional private town preset via offline APK packaging; home weather bypasses geocoding. No personal location or signing key in public source.
+- Shared enrollment/runtime extraction, longer consonant pre-roll, adaptive noise floor and two-template score; three sensitivity settings and local Test wake word screen. New feature version requires one re-enrollment.
+- Synthetic benchmark and clock/forecast/preset regression tests; true household microphone and provider testing remain outstanding.
+
+
 ## 0.3.5 — conversational voice field test
 - Keep Gemini session context for an eight-second follow-up window after verified audio drain; microphone stays muted during answers.
 - Replace automatic enrollment segmentation with explicit timed samples and microphone-level/retry feedback; local wake matcher remains experimental.

@@ -25,11 +25,11 @@ public class LocalKeywordTest {
         for(int i=0;i<tone.length;i++)tone[i]=(short)(3000*Math.sin(i*0.2));
         for(int i=0;i<20;i++)assertNull(segment.accept(quiet));
         for(int i=0;i<25;i++)assertNull(segment.accept(tone));
-        for(int i=0;i<8;i++)assertNull(segment.accept(quiet));
+        for(int i=0;i<14;i++)assertNull(segment.accept(quiet));
         float[][] sample=segment.accept(quiet);
         assertNotNull(sample);assertEquals(25,sample.length);
         for(int i=0;i<100;i++)assertNull(segment.accept(tone));
-        for(int i=0;i<9;i++)assertNull(segment.accept(quiet));
+        for(int i=0;i<15;i++)assertNull(segment.accept(quiet));
     }
     @Test public void explicitSampleAcceptsQuietSpeechAndRejectsSilence(){
         LocalKeyword.Capture capture=new LocalKeyword.Capture(),silent=new LocalKeyword.Capture(),longNoise=new LocalKeyword.Capture();
