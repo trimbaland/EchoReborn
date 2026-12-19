@@ -218,8 +218,8 @@ public final class HouseholdTools {
         if (title.isEmpty()) return error("title is required");
         boolean ok = m.playSong(title, s(a, "artist"));
         return ok ? Json.o("ok", true, "requested", m.lastRequest(),
-                        "note", "Search intent accepted only; playback is not confirmed. Spotify Free may require manual selection, add ads or limit on-demand time.")
-                  : error("The music app did not accept the request.");
+                        "note", "The background player accepted the request; playback is not confirmed.")
+                  : error("Direct song requests are not supported by this Spotify session.");
     }
 
     private Map<String, Object> controlMusic(Map<String, Object> a) {

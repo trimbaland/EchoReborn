@@ -2,9 +2,8 @@ package org.echoreborn.display.core.music;
 
 /**
  * Music playback seen from the UI and the assistant. The Android
- * implementation hands song requests to the Spotify app (free tier) via
- * Android's standard "play from search" request; no Spotify developer
- * account or Premium subscription is involved.
+ * implementation uses the observed local media session; unsupported requests
+ * must fail openly and never cause an external activity handoff.
  */
 public interface MusicPort {
     /** True when a supported music app is installed. */
@@ -34,6 +33,10 @@ public interface MusicPort {
     default TrackState track() { return TrackState.EMPTY; }
     default boolean canControl() { return available(); }
     default boolean hasMediaAccess() { return false; }
+    default boolean supportsSongRequest() {return available();}
+    default String requestStatus(){return "";}
+    default void openProviderSetup() {}
+    default void retryLyrics() {}
     default void requestMediaAccess() {}
     default void setLyricsVisible(boolean visible) {}
     default Lrc lyrics() { return Lrc.EMPTY; }

@@ -216,29 +216,62 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     }
 
     @Override public String wakeStatus() {
-        String status=store.wakeKey().isEmpty()?"Off":wake.status();
+        String status=!store.wakeEnabled()&&!wake.enrolling()?"Off":wake.status();
         if(!ui.i18n().spanish)return status;
         switch(status){case "Ready":return "Listo";case "Off":return "Desactivado";case "Unavailable":return "No disponible";case "Paused":return "Pausado";default:return "Iniciando…";}
     }
 
     @Override public void configureWake(){
         boolean es=ui.i18n().spanish;
-        Runnable enter=()->showTextDialog("Jarvis",es?"Clave de acceso de Picovoice":"Picovoice AccessKey","",
-            InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,key->{
-                if(!store.setWakeKey(key)){
-                    new AlertDialog.Builder(this).setMessage(es?"No se pudo guardar la clave":"Could not securely store the wake key").setPositiveButton("OK",null).show();return;
-                }
-                wake.disarm();
+        boolean trained=!store.wakeTemplates().isEmpty();
+        new AlertDialog.Builder(this).setTitle("Jarvis")
+            .setMessage(es?"Modo experimental local. Di Jarvis tres veces, con una pausa entre cada ejemplo. No requiere cuenta.":"Experimental local wake word. Teach it by saying Jarvis three times, pausing between each sample. No account or key. Say Jarvis on its own, then wait for the listening screen.")
+            .setPositiveButton(trained?(es?"Añadir voz":"Add voice"):(es?"Entrenar":"Teach"),(d,w)->{
                 if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
                     requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},REQUEST_WAKE_MIC);
-                else voice.refreshWake();
+                else trainWake();
+            })
+            .setNeutralButton(store.wakeEnabled()?(es?"Desactivar":"Turn off"):(es?"Activar":"Enable"),(d,w)->{
+                if(store.wakeEnabled()){store.setWakeEnabled(false);wake.disarm();}
+                else if(trained){store.setWakeEnabled(true);voice.refreshWake();}
+                else trainWake();
                 requestRedraw();
-            });
-        new AlertDialog.Builder(this).setTitle("Jarvis")
-            .setMessage(es?"Detección local. Configura una vez la AccessKey de console.picovoice.ai.":"Local wake-word detection. Enter an AccessKey from console.picovoice.ai once. Gemini is only connected after you activate Jarvis.")
-            .setPositiveButton(es?"Clave":"Enter key",(d,w)->enter.run())
-            .setNeutralButton(es?"Desactivar":"Turn off",(d,w)->{store.setWakeKey("");wake.disarm();requestRedraw();})
-            .setNegativeButton(es?"Cancelar":"Cancel",null).show();
+            })
+            .setNegativeButton(trained?(es?"Borrar voces":"Forget voices"):(es?"Cancelar":"Cancel"),(d,w)->{
+                if(trained){wake.disarm();store.saveWakeTemplates(new java.util.ArrayList<>());requestRedraw();}
+            }).show();
+    }
+    private void trainWake(){
+        boolean es=ui.i18n().spanish;
+        if(!voice.canEnrolWake()){
+            new AlertDialog.Builder(this).setMessage(es?"Espera a que termine Jarvis.":"Wait until Jarvis has finished speaking.").setPositiveButton("OK",null).show();return;
+        }
+        if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+            requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},REQUEST_WAKE_MIC);return;
+        }
+        if(store.wakeTemplates().size()>=org.echoreborn.display.core.wake.LocalKeyword.MAX_TEMPLATES){
+            new AlertDialog.Builder(this).setMessage(es?"Límite de voces alcanzado. Borra las voces para empezar de nuevo.":"Three voice profiles saved. Forget voices to start again.").setPositiveButton("OK",null).show();return;
+        }
+        AlertDialog progress=new AlertDialog.Builder(this).setTitle("Jarvis")
+            .setMessage(es?"Preparando micrófono…":"Preparing microphone…")
+            .setNegativeButton(es?"Cancelar":"Cancel",(d,w)->wake.disarm()).create();
+        progress.setOnCancelListener(d->wake.disarm());
+        progress.show();
+        wake.enrol(new WakeController.Enrolment(){
+            @Override public void progress(int count){
+                if(progress.isShowing())progress.setMessage((es?"Di Jarvis ahora y espera. ":"Say Jarvis now, then pause. ")+(count+1)+" / 3");
+            }
+            @Override public void finished(java.util.List<float[][]> examples,String error){
+                if(progress.isShowing())progress.dismiss();
+                if(isFinishing()||isDestroyed())return;
+                if(error==null){
+                    java.util.List<float[][]> saved=store.wakeTemplates();saved.addAll(examples);
+                    if(!store.saveWakeTemplates(saved))error="Could not save voice profiles";
+                }
+                if(error!=null&&!"Cancelled".equals(error))new AlertDialog.Builder(MainActivity.this).setMessage(error).setPositiveButton("OK",null).show();
+                voice.refreshWake();requestRedraw();
+            }
+        });
     }
 
     @Override public void recipeChanged(Recipe r,int index) {
@@ -356,7 +389,10 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         super.onRequestPermissionsResult(requestCode, permissions, results);
         if (requestCode == REQUEST_MIC) {
             voice.onPermissionResult(results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED);
-        } else if(requestCode==REQUEST_WAKE_MIC) { voice.refreshWake(); requestRedraw(); }
+        } else if(requestCode==REQUEST_WAKE_MIC) {
+            if(results.length>0&&results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)view.post(this::trainWake);
+            else requestRedraw();
+        }
     }
 
     private void showTextDialog(String title, String hint, String initial, int inputType, AppUi.TextCallback cb) {

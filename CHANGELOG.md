@@ -65,3 +65,9 @@
 - Native overlay on the current screen, bilingual live captions, automatic dismissal after playback, timer alarm priority.
 - Gemini Charon voice; bounded post-activation startup audio buffer.
 - Opt-in Picovoice Jarvis wake detection; private Keystore-protected key, exclusive mic handoff, no idle Gemini socket. Account/device testing pending.
+
+## 0.3.4 — field-test corrections
+- S24 user reports reply cuts out; request Gemini NO_INTERRUPTION and mute microphone transmission at first answer token/audio, preserve queued PCM on socket close, loop partial AudioTrack writes.
+- Remove unusable Picovoice account dependency. Experimental key-free, enrolled short-word matcher; three samples per person, pause after Jarvis. Local encrypted features only, not a pretrained recognizer or voice authentication.
+- Remove automatic Spotify activity handoff. Attempt only explicitly supported background media-session song requests; show pending/unavailable until actual playback is observed. Full Premium account/catalog integration remains open.
+- Lyrics: exact match first, conservative title/artist/duration search fallback, retry and optional album/duration handling. No fabricated lyrics. Physical verification pending.

@@ -15,6 +15,7 @@ import android.os.SystemClock;
 import android.provider.MediaStore;
 
 import org.echoreborn.display.core.music.Lrc;
+import org.echoreborn.display.core.music.LyricsMatcher;
 import org.echoreborn.display.core.music.MusicPort;
 import org.echoreborn.display.core.music.TrackState;
 import org.echoreborn.display.core.util.Json;
@@ -42,7 +43,9 @@ final class SpotifyMusic implements MusicPort {
     private volatile boolean active;
     private boolean granted, lyricsVisible, loading, failed;
     private boolean observing;
-    private String lastRequest = "", signature = "", plain = "";
+    private String lastRequest = "", signature = "", plain = "", requestStatus="", requestedTitle="", requestedArtist="";
+    private long requestDeadline;
+    private final Runnable requestTimeout=()->changed();
     private volatile long generation;
     private long retryNotBefore;
     private Lrc lines = Lrc.EMPTY;
@@ -75,7 +78,8 @@ final class SpotifyMusic implements MusicPort {
         attach(null);
         generation++;
         signature = "";
-        loading = false;
+        loading = false;requestedLyrics=false;
+        main.removeCallbacks(requestTimeout);
     }
 
     void destroy() { stop(); network.shutdownNow(); }
@@ -156,19 +160,36 @@ final class SpotifyMusic implements MusicPort {
         return new TrackState(title, artist, album, duration, pos, playing, ad);
     }
 
+    @Override public boolean supportsSongRequest(){
+        PlaybackState state=controller==null?null:controller.getPlaybackState();
+        return state!=null&&(state.getActions()&PlaybackState.ACTION_PLAY_FROM_SEARCH)!=0;
+    }
+    @Override public String requestStatus(){return requestStatus;}
+    /** Explicit onboarding only. Never called from normal requests, voice or skip. */
+    @Override public void openProviderSetup(){
+        try{
+            Intent intent=context.getPackageManager().getLaunchIntentForPackage(PACKAGE);
+            if(intent!=null)context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        }catch(RuntimeException ignored){}
+    }
     @Override public boolean playSong(String title, String artist) {
-        String query = artist.isEmpty() ? title : title + " " + artist;
-        Intent i = new Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
-                .setPackage(PACKAGE)
-                .putExtra(MediaStore.EXTRA_MEDIA_FOCUS, MediaStore.Audio.Media.ENTRY_CONTENT_TYPE)
-                .putExtra(MediaStore.EXTRA_MEDIA_TITLE, title)
-                .putExtra(SearchManager.QUERY, query)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        if (!artist.isEmpty()) i.putExtra(MediaStore.EXTRA_MEDIA_ARTIST, artist);
-        try { context.startActivity(i); }
-        catch (RuntimeException e) { return false; }
-        lastRequest = artist.isEmpty() ? title : title + " — " + artist;
-        return true; // Only the intent was accepted; playback has not been verified.
+        if(!supportsSongRequest()){
+            requestStatus="Direct song requests unavailable on this Spotify session";
+            redraw.run();return false;
+        }
+        String query=artist.isEmpty()?title:title+" "+artist;
+        android.os.Bundle extras=new android.os.Bundle();
+        extras.putString(MediaStore.EXTRA_MEDIA_TITLE,title);
+        extras.putString(SearchManager.QUERY,query);
+        if(!artist.isEmpty())extras.putString(MediaStore.EXTRA_MEDIA_ARTIST,artist);
+        try{controller.getTransportControls().playFromSearch(query,extras);}
+        catch(RuntimeException e){requestStatus="Spotify rejected the request";redraw.run();return false;}
+        lastRequest=artist.isEmpty()?title:title+" — "+artist;
+        requestedTitle=title;requestedArtist=artist;
+        requestDeadline=SystemClock.elapsedRealtime()+8000;
+        requestStatus="Waiting for Spotify to confirm";
+        main.removeCallbacks(requestTimeout);main.postDelayed(requestTimeout,8200);redraw.run();
+        return true;
     }
 
     private MediaController.TransportControls transport() {
@@ -187,9 +208,20 @@ final class SpotifyMusic implements MusicPort {
     @Override public String plainLyrics() { return plain; }
     @Override public boolean lyricsLoading() { return loading; }
     @Override public boolean lyricsFailed() { return failed; }
+    @Override public void retryLyrics(){
+        if(loading||SystemClock.elapsedRealtime()<retryNotBefore)return;
+        requestedLyrics=false;failed=false;changed();
+    }
 
     private void changed() {
         TrackState t = track();
+        if(requestDeadline>0){
+            if(t.playing&&LyricsMatcher.same(requestedTitle,t.title)&&(requestedArtist.isEmpty()||LyricsMatcher.same(requestedArtist,t.artist))){
+                requestStatus="";requestDeadline=0;
+            }else if(SystemClock.elapsedRealtime()>=requestDeadline){
+                requestStatus="Spotify did not confirm the requested song";requestDeadline=0;
+            }
+        }
         if (!signature.equals(t.signature())) {
             signature = t.signature(); generation++; lines = Lrc.EMPTY;
             plain = ""; loading = false; failed = false; requestedLyrics = false;
@@ -207,50 +239,63 @@ final class SpotifyMusic implements MusicPort {
     }
     private boolean requestedLyrics;
 
-    private void lookup(TrackState t, long g) {
-        if (!active || g != generation) return;
-        Lrc found = Lrc.EMPTY;
-        String unsynced = "";
-        boolean error = false;
-        long cooldown = 0;
-        HttpURLConnection c = null;
-        try {
-            String endpoint = "https://lrclib.net/api/get?track_name=" + enc(t.title)
-                    + "&artist_name=" + enc(t.artist) + "&album_name=" + enc(t.album)
-                    + "&duration=" + Math.round(t.durationMs / 1000.0);
-            c = (HttpURLConnection) new URL(endpoint).openConnection();
-            c.setInstanceFollowRedirects(false);
-            c.setConnectTimeout(7000); c.setReadTimeout(7000);
-            c.setRequestProperty("User-Agent", "EchoReborn/0.3.1 (https://github.com/trimbaland/EchoReborn)");
-            int code = c.getResponseCode();
-            if (code == 200) {
-                try (InputStream in = c.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-                    byte[] buf = new byte[4096]; int n;
-                    while ((n = in.read(buf)) != -1) {
-                        if (out.size() + n > 512000) throw new IllegalArgumentException("Lyrics response too large");
-                        out.write(buf, 0, n);
+    private static final class LyricsResponse {
+        int code;Object data;long cooldown;
+    }
+    private LyricsResponse getLyrics(String endpoint,long g) throws Exception{
+        LyricsResponse result=new LyricsResponse();
+        if(!active||g!=generation)return result;
+        HttpURLConnection c=(HttpURLConnection)new URL(endpoint).openConnection();
+        try{
+            c.setInstanceFollowRedirects(false);c.setConnectTimeout(7000);c.setReadTimeout(7000);
+            c.setRequestProperty("User-Agent","EchoReborn/0.3.4 (https://github.com/trimbaland/EchoReborn)");
+            result.code=c.getResponseCode();
+            if(result.code==200){
+                try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
+                    byte[] buf=new byte[4096];int n;
+                    while((n=in.read(buf))!=-1){
+                        if(!active||g!=generation)return result;
+                        if(out.size()+n>768000)throw new IllegalArgumentException("Lyrics response too large");
+                        out.write(buf,0,n);
                     }
-                    Object json = Json.parse(new String(out.toByteArray(), StandardCharsets.UTF_8));
-                    found = Lrc.parse(Json.str(Json.path(json, "syncedLyrics")));
-                    String p = Json.str(Json.path(json, "plainLyrics"));
-                    if (p != null) unsynced = p;
+                    result.data=Json.parse(new String(out.toByteArray(),StandardCharsets.UTF_8));
                 }
-            } else if (code != 404) {
-                error = true;
-                if (code == 429 || code == 503) {
-                    cooldown = 60000;
-                    try { cooldown = Math.max(60000, Long.parseLong(c.getHeaderField("Retry-After")) * 1000L); }
-                    catch (RuntimeException ignored) {}
-                }
+            }else if(result.code==429||result.code==503){
+                result.cooldown=60000;
+                try{result.cooldown=Math.min(300000,Math.max(60000,Long.parseLong(c.getHeaderField("Retry-After"))*1000L));}
+                catch(RuntimeException ignored){}
             }
-        } catch (Exception e) { error = true; }
-        finally { if (c != null) c.disconnect(); }
-        Lrc result = found; String text = unsynced; boolean bad = error; long wait = cooldown;
-        main.post(() -> {
-            if (wait > 0) retryNotBefore = Math.max(retryNotBefore, SystemClock.elapsedRealtime() + wait);
-            if (!active || g != generation || !signature.equals(t.signature())) return;
-            lines = result; plain = text; failed = bad; loading = false;
-            redraw.run();
+            return result;
+        }finally{c.disconnect();}
+    }
+    private void lookup(TrackState t,long g){
+        if(!active||g!=generation)return;
+        Lrc found=Lrc.EMPTY;String unsynced="";boolean error=false;long cooldown=0;
+        try{
+            String base="https://lrclib.net/api/",query="track_name="+enc(t.title)+"&artist_name="+enc(t.artist);
+            java.util.Map<String,Object> match=null;
+            if(t.durationMs>0&&!t.album.isEmpty()){
+                LyricsResponse exact=getLyrics(base+"get?"+query+"&album_name="+enc(t.album)+"&duration="+Math.round(t.durationMs/1000.0),g);
+                cooldown=exact.cooldown;
+                if(exact.code==200)match=LyricsMatcher.choose(t,java.util.Collections.singletonList(exact.data));
+                else if(exact.code!=404)error=true;
+            }
+            // Spotify album tags/remaster editions are often different. Only fall back on a verified title/artist/duration.
+            if(match==null&&!error&&cooldown==0&&active&&g==generation){
+                LyricsResponse search=getLyrics(base+"search?"+query,g);cooldown=search.cooldown;
+                if(search.code==200)match=LyricsMatcher.choose(t,Json.arr(search.data));
+                else if(search.code!=404)error=true;
+            }
+            if(match!=null){
+                found=Lrc.parse(Json.str(match.get("syncedLyrics")));
+                String plainText=Json.str(match.get("plainLyrics"));if(plainText!=null)unsynced=plainText;
+            }
+        }catch(Exception e){error=true;}
+        Lrc result=found;String text=unsynced;boolean bad=error;long wait=cooldown;
+        main.post(()->{
+            if(wait>0)retryNotBefore=Math.max(retryNotBefore,SystemClock.elapsedRealtime()+wait);
+            if(!active||g!=generation||!signature.equals(t.signature()))return;
+            lines=result;plain=text;failed=bad;loading=false;redraw.run();
         });
     }
     private static String enc(String s) throws java.io.UnsupportedEncodingException {

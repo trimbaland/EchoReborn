@@ -981,7 +981,7 @@ public final class AppUi {
                     settings.idleReturnSeconds = Settings.IDLE_CHOICES[i];
                     host.settingsChanged();
                 }));
-        p.text(t.about + " · v0.3.3", PAD, y + 34, 20, Painter.Weight.REGULAR, c.muted, Painter.LEFT, 0.02f);
+        p.text(t.about + " · v0.3.4", PAD, y + 34, 20, Painter.Weight.REGULAR, c.muted, Painter.LEFT, 0.02f);
         p.restore();
         drawScrollbar(p, c, si, top);
     }
@@ -1250,14 +1250,14 @@ public final class AppUi {
                         t.spanish ? "Permitir acceso multimedia" : "Enable music access",
                         null, PillStyle.FILLED, c.accent, music::requestMediaAccess);
             } else {
-                p.text(t.spanish ? "Reproduce una canción en Spotify" : "Start a song in Spotify",
-                        W / 2, 290, 24, Painter.Weight.REGULAR, c.muted, Painter.CENTER, 0);
+                pill(p,c,W/2-180,255,W/2+180,319,t.spanish?"Abrir configuración Spotify":"Open Spotify setup",null,
+                        PillStyle.OUTLINE,c.accent,music::openProviderSetup);
             }
-            pill(p, c, W/2 - 160, 344, W/2 + 160, 408, t.requestSong, Icons.Icon.PLUS,
-                    PillStyle.OUTLINE, c.accent,
-                    () -> host.requestText(t.requestSongTitle, t.requestSongHint, "", this::requestSongText));
-            p.text(t.spanish ? "Selecciona la canción y vuelve aquí" : "Choose the song, then return here",
-                    W / 2, 446, 21, Painter.Weight.REGULAR, c.muted, Painter.CENTER, 0);
+            if(music.supportsSongRequest())pill(p,c,W/2-160,344,W/2+160,408,t.requestSong,Icons.Icon.PLUS,
+                    PillStyle.OUTLINE,c.accent,()->host.requestText(t.requestSongTitle,t.requestSongHint,"",this::requestSongText));
+            else p.text(t.spanish?"Las solicitudes directas necesitan integración":"Direct requests need Spotify integration",
+                    W/2,379,23,Painter.Weight.REGULAR,c.muted,Painter.CENTER,0);
+            if(!music.requestStatus().isEmpty())lyricLine(p,c,music.requestStatus(),446,20,false);
             return;
         }
         if (lyricsMode) {
@@ -1285,7 +1285,10 @@ public final class AppUi {
                 String status = music.lyricsLoading() ? (t.spanish ? "Buscando letra…" : "Finding lyrics…")
                         : music.lyricsFailed() ? (t.spanish ? "No se pudo obtener la letra" : "Lyrics service unavailable")
                         : (t.spanish ? "Letra no disponible" : "Lyrics unavailable");
+                if(!playing.canLookupLyrics())status=t.spanish?"Faltan datos de la canción":"Waiting for complete track metadata";
                 lyricLine(p,c,status,240,30,true);
+                if(!music.lyricsLoading()&&playing.canLookupLyrics())
+                    pill(p,c,W/2-110,278,W/2+110,338,t.spanish?"Reintentar":"Retry",null,PillStyle.OUTLINE,c.accent,music::retryLyrics);
             }
             pill(p,c,PAD,384,PAD+210,448,t.spanish ? "Reproducción" : "Now playing",null,
                     PillStyle.OUTLINE,c.accent, () -> {lyricsMode=false; music.setLyricsVisible(false);});
@@ -1305,8 +1308,10 @@ public final class AppUi {
         if (music.canControl()) musicButtons(p,c,W/2,321,94,playing);
         pill(p,c,PAD,386,PAD+230,450,t.spanish ? "Letra" : "Lyrics",null,
                 PillStyle.OUTLINE,c.accent, () -> {lyricsMode=true; music.setLyricsVisible(true);});
-        pill(p,c,W-PAD-300,386,W-PAD,450,t.requestSong,Icons.Icon.PLUS,PillStyle.OUTLINE,c.accent,
+        if(music.supportsSongRequest())pill(p,c,W-PAD-300,386,W-PAD,450,t.requestSong,Icons.Icon.PLUS,PillStyle.OUTLINE,c.accent,
                 () -> host.requestText(t.requestSongTitle,t.requestSongHint,"",this::requestSongText));
+        else p.text(t.spanish?"Solicitudes directas no disponibles":"Direct song requests unavailable",W-PAD,424,20,Painter.Weight.REGULAR,c.muted,Painter.RIGHT,0);
+        if(!music.requestStatus().isEmpty())lyricLine(p,c,music.requestStatus(),364,20,false);
     }
 
     private void lyricLine(Painter p, Palette c, String line, float y, float size, boolean main) {
@@ -1414,7 +1419,7 @@ public final class AppUi {
                     voiceResult = t.noMusicApp();
                 } else {
                     voiceOk = music.playSong(cmd.name, cmd.artist);
-                    voiceResult = voiceOk ? t.playing(music.lastRequest()) : (t.spanish ? "No se pudo abrir Spotify" : "Could not open Spotify");
+                    voiceResult = voiceOk ? t.playing(music.lastRequest()) : (t.spanish ? "Solicitud directa no disponible" : "Direct song request unavailable");
                 }
                 break;
             }

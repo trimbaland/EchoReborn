@@ -30,9 +30,8 @@ import java.util.concurrent.LinkedBlockingQueue;
  * Connects the microphone and speaker to a Gemini Live session.
  *
  * - Mic: 16 kHz mono PCM from the VOICE_COMMUNICATION source, with the
- *   platform echo canceller and noise suppressor when the device has them.
- *   Without an echo canceller the mic is muted while Gemini speaks, so it
- *   cannot hear itself (you then cannot interrupt by voice, only by tapping).
+ *   platform noise and echo processing when available. Regardless of AEC,
+ *   no mic audio is sent while the assistant answers. Tap × to stop.
  * - Speaker: 24 kHz mono PCM on a streaming AudioTrack fed from a queue.
  * - Ducks other audio (Spotify) while a conversation is open.
  * - Ends the conversation after {@link #IDLE_END_MS} of silence, so the
@@ -47,7 +46,7 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
 
     private static final int IN_RATE = 16000, OUT_RATE = 24000;
     private static final int CHUNK_BYTES = IN_RATE * 2 / 10; // 100 ms
-    private static final long IDLE_END_MS = 12_000;
+    private static final long IDLE_END_MS = 20_000;
     private static final long MAX_SESSION_MS = 9 * 60_000;
 
     private final Context context;
@@ -64,6 +63,8 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
     private volatile int activation;
     private volatile boolean writing;
     private volatile long writtenFrames;
+    private final java.util.concurrent.atomic.AtomicLong pendingBytes = new java.util.concurrent.atomic.AtomicLong();
+    private static final long MAX_REPLY_BYTES=2L*1024*1024; // 43.7 s PCM, bounded burst buffer
     private long drainedAt;
     private boolean waitingForMicPermission;
     private WebSocketClient socket;
@@ -71,7 +72,7 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
     private volatile boolean recording;
     private volatile boolean echoCancelled;
     private volatile AudioTrack track;
-    private final LinkedBlockingQueue<byte[]> playQueue = new LinkedBlockingQueue<>(64);
+    private final LinkedBlockingQueue<byte[]> playQueue = new LinkedBlockingQueue<>(2048);
     private AudioFocusRequest focus;
     private long startedAt;
     private String lastError = "";
@@ -84,7 +85,10 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
             boolean playback = playbackPending();
             if (s.turnComplete() && s.state() == LiveSession.State.LISTENING && !playback) {
                 if (drainedAt == 0) drainedAt = now;
-                if (now - drainedAt >= 400) { stop(); return; }
+                if (now - drainedAt >= 550) {
+                    if(!s.error().isEmpty())lastError=s.error();
+                    stop(); return;
+                }
             } else drainedAt = 0;
             boolean idle = !playback && s.state() == LiveSession.State.LISTENING && now - s.lastActivity() > IDLE_END_MS;
             if (idle || (s.state()==LiveSession.State.CONNECTING && now-startedAt > 12_000) || now - startedAt > MAX_SESSION_MS) {
@@ -113,15 +117,17 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
         if(wake==null)return;
         if(foreground&&!pending&&!waitingForMicPermission&&!cleaning&&session==null&&configured()&&!store.timers.anyRinging()
                 &&context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED){
-            String key=store.wakeKey();if(!key.isEmpty()){wake.arm(key);return;}
+            if(wake.enrolling())return;
+            if(store.wakeEnabled()){wake.arm(store.wakeTemplates());return;}
         }
         wake.disarm();
     }
+    boolean canEnrolWake(){return foreground&&!pending&&!cleaning&&session==null&&!store.timers.anyRinging();}
     private boolean playbackPending() {
         AudioTrack t=track;
-        if(writing||!playQueue.isEmpty())return true;
+        if(writing||pendingBytes.get()>0||!playQueue.isEmpty())return true;
         try{return t!=null&&Integer.toUnsignedLong(t.getPlaybackHeadPosition())<writtenFrames;}
-        catch(IllegalStateException e){return false;}
+        catch(IllegalStateException e){return writing||pendingBytes.get()>0;}
     }
 
     // ------------------------------------------------------------ VoicePort
@@ -163,7 +169,17 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
                 new HouseholdTools(ui.household()),
                 new LiveSession.AudioOut() {
                     @Override public void play(byte[] pcm) {
-                        if(current==activation && (pcm.length>240_000 || !playQueue.offer(pcm)))main.post(()->{if(current==activation){lastError="Audio buffer full";stop();}});
+                        if(current!=activation || pcm.length==0)return;
+                        long waiting=pendingBytes.addAndGet(pcm.length);
+                        if(waiting>MAX_REPLY_BYTES || pcm.length%2!=0){
+                            pendingBytes.addAndGet(-pcm.length);
+                            main.post(()->{if(current==activation){lastError="Audio response exceeded buffer";stop();}});
+                            return;
+                        }
+                        if(!playQueue.offer(pcm)){
+                            pendingBytes.addAndGet(-pcm.length);
+                            main.post(()->{if(current==activation){lastError="Audio response exceeded buffer";stop();}});
+                        }
                     }
                     @Override public void flush() { if(current==activation)flushPlayback(); }
                 },
@@ -290,7 +306,9 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
                 int n = rec.read(buf, 0, buf.length);
                 if (n <= 0) continue;
                 // Half-duplex fallback: without echo cancellation, don't let Gemini hear itself.
-                if (!echoCancelled && (s.state() == LiveSession.State.SPEAKING || playbackPending())) continue;
+                // The device microphone can hear its own speaker even with AEC enabled.
+                // Do not send any mic frames from reply onset until playback/turn ends.
+                if (!s.acceptsMicrophone() || playbackPending()) continue;
                 s.sendAudio(buf, n);
             }
         } catch(RuntimeException e){main.post(()->{if(session==s){lastError="Microphone unavailable";stop();}});}
@@ -329,7 +347,7 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build();
         track.play();
-        playQueue.clear();writtenFrames=0;writing=false;
+        playQueue.clear();pendingBytes.set(0);writtenFrames=0;writing=false;
         final AudioTrack t = track;
         playerThread = new Thread(() -> {
             try {
@@ -337,8 +355,17 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
                     byte[] pcm = playQueue.take();
                     if (pcm.length == 0) break; // poison pill
                     writing=true;
-                    try { int n=t.write(pcm,0,pcm.length);if(n>0)writtenFrames+=n/2; }
-                    finally{writing=false;}
+                    try {
+                        int offset=0;
+                        while(offset<pcm.length && track==t && !Thread.currentThread().isInterrupted()){
+                            int n=t.write(pcm,offset,pcm.length-offset);
+                            if(n<=0){
+                                main.post(()->{if(track==t){lastError="Speaker playback failed";stop();}});
+                                break;
+                            }
+                            writtenFrames+=n/2;offset+=n;
+                        }
+                    } finally { pendingBytes.addAndGet(-pcm.length);writing=false; }
                 }
             } catch (InterruptedException | IllegalStateException ignored) { }
         }, "speaker");
@@ -346,7 +373,7 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
     }
 
     private void flushPlayback() {
-        playQueue.clear();
+        playQueue.clear();pendingBytes.set(0);
         AudioTrack t = track;
         if (t != null) {
             try {
@@ -372,6 +399,7 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
             try { pt.interrupt();pt.join(); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
         }
         if (t != null) t.release();
+        pendingBytes.set(0);
     }
 
     // ------------------------------------------------------------ audio focus

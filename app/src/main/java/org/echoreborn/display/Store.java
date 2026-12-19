@@ -77,22 +77,23 @@ final class Store {
         notifyListeners();
     }
 
-    // Use the Android Keystore for the optional wake credential, never a repository secret.
-    private String cachedWakeKey;
-    String wakeKey() {
-        if(cachedWakeKey==null)cachedWakeKey=readWakeKey();
-        return cachedWakeKey;
+    // Local keyword feature templates only (no recordings). Encrypted at rest using Keystore.
+    private List<float[][]> cachedTemplates;
+    List<float[][]> wakeTemplates() {
+        if(cachedTemplates==null){
+            try{
+                String encoded=secrets.getString("wake_templates","");
+                if(encoded.isEmpty()){cachedTemplates=new ArrayList<>();return new ArrayList<>();}
+                byte[] bytes=android.util.Base64.decode(encoded,android.util.Base64.NO_WRAP);
+                javax.crypto.Cipher c=javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
+                c.init(javax.crypto.Cipher.DECRYPT_MODE,wakeSecret(),new javax.crypto.spec.GCMParameterSpec(128,bytes,0,12));
+                cachedTemplates=org.echoreborn.display.core.wake.LocalKeyword.decode(c.doFinal(bytes,12,bytes.length-12));
+            }catch(Exception e){cachedTemplates=new ArrayList<>();}
+        }
+        return new ArrayList<>(cachedTemplates);
     }
-    private String readWakeKey() {
-        try {
-            String blob=secrets.getString("wake_key_enc","");
-            if(blob.isEmpty())return "";
-            byte[] bytes=android.util.Base64.decode(blob,android.util.Base64.NO_WRAP);
-            javax.crypto.Cipher c=javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
-            c.init(javax.crypto.Cipher.DECRYPT_MODE,wakeSecret(),new javax.crypto.spec.GCMParameterSpec(128,bytes,0,12));
-            return new String(c.doFinal(bytes,12,bytes.length-12),java.nio.charset.StandardCharsets.UTF_8);
-        } catch(Exception ignored){return "";}
-    }
+    boolean wakeEnabled(){return prefs.getBoolean("wake_enabled",false)&&!wakeTemplates().isEmpty();}
+    void setWakeEnabled(boolean value){prefs.edit().putBoolean("wake_enabled",value).apply();}
     private javax.crypto.SecretKey wakeSecret() throws Exception {
         java.security.KeyStore ks=java.security.KeyStore.getInstance("AndroidKeyStore");ks.load(null);
         if(!ks.containsAlias("echo_jarvis_wake")){
@@ -105,19 +106,16 @@ final class Store {
         }
         return (javax.crypto.SecretKey)ks.getKey("echo_jarvis_wake",null);
     }
-    boolean setWakeKey(String raw) {
-        try {
-            String key=raw.trim();
-            if(key.isEmpty()){secrets.edit().remove("wake_key_enc").apply();cachedWakeKey="";return true;}
-            javax.crypto.Cipher c=javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
-            c.init(javax.crypto.Cipher.ENCRYPT_MODE,wakeSecret());
-            byte[] encrypted=c.doFinal(key.getBytes(java.nio.charset.StandardCharsets.UTF_8)),iv=c.getIV();
-            if(iv.length!=12)return false;
-            byte[] blob=new byte[iv.length+encrypted.length];
-            System.arraycopy(iv,0,blob,0,iv.length);System.arraycopy(encrypted,0,blob,iv.length,encrypted.length);
-            secrets.edit().putString("wake_key_enc",android.util.Base64.encodeToString(blob,android.util.Base64.NO_WRAP)).apply();
-            cachedWakeKey=key;return true;
-        }catch(Exception ignored){return false;}
+    boolean saveWakeTemplates(List<float[][]> samples) {
+        try{
+            if(samples.isEmpty()){secrets.edit().remove("wake_templates").remove("wake_key_enc").apply();cachedTemplates=new ArrayList<>();setWakeEnabled(false);return true;}
+            byte[] data=org.echoreborn.display.core.wake.LocalKeyword.encode(samples);
+            javax.crypto.Cipher c=javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");c.init(javax.crypto.Cipher.ENCRYPT_MODE,wakeSecret());
+            byte[] encrypted=c.doFinal(data),iv=c.getIV();if(iv.length!=12)return false;
+            byte[] blob=new byte[12+encrypted.length];System.arraycopy(iv,0,blob,0,12);System.arraycopy(encrypted,0,blob,12,encrypted.length);
+            secrets.edit().putString("wake_templates",android.util.Base64.encodeToString(blob,android.util.Base64.NO_WRAP)).remove("wake_key_enc").apply();
+            cachedTemplates=new ArrayList<>(samples);setWakeEnabled(true);return true;
+        }catch(Exception e){return false;}
     }
 
     /** Masked hint for the settings screen; never the key itself. */

@@ -65,6 +65,8 @@ public final class LiveSession {
     private volatile boolean newTurn = true;
     private volatile long lastActivity;
     private volatile boolean turnComplete;
+    private volatile boolean replyStarted, replyInterrupted;
+    private volatile boolean transportClosed;
     private final java.util.ArrayDeque<byte[]> startupAudio = new java.util.ArrayDeque<>();
     private int startupBytes;
     private static final int MAX_STARTUP_BYTES = 80_000; // 2.5 seconds, after activation only
@@ -88,6 +90,11 @@ public final class LiveSession {
     public String error() { return error; }
     public long lastActivity() { return lastActivity; }
     public boolean turnComplete() { return turnComplete; }
+    /** A single spoken turn: suppress captured sound as soon as the model responds. */
+    public boolean acceptsMicrophone() {
+        return !replyStarted && !turnComplete && !transportClosed
+                && (state == State.CONNECTING || state == State.LISTENING);
+    }
 
     public synchronized List<String> toolLog() { return new ArrayList<>(toolLog); }
 
@@ -103,7 +110,7 @@ public final class LiveSession {
         lastActivity = now;
         userText = "";
         replyText = "";
-        error = "";
+        error = ""; replyStarted=false; replyInterrupted=false; turnComplete=false; transportClosed=false;
         setState(State.CONNECTING);
     }
 
@@ -117,7 +124,7 @@ public final class LiveSession {
                 "model", "models/" + model,
                 "generationConfig", Json.o("responseModalities", Json.a("AUDIO"),
                         "speechConfig", Json.o("voiceConfig", Json.o("prebuiltVoiceConfig", Json.o("voiceName","Charon")))),
-                "realtimeInputConfig", Json.o("automaticActivityDetection", Json.o("prefixPaddingMs",100,"silenceDurationMs",600)),
+                "realtimeInputConfig", Json.o("activityHandling","NO_INTERRUPTION","automaticActivityDetection", Json.o("prefixPaddingMs",100,"silenceDurationMs",600)),
                 "systemInstruction", Json.o("parts", Json.a(Json.o("text", systemPrompt))),
                 "tools", Json.a(Json.o("functionDeclarations", tools.declarations())),
                 "inputAudioTranscription", Json.o(),
@@ -127,7 +134,7 @@ public final class LiveSession {
 
     /** Only post-activation mic data; hold at most 2.5s while the socket opens. */
     public synchronized void sendAudio(byte[] pcm16k, int length) {
-        if (length <= 0 || length > pcm16k.length || length > MAX_STARTUP_BYTES) return;
+        if (!acceptsMicrophone() || length <= 0 || length > pcm16k.length || length > MAX_STARTUP_BYTES) return;
         if (state == State.CONNECTING) {
             if (startupBytes+length <= MAX_STARTUP_BYTES) {
                 startupAudio.addLast(java.util.Arrays.copyOf(pcm16k,length)); startupBytes+=length;
@@ -141,14 +148,14 @@ public final class LiveSession {
     private void sendChunk(byte[] chunk) {
         String data = Base64.getEncoder().encodeToString(chunk);
         send(Json.write(Json.o("realtimeInput",
-                Json.o("audio", Json.o("data", data, "mimeType", "audio/pcm;rate=16000")))));
+                Json.o("audio", Json.o("data", data, "mimeType", "audio/pcm;rate=16000")))),true);
     }
 
     /** Typed input into the same conversation. */
     public void sendText(String text) {
         if (!isActive()) return;
         newTurn = false;
-        turnComplete = false;
+        turnComplete = false; replyStarted=false; replyInterrupted=false;
         userText = text;
         replyText = "";
         send(Json.write(Json.o("realtimeInput", Json.o("text", text))));
@@ -173,13 +180,14 @@ public final class LiveSession {
         sender.shutdown();
     }
 
-    private void send(String json) {
+    private void send(String json) { send(json,false); }
+    private void send(String json,boolean microphone) {
         final Transport t = transport;
         if (t == null) return;
         try {
             sender.execute(() -> {
                 try {
-                    if(transport==t)t.send(json);
+                    if(transport==t && (!microphone || acceptsMicrophone()))t.send(json);
                 } catch (Exception e) {
                     if (transport == t) fail("Connection lost");
                 }
@@ -223,7 +231,8 @@ public final class LiveSession {
         }
         if (msg.containsKey("goAway")) {
             // Server will close soon; finish cleanly so the next tap starts fresh.
-            main.execute(this::end);
+            // Wait for the final audio or close notification if a reply has started.
+            if(!replyStarted)main.execute(this::end);
         }
     }
 
@@ -239,11 +248,14 @@ public final class LiveSession {
         }
         String outT = Json.str(Json.path(c, "outputTranscription", "text"));
         if (outT != null && !outT.isEmpty()) {
+            replyStarted=true;
             replyText = bounded((replyText + outT).replaceAll("\\s+", " "));
             dirty = true;
         }
         if (Boolean.TRUE.equals(c.get("interrupted"))) {
-            audio.flush();
+            // NO_INTERRUPTION is requested, but a server interruption is still possible.
+            // Keep any audio already received instead of dropping the audible answer.
+            replyInterrupted=true;
             turnComplete = false;
             state = State.LISTENING;
             dirty = true;
@@ -254,6 +266,7 @@ public final class LiveSession {
                 String data = Json.str(Json.path(p, "inlineData", "data"));
                 if (data != null && !data.isEmpty()) {
                     try {
+                        replyStarted=true;
                         audio.play(Base64.getDecoder().decode(data));
                     } catch (IllegalArgumentException ignored) { }
                     if (state != State.SPEAKING) { state = State.SPEAKING; dirty = true; }
@@ -262,7 +275,8 @@ public final class LiveSession {
         }
         if (Boolean.TRUE.equals(c.get("turnComplete"))) {
             newTurn = true;
-            turnComplete = !Boolean.TRUE.equals(c.get("interrupted"));
+            turnComplete = !"IN_PROGRESS".equals(Json.str(c.get("interactionStatus")));
+            if (replyInterrupted) error="Gemini interrupted the response";
             if (state == State.SPEAKING) state = State.LISTENING;
             dirty = true;
         }
@@ -295,17 +309,23 @@ public final class LiveSession {
     }
 
     public void onClosed(int code, String reason) {
-        transport = null;
-        audio.flush();
+        transport = null; transportClosed=true;
         if (state == State.CONNECTING) {
             fail(describeClose(code, reason));
+        } else if (state != State.ERROR && replyStarted) {
+            // Even a socket close can precede local speaker drain. Preserve received PCM.
+            if (!turnComplete || code!=1000) error="Gemini connection ended during the response";
+            turnComplete=true; setState(State.LISTENING);
         } else if (state != State.ERROR) {
             setState(State.OFF);
         }
     }
 
     public void onError(Exception e) {
-        fail(e instanceof java.net.UnknownHostException ? "No internet connection" : "Couldn't reach Gemini");
+        String message=e instanceof java.net.UnknownHostException ? "No internet connection" : "Couldn't reach Gemini";
+        if(replyStarted && isActive()){
+            transport=null;transportClosed=true;error=message;turnComplete=true;setState(State.LISTENING);
+        }else fail(message);
     }
 
     /** Human-readable reason; the API puts useful text (e.g. invalid key) in the close reason. */

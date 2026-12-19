@@ -18,6 +18,6 @@ public final class TrackState {
     }
     public boolean hasTrack() { return !title.isEmpty(); }
     public boolean canLookupLyrics() { return hasTrack() && !advertisement && !artist.isEmpty()
-            && durationMs >= 1000 && durationMs <= 3600000; }
+            && (durationMs >= 1000 && durationMs <= 3600000 || durationMs == 0 && !album.isEmpty()); }
     public String signature() { return title + "\n" + artist + "\n" + album + "\n" + durationMs; }
 }

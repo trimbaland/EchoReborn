@@ -96,6 +96,7 @@ public class LiveSessionTest {
         List<String> names = new ArrayList<>();
         for (Object f : fns) names.add(Json.str(Json.path(f, "name")));
         assertTrue(names.containsAll(java.util.Arrays.asList("set_timer", "add_to_shopping_list", "play_song", "control_music")));
+        assertEquals("NO_INTERRUPTION",Json.path(setup,"realtimeInputConfig","activityHandling"));
         assertEquals(LiveSession.State.CONNECTING, session.state());
     }
 
@@ -128,13 +129,29 @@ public class LiveSessionTest {
 
         session.onMessage("{\"serverContent\":{\"interrupted\":true}}", home.now);
         assertEquals(LiveSession.State.LISTENING, session.state());
-        assertTrue(flushes >= 1);
+        assertEquals(0,flushes);
+        assertFalse(session.acceptsMicrophone());
 
         session.onMessage("{\"serverContent\":{\"turnComplete\":true}}", home.now);
         // Next user speech starts a fresh transcript.
         session.onMessage("{\"serverContent\":{\"inputTranscription\":{\"text\":\"Thanks\"}}}", home.now);
         assertEquals("Thanks", session.userText());
         assertEquals("", session.replyText());
+    }
+
+    @Test public void microphoneStopsAtFirstReplyAndSocketCloseKeepsAudio() throws Exception {
+        session.onMessage("{\"setupComplete\":{}}",home.now);
+        assertTrue(session.acceptsMicrophone());
+        session.onMessage("{\"serverContent\":{\"outputTranscription\":{\"text\":\"Answer\"}}}",home.now);
+        assertFalse(session.acceptsMicrophone());
+        session.sendAudio(new byte[320],320);
+        Thread.sleep(25);assertTrue(sent.isEmpty());
+        session.onMessage("{\"serverContent\":{\"modelTurn\":{\"parts\":[{\"inlineData\":{\"data\":\"AAAAAA==\"}}]}}}",home.now);
+        assertEquals(1,played.size());
+        session.onMessage("{\"goAway\":{}}",home.now);
+        assertTrue(session.isActive());assertEquals(0,flushes);
+        session.onClosed(1000,"");
+        assertTrue(session.turnComplete());assertTrue(session.isActive());assertEquals(0,flushes);
     }
 
     @Test public void toolCallsRunLocallyAndRespondWithIds() throws Exception {
