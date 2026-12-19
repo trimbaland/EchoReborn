@@ -286,7 +286,7 @@ public class AppUiTest {
         host.now += 5 * 60_000; // idle, but a live conversation keeps the screen
         draw();
         assertEquals(AppUi.Screen.HOME, ui.screen());
-        assertTrue(p.has("Jarvis"));
+        assertTrue(p.has("Pepe"));
         ui.tap(788, 150);
         draw();
         assertTrue(v.stops >= 1);
@@ -295,10 +295,10 @@ public class AppUiTest {
     @Test public void jarvisOverlayReturnsToMusicAndBlocksUnderlyingTouches(){
         FakeVoice v=new FakeVoice(); ui.setVoice(v);
         ui.show(AppUi.Screen.MUSIC);draw();
-        ui.talk();draw();assertTrue(p.has("Jarvis"));assertEquals(AppUi.Screen.MUSIC,ui.screen());
+        ui.talk();draw();assertTrue(p.has("Pepe"));assertEquals(AppUi.Screen.MUSIC,ui.screen());
         ui.tap(70,48);draw();assertEquals(AppUi.Screen.MUSIC,ui.screen());
         v.state=LiveSession.State.SPEAKING;draw();assertTrue(p.has("Speaking"));
-        v.state=LiveSession.State.OFF;draw();assertFalse(p.has("Jarvis"));assertEquals(AppUi.Screen.MUSIC,ui.screen());
+        v.state=LiveSession.State.OFF;draw();assertFalse(p.has("Pepe"));assertEquals(AppUi.Screen.MUSIC,ui.screen());
     }
 
     @Test public void unconfiguredVoiceLeadsToSettingsAndKeyEntry() {
@@ -400,7 +400,7 @@ public class AppUiTest {
         ui.settings.themeOverride=Palette.NIGHT;ui.settings.blankNight=true;
         FakeVoice v=new FakeVoice();ui.setVoice(v);
         host.now+=DisplayCare.BLANK_AFTER_MS;draw();assertEquals(DisplayCare.Mode.BLANK,ui.displayMode());
-        ui.talk();draw();assertTrue(p.has("Jarvis"));assertEquals(DisplayCare.Mode.NORMAL,ui.displayMode());assertEquals(1,v.starts);
+        ui.talk();draw();assertTrue(p.has("Pepe"));assertEquals(DisplayCare.Mode.NORMAL,ui.displayMode());assertEquals(1,v.starts);
         v.stop();draw();host.now+=DisplayCare.BLANK_AFTER_MS;draw();
         assertEquals(DisplayCare.Mode.BLANK,ui.displayMode());
         ui.timers.start("Chicken",60_000,host.now-60_000);draw();

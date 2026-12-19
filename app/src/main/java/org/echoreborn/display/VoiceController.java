@@ -133,7 +133,7 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
         if(foreground&&!pending&&!waitingForMicPermission&&!cleaning&&session==null&&configured()&&!store.timers.anyRinging()
                 &&context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED){
             if(wake.enrolling())return;
-            if(store.wakeEnabled()){wake.arm(store.wakeTemplates(),store.settings.wakeSensitivity);return;}
+            if(store.wakeEnabled()){wake.arm(store.settings.wakeSensitivity);return;}
         }
         wake.disarm();
     }
@@ -251,7 +251,7 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
             new Thread(()->{
                 stopRecording();stopPlayback();
                 main.post(()->{cleaning=false;abandonFocus();refreshWake();redraw.run();});
-            },"jarvis-release").start();
+            },"pepe-release").start();
         }else if(!cleaning){abandonFocus();refreshWake();}
         redraw.run();
     }

@@ -91,45 +91,17 @@ final class Store {
         notifyListeners();
     }
 
-    // Local keyword feature templates only (no recordings). Encrypted at rest using Keystore.
-    private List<float[][]> cachedTemplates;
-    List<float[][]> wakeTemplates() {
-        if(cachedTemplates==null){
-            try{
-                String encoded=secrets.getString("wake_templates","");
-                if(encoded.isEmpty()){cachedTemplates=new ArrayList<>();return new ArrayList<>();}
-                byte[] bytes=android.util.Base64.decode(encoded,android.util.Base64.NO_WRAP);
-                javax.crypto.Cipher c=javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
-                c.init(javax.crypto.Cipher.DECRYPT_MODE,wakeSecret(),new javax.crypto.spec.GCMParameterSpec(128,bytes,0,12));
-                cachedTemplates=org.echoreborn.display.core.wake.LocalKeyword.decode(c.doFinal(bytes,12,bytes.length-12));
-            }catch(Exception e){cachedTemplates=new ArrayList<>();}
-        }
-        return new ArrayList<>(cachedTemplates);
-    }
-    boolean wakeEnabled(){return prefs.getBoolean("wake_enabled",false)&&!wakeTemplates().isEmpty();}
+    // Preserve the opt-in, but erase obsolete Jarvis voice templates on migration.
+    boolean wakeEnabled(){return prefs.getBoolean("wake_enabled",false);}
     void setWakeEnabled(boolean value){prefs.edit().putBoolean("wake_enabled",value).apply();}
-    private javax.crypto.SecretKey wakeSecret() throws Exception {
-        java.security.KeyStore ks=java.security.KeyStore.getInstance("AndroidKeyStore");ks.load(null);
-        if(!ks.containsAlias("echo_jarvis_wake")){
-            javax.crypto.KeyGenerator g=javax.crypto.KeyGenerator.getInstance("AES","AndroidKeyStore");
-            g.init(new android.security.keystore.KeyGenParameterSpec.Builder("echo_jarvis_wake",
-                android.security.keystore.KeyProperties.PURPOSE_ENCRYPT|android.security.keystore.KeyProperties.PURPOSE_DECRYPT)
-                .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE).build());
-            g.generateKey();
-        }
-        return (javax.crypto.SecretKey)ks.getKey("echo_jarvis_wake",null);
-    }
-    boolean saveWakeTemplates(List<float[][]> samples) {
+    void migrateWake(){
+        if(prefs.getBoolean("pepe_migrated",false))return;
+        secrets.edit().remove("wake_templates").remove("wake_key_enc").apply();
         try{
-            if(samples.isEmpty()){secrets.edit().remove("wake_templates").remove("wake_key_enc").apply();cachedTemplates=new ArrayList<>();setWakeEnabled(false);return true;}
-            byte[] data=org.echoreborn.display.core.wake.LocalKeyword.encode(samples);
-            javax.crypto.Cipher c=javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");c.init(javax.crypto.Cipher.ENCRYPT_MODE,wakeSecret());
-            byte[] encrypted=c.doFinal(data),iv=c.getIV();if(iv.length!=12)return false;
-            byte[] blob=new byte[12+encrypted.length];System.arraycopy(iv,0,blob,0,12);System.arraycopy(encrypted,0,blob,12,encrypted.length);
-            secrets.edit().putString("wake_templates",android.util.Base64.encodeToString(blob,android.util.Base64.NO_WRAP)).remove("wake_key_enc").apply();
-            cachedTemplates=new ArrayList<>(samples);setWakeEnabled(true);return true;
-        }catch(Exception e){return false;}
+            java.security.KeyStore ks=java.security.KeyStore.getInstance("AndroidKeyStore");ks.load(null);
+            if(ks.containsAlias("echo_jarvis_wake"))ks.deleteEntry("echo_jarvis_wake");
+        }catch(Exception ignored){}
+        prefs.edit().putBoolean("pepe_migrated",true).apply();
     }
 
     /** Masked hint for the settings screen; never the key itself. */

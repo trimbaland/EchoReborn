@@ -38,6 +38,19 @@ jobs:
       - name: Performance collector parser tests
         run: python3 -m unittest discover -s tools/perf -p "test_*.py" -v
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Build and validate experimental Pepe model
+        env:
+          OMP_NUM_THREADS: '1'
+          OPENBLAS_NUM_THREADS: '1'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y espeak-ng
+          python -m pip install "numpy<2" scipy scikit-learn tflite-runtime==2.14.0 piper-tts==1.2.0
+          python tools/wake/train_pepe.py
+
       - name: Unit tests
         run: gradle :app:testDebugUnitTest --no-daemon
 

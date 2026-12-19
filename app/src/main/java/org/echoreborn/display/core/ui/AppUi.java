@@ -458,12 +458,12 @@ public final class AppUi {
                 case VOICE: drawVoice(p, c); break;
                 case RECIPE: drawRecipe(p,c); break;
             }
-            if (overlayVisible || voiceActive()) drawJarvis(p);
+            if (overlayVisible || voiceActive()) drawPepe(p);
         }
     }
 
     /** A single event-driven layer; underlying navigation and timers keep their state. */
-    private void drawJarvis(Painter p) {
+    private void drawPepe(Painter p) {
         hits.clear();
         p.fillRect(0,0,W,H,0x9e12110f);
         float cx = W/2, l = Math.max(38,cx-350), r = W-l;
@@ -480,7 +480,7 @@ public final class AppUi {
             float x=l+39+i*8;
             p.line(x,150-height/2,x,150+height/2,3,signal);
         }
-        p.text("Jarvis",l+91,159,29,Painter.Weight.MEDIUM,ink,Painter.LEFT,0);
+        p.text("Pepe",l+91,159,29,Painter.Weight.MEDIUM,ink,Painter.LEFT,0);
         p.text(Draw.fit(p,label,21,Painter.Weight.REGULAR,0,r-l-140),l+40,197,21,Painter.Weight.REGULAR,signal,Painter.LEFT,0);
         float x=r-42;
         p.line(x-9,141,x+9,159,2,muted);p.line(x-9,159,x+9,141,2,muted);
@@ -999,7 +999,7 @@ public final class AppUi {
                     settings.assistantModel = i;
                     host.settingsChanged();
                 }));
-        y = settingRow(p,c,y,rowH,top,"Jarvis",cy->{
+        y = settingRow(p,c,y,rowH,top,"Pepe",cy->{
             float left=pillRight(p,c,r,cy,t.spanish?"Configurar":"Set up",null,PillStyle.OUTLINE,c.accent,host::configureWake);
             p.text(Draw.fit(p,host.wakeStatus(),21,Painter.Weight.REGULAR,0,left-PAD-160),left-20,cy+8,21,Painter.Weight.REGULAR,c.muted,Painter.RIGHT,0);
         });

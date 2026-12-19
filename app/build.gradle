@@ -14,10 +14,12 @@ android {
         // exact-alarm / notification-permission changes of API 31-34, which
         // would add runtime prompts on a wall display. Not for Play Store.
         targetSdk 30
-        versionCode 10
-        versionName '0.3.7'
+        versionCode 11
+        versionName '0.3.8'
         ndk { abiFilters 'armeabi-v7a', 'arm64-v8a' }
     }
+
+    packagingOptions { jniLibs { useLegacyPackaging true } }
 
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_11
@@ -50,6 +52,7 @@ android {
 }
 
 dependencies {
+    implementation "org.tensorflow:tensorflow-lite:2.14.0"
     // Test-only.
     testImplementation 'junit:junit:4.13.2'
 }

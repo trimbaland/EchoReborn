@@ -1,3 +1,10 @@
+## 0.3.8 — Pepe wake-word experiment
+- Replaced the enrolled Jarvis matcher with a local pretrained speech embedding classifier, trained for Spanish Pepe and English approximations.
+- Use the same VOICE_COMMUNICATION recording route as the working Ask button, with available platform echo cancellation and noise suppression.
+- No personal recordings required; migrate the wake opt-in and discard obsolete feature templates.
+- Settings show microphone RMS, keyword score and recognition count in test mode. Physical Echo recall, false activation, RAM and CPU require measurement.
+- TensorFlow Lite CPU runtime (one thread, ARM ABIs only); 5 MiB package gate retained. openWakeWord feature models and training sources described in tools/wake/README.md.
+
 # Changelog
 
 ## 0.3.6 — reliable local context and wake test
