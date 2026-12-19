@@ -133,10 +133,31 @@ public class LiveSessionTest {
         assertFalse(session.acceptsMicrophone());
 
         session.onMessage("{\"serverContent\":{\"turnComplete\":true}}", home.now);
-        // Next user speech starts a fresh transcript.
+        // A server-interrupted answer is not reopened, protecting the remaining audio.
+        assertFalse(session.resumeAfterPlayback(home.now+1000));
+        assertFalse(session.acceptsMicrophone());
+        assertTrue(session.turnComplete());
+        // Late transcription cannot reopen the microphone.
         session.onMessage("{\"serverContent\":{\"inputTranscription\":{\"text\":\"Thanks\"}}}", home.now);
-        assertEquals("Thanks", session.userText());
-        assertEquals("", session.replyText());
+        assertEquals("¿Cuánto falta para la pasta?", session.userText());
+        assertEquals("Quedan cinco minutos.", session.replyText());
+    }
+
+    @Test public void followUpReusesSocketOnlyAfterSpeakerDrain() throws Exception {
+        session.onMessage("{\"setupComplete\":{}}",home.now);
+        session.onMessage("{\"serverContent\":{\"outputTranscription\":{\"text\":\"It is 9am.\"},\"turnComplete\":true}}",home.now);
+        assertFalse(session.acceptsMicrophone());assertFalse(session.waitingForFollowUp());
+        session.sendAudio(new byte[320],320);
+        assertTrue(session.resumeAfterPlayback(home.now+2000));
+        assertTrue(session.acceptsMicrophone());assertTrue(session.waitingForFollowUp());
+        assertEquals("It is 9am.",session.replyText());
+        session.sendAudio(new byte[320],320);lastSent(1);
+        session.onMessage("{\"serverContent\":{\"inputTranscription\":{\"text\":\"And sunset?\"}}}",home.now+3000);
+        assertFalse(session.waitingForFollowUp());assertEquals("And sunset?",session.userText());assertEquals("",session.replyText());
+        session.onMessage("{\"serverContent\":{\"outputTranscription\":{\"text\":\"At 6pm.\"},\"turnComplete\":true}}",home.now+4000);
+        assertFalse(session.acceptsMicrophone());assertTrue(session.resumeAfterPlayback(home.now+5000));
+        session.onClosed(1000,"");
+        assertFalse(session.resumeAfterPlayback(home.now+6000));assertFalse(session.acceptsMicrophone());
     }
 
     @Test public void microphoneStopsAtFirstReplyAndSocketCloseKeepsAudio() throws Exception {

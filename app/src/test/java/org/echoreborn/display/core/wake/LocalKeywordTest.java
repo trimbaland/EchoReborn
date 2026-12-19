@@ -31,6 +31,18 @@ public class LocalKeywordTest {
         for(int i=0;i<100;i++)assertNull(segment.accept(tone));
         for(int i=0;i<9;i++)assertNull(segment.accept(quiet));
     }
+    @Test public void explicitSampleAcceptsQuietSpeechAndRejectsSilence(){
+        LocalKeyword.Capture capture=new LocalKeyword.Capture(),silent=new LocalKeyword.Capture(),longNoise=new LocalKeyword.Capture();
+        short[] quiet=new short[LocalKeyword.FRAME],soft=new short[LocalKeyword.FRAME],background=new short[LocalKeyword.FRAME];
+        for(int i=0;i<soft.length;i++){soft[i]=(short)(85*Math.sin(i*0.2));background[i]=(short)(10*Math.sin(i*0.7));}
+        for(int i=0;i<LocalKeyword.Capture.FRAMES;i++){
+            boolean complete=capture.accept(i>=30&&i<65?soft:background);
+            assertEquals(i==LocalKeyword.Capture.FRAMES-1,complete);
+            silent.accept(quiet);longNoise.accept(soft);
+        }
+        assertNotNull(capture.finish());assertEquals(35,capture.finish().length);
+        assertNull(silent.finish());assertNull(longNoise.finish());
+    }
     @Test public void malformedProfilesRejected(){
         assertTrue(LocalKeyword.decode(new byte[]{127,0,0,0}).isEmpty());
         assertFalse(LocalKeyword.consistent(Arrays.asList(sample(30,1),sample(30,7),sample(30,3))));

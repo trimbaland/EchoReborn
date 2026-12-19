@@ -23,18 +23,66 @@ public final class LocalKeyword {
         }
     }
     private LocalKeyword(){}
+    private static double rms(short[] pcm){
+        double sum=0;for(short x:pcm)sum+=(double)x*x;return Math.sqrt(sum/pcm.length);
+    }
+
+    /**
+     * Explicit 2.6-second enrollment sample; no need to cross an absolute VAD gate
+     * to advance the dialog. Relative energy picks a short utterance out of quiet
+     * background and rejects silence, sustained noise and overlong speech.
+     * PCM lives only in this temporary capture and is discarded after conversion.
+     */
+    public static final class Capture {
+        public static final int FRAMES=130;
+        private final short[][] pcm=new short[FRAMES][];
+        private final double[] energy=new double[FRAMES];
+        private int count;
+        public boolean accept(short[] frame){
+            if(frame.length!=FRAME||count>=FRAMES)return true;
+            pcm[count]=frame.clone();energy[count]=rms(frame);count++;
+            return count==FRAMES;
+        }
+        public double level(){return count>0?energy[count-1]:0;}
+        public float[][] finish(){
+            if(count!=FRAMES)return null;
+            double[] sorted=energy.clone();java.util.Arrays.sort(sorted);
+            double noise=sorted[FRAMES/5],peak=sorted[FRAMES*94/100];
+            if(peak<28||peak<noise*1.5+8)return null;
+            double threshold=Math.max(24,Math.max(noise*1.5+6,peak*0.10));
+            int first=-1,last=-1,voiced=0,bestFirst=-1,bestLast=-1,bestVoiced=0;
+            for(int i=0;i<FRAMES;i++){
+                if(energy[i]>=threshold){
+                    if(last>=0&&i-last>10){
+                        if(voiced>bestVoiced){bestFirst=first;bestLast=last;bestVoiced=voiced;}
+                        first=-1;voiced=0;
+                    }
+                    if(first<0)first=i;
+                    last=i;voiced++;
+                }
+            }
+            if(voiced>bestVoiced){bestFirst=first;bestLast=last;bestVoiced=voiced;}
+            int len=bestLast-bestFirst+1;
+            if(bestVoiced<8||len<MIN||len>MAX)return null;
+            // Reject multiple distinct speech bursts of similar size (e.g. repeating twice).
+            if(bestVoiced<0.65*java.util.Arrays.stream(energy).filter(x->x>=threshold).count())return null;
+            float[][] out=new float[len][];
+            for(int i=0;i<len;i++)out[i]=features(pcm[bestFirst+i]);
+            return out;
+        }
+    }
     /** VAD collects a short word plus internal gaps; waits for ~180 ms silence. */
     public static final class Segmenter {
         private final List<float[]> frames=new ArrayList<>();
         private int quiet;
         private boolean tooLong;
-        private double noise=45;
+        private double noise=20;
+        private int calibrate=12;
         public float[][] accept(short[] pcm){
             if(pcm.length!=FRAME)return null;
-            double energy=0;
-            for(short x:pcm)energy+=(double)x*x;
-            double rms=Math.sqrt(energy/FRAME);
-            boolean speech=rms>Math.max(100,noise*3.0);
+            double rms=rms(pcm);
+            if(calibrate>0){noise=0.7*noise+0.3*rms;calibrate--;return null;}
+            boolean speech=rms>Math.max(28,noise*1.8+8);
             if(speech){
                 quiet=0;
                 if(!tooLong){
@@ -43,7 +91,7 @@ public final class LocalKeyword {
                 }
                 return null;
             }
-            if(frames.isEmpty()&&!tooLong){noise=0.98*noise+0.02*Math.min(rms,noise*2+20);return null;}
+            if(frames.isEmpty()&&!tooLong){noise=0.95*noise+0.05*Math.min(rms,noise*2+20);return null;}
             quiet++;
             if(quiet<9){
                 if(!tooLong&&frames.size()<MAX)frames.add(features(pcm));

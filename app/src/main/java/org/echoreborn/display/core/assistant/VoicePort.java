@@ -7,6 +7,7 @@ public interface VoicePort {
 
     LiveSession.State state();
 
+    default boolean followUp(){return false;}
     String userText();
 
     String replyText();

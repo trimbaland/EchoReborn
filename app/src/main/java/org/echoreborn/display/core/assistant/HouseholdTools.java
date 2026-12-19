@@ -30,9 +30,22 @@ public final class HouseholdTools {
     }
 
     private final Household h;
+    private final org.echoreborn.display.core.weather.LocalInfo localInfo;
+    private final String homeTown;
+
+    public boolean isLookup(String name) { return "get_weather".equals(name)||"get_local_time".equals(name); }
+    /** Network lookups must be executed off the UI thread. */
+    public Map<String,Object> lookup(String name, Map<String,Object> args, long now) {
+        if(localInfo==null)return error("Location service unavailable.");
+        return localInfo.lookup(name,args==null?"":s(args,"location"),homeTown,now);
+    }
 
     public HouseholdTools(Household household) {
-        this.h = household;
+        this(household,null,"");
+    }
+
+    public HouseholdTools(Household household,org.echoreborn.display.core.weather.LocalInfo localInfo,String homeTown) {
+        this.h=household;this.localInfo=localInfo;this.homeTown=homeTown;
     }
 
     // ------------------------------------------------------------ declarations
@@ -56,6 +69,10 @@ public final class HouseholdTools {
 
     public List<Object> declarations() {
         return Json.a(
+            fn("get_weather","Fetch current weather, next-hour rain forecast, next 6 hours precipitation probabilities, daily forecasts and sunrise/sunset. Call for every live weather or sunset question.",
+                Json.o("location",str("Town or city, optionally region and country separated by commas. Empty for home. Resolve references to earlier cities in the conversation."))),
+            fn("get_local_time","Get actual current local time in a city. Ask which city if country is ambiguous.",
+                Json.o("location",str("Town or city, optionally region and country separated by commas. Empty for home."))),
             fn("set_timer", "Start a countdown timer. Timers ring on the display even if the app is closed.",
                 Json.o("name", str("Short name, e.g. 'pasta', 'oven', 'arroz'. Empty for an unnamed timer."),
                        "duration_seconds", Json.o("type", "INTEGER", "description", "Total length in seconds.")),
@@ -75,7 +92,7 @@ public final class HouseholdTools {
             fn("get_shopping_list", "Read the shopping list (items still to buy and items already bought).", null),
             fn("mark_bought", "Mark an item on the shopping list as bought.", Json.o("item", str("Item name.")), "item"),
             fn("remove_from_shopping_list", "Remove an item from the shopping list.", Json.o("item", str("Item name.")), "item"),
-            fn("play_song", "Request a song in Spotify. This may open a search screen requiring the user to select the track; never claim playback is confirmed.",
+            fn("play_song", "Request a song in the background Spotify session if supported; never claim playback is confirmed.",
                 Json.o("title", str("Song title, in its original language and spelling."),
                        "artist", str("Artist name, if known.")),
                 "title"),

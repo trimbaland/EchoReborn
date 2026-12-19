@@ -46,7 +46,10 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
 
     private static final int IN_RATE = 16000, OUT_RATE = 24000;
     private static final int CHUNK_BYTES = IN_RATE * 2 / 10; // 100 ms
-    private static final long IDLE_END_MS = 20_000;
+    private static final long IDLE_END_MS = 20_000, FOLLOWUP_MS=8000, FOLLOWUP_MAX_MS=15000;
+    private long followUpStart;
+    private volatile long lastFollowUpSound;
+    private final org.echoreborn.display.core.weather.LocalInfo localInfo=new org.echoreborn.display.core.weather.LocalInfo();
     private static final long MAX_SESSION_MS = 9 * 60_000;
 
     private final Context context;
@@ -82,20 +85,31 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
             LiveSession s = session;
             if (s == null || !s.isActive()) return;
             long now = System.currentTimeMillis();
+            long elapsed=android.os.SystemClock.elapsedRealtime();
             boolean playback = playbackPending();
             if (s.turnComplete() && s.state() == LiveSession.State.LISTENING && !playback) {
-                if (drainedAt == 0) drainedAt = now;
-                if (now - drainedAt >= 550) {
-                    if(!s.error().isEmpty())lastError=s.error();
-                    stop(); return;
+                if (drainedAt == 0) drainedAt = elapsed;
+                if (elapsed - drainedAt >= 400) {
+                    if(s.resumeAfterPlayback(now)){
+                        followUpStart=elapsed;lastFollowUpSound=0;drainedAt=0;redraw.run();
+                    }else{
+                        if(!s.error().isEmpty())lastError=s.error();
+                        stop(); return;
+                    }
                 }
             } else drainedAt = 0;
-            boolean idle = !playback && s.state() == LiveSession.State.LISTENING && now - s.lastActivity() > IDLE_END_MS;
-            if (idle || (s.state()==LiveSession.State.CONNECTING && now-startedAt > 12_000) || now - startedAt > MAX_SESSION_MS) {
-                stop();
-                return;
+            boolean follow=s.waitingForFollowUp();
+            // Small extension for a question that begins just before the window closes.
+            boolean followExpired=follow && followUpStart>0 &&
+                    (elapsed-followUpStart>=FOLLOWUP_MAX_MS ||
+                     (elapsed-followUpStart>=FOLLOWUP_MS && elapsed-lastFollowUpSound>1800));
+            boolean idle = !follow && !s.turnComplete() && !s.awaitingTool() && !playback &&
+                    s.state() == LiveSession.State.LISTENING && now - s.lastActivity() > IDLE_END_MS;
+            if(s.awaitingTool()&&now-s.lastActivity()>30_000){lastError="Location service took too long";stop();return;}
+            if (followExpired || idle || (s.state()==LiveSession.State.CONNECTING && now-startedAt > 12_000) || now - startedAt > MAX_SESSION_MS) {
+                stop(); return;
             }
-            main.postDelayed(this, s.turnComplete() ? 150 : 500);
+            main.postDelayed(this, s.turnComplete() || s.waitingForFollowUp() ? 150 : 500);
         }
     };
 
@@ -140,6 +154,8 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
         return session.state()==LiveSession.State.LISTENING&&playbackPending()?LiveSession.State.SPEAKING:session.state();
     }
 
+    @Override public boolean followUp() {return session!=null&&session.waitingForFollowUp();}
+
     @Override public String userText() { return session == null ? "" : session.userText(); }
 
     @Override public String replyText() { return session == null ? "" : session.replyText(); }
@@ -161,12 +177,12 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
     }
 
     private void beginSession() {
-        lastError = "";drainedAt=0;
+        lastError = "";drainedAt=0;followUpStart=0;lastFollowUpSound=0;
         startedAt = System.currentTimeMillis();
         final int current=activation;
         LiveSession s = new LiveSession(store.settings.assistantModelId(),
-                AssistantPrompt.build(startedAt, TimeZone.getDefault()),
-                new HouseholdTools(ui.household()),
+                AssistantPrompt.build(startedAt, TimeZone.getDefault(),store.settings.homeTown),
+                new HouseholdTools(ui.household(),localInfo,store.settings.homeTown),
                 new LiveSession.AudioOut() {
                     @Override public void play(byte[] pcm) {
                         if(current!=activation || pcm.length==0)return;
@@ -309,6 +325,10 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
                 // The device microphone can hear its own speaker even with AEC enabled.
                 // Do not send any mic frames from reply onset until playback/turn ends.
                 if (!s.acceptsMicrophone() || playbackPending()) continue;
+                if(s.waitingForFollowUp()){
+                    long sum=0;for(int i=0;i+1<n;i+=2){int x=(short)((buf[i]&255)|(buf[i+1]<<8));sum+=(long)x*x;}
+                    if(n>0&&sum/(n/2+1)>250L*250)lastFollowUpSound=android.os.SystemClock.elapsedRealtime();
+                }
                 s.sendAudio(buf, n);
             }
         } catch(RuntimeException e){main.post(()->{if(session==s){lastError="Microphone unavailable";stop();}});}

@@ -225,7 +225,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         boolean es=ui.i18n().spanish;
         boolean trained=!store.wakeTemplates().isEmpty();
         new AlertDialog.Builder(this).setTitle("Jarvis")
-            .setMessage(es?"Modo experimental local. Di Jarvis tres veces, con una pausa entre cada ejemplo. No requiere cuenta.":"Experimental local wake word. Teach it by saying Jarvis three times, pausing between each sample. No account or key. Say Jarvis on its own, then wait for the listening screen.")
+            .setMessage(es?"Modo experimental local. Graba tres ejemplos de Jarvis, uno cada vez. No requiere cuenta.":"Experimental local wake word. Record three short samples of Jarvis, one at a time. No account or key. Say Jarvis on its own, then wait for the listening screen.")
             .setPositiveButton(trained?(es?"Añadir voz":"Add voice"):(es?"Entrenar":"Teach"),(d,w)->{
                 if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
                     requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},REQUEST_WAKE_MIC);
@@ -254,12 +254,27 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         }
         AlertDialog progress=new AlertDialog.Builder(this).setTitle("Jarvis")
             .setMessage(es?"Preparando micrófono…":"Preparing microphone…")
+            .setPositiveButton(es?"Grabar muestra":"Record sample",null)
             .setNegativeButton(es?"Cancelar":"Cancel",(d,w)->wake.disarm()).create();
         progress.setOnCancelListener(d->wake.disarm());
         progress.show();
+        android.widget.Button record=progress.getButton(AlertDialog.BUTTON_POSITIVE);
+        record.setEnabled(false);
+        record.setOnClickListener(v->{record.setEnabled(false);progress.setMessage(es?"Preparando…":"Get ready…");wake.recordSample();});
         wake.enrol(new WakeController.Enrolment(){
-            @Override public void progress(int count){
-                if(progress.isShowing())progress.setMessage((es?"Di Jarvis ahora y espera. ":"Say Jarvis now, then pause. ")+(count+1)+" / 3");
+            @Override public void progress(int count,String feedback){
+                if(!progress.isShowing())return;
+                String prefix="";
+                if("no_clear_sample".equals(feedback))prefix=es?"No se detectó una palabra clara. Acércate al micrófono.\n":"No clear word detected. Try closer to the microphone.\n";
+                else if("mismatch".equals(feedback))prefix=es?"La muestra no coincide. Repite el mismo sonido.\n":"That sample didn't match. Say Jarvis the same way.\n";
+                else if(count>0)prefix=es?"Guardado.\n":"Sample accepted.\n";
+                progress.setMessage(prefix+(es?"Pulsa Grabar muestra. Di Jarvis una vez cuando aparezca el aviso. ":"Tap Record sample. Say Jarvis once when prompted. ")+(count+1)+" / 3");
+                record.setEnabled(true);
+            }
+            @Override public void recording(int count,String level){
+                if(!progress.isShowing())return;
+                String indicator=level.isEmpty()?"":("\n"+(es?"Micrófono: ":"Microphone: ")+(level.equals("strong")?(es?"voz detectada":"voice detected"):level.equals("low")?(es?"bajo":"low"):(es?"silencio":"quiet")));
+                progress.setMessage((es?"Di Jarvis ahora. ":"Say Jarvis now. ")+(count+1)+" / 3"+indicator);
             }
             @Override public void finished(java.util.List<float[][]> examples,String error){
                 if(progress.isShowing())progress.dismiss();

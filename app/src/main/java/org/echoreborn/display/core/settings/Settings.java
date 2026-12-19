@@ -21,6 +21,8 @@ public final class Settings {
     public int idleReturnSeconds = 60;
     /** Index into {@link #ASSISTANT_MODELS}. */
     public int assistantModel = 0;
+    /** Fixed display location; town/region only, never GPS. */
+    public String homeTown = "";
 
     /**
      * Gemini Live models offered in Settings. The first is what Google's current
@@ -40,7 +42,7 @@ public final class Settings {
     public String encode() {
         return Codec.join("v1", clock.name(), language.name(), themeOverride,
                 themeStarts[0], themeStarts[1], themeStarts[2], themeStarts[3],
-                nightBrightness, idleReturnSeconds, assistantModel);
+                nightBrightness, idleReturnSeconds, assistantModel, homeTown);
     }
 
     public static Settings decode(String data) {
@@ -67,6 +69,7 @@ public final class Settings {
             int m = Codec.parseInt(f.get(10), 0);
             if (m >= 0 && m < ASSISTANT_MODELS.length) s.assistantModel = m;
         }
+        if (f.size() >= 12) s.homeTown = org.echoreborn.display.core.weather.LocalInfo.cleanTown(f.get(11));
         return s;
     }
 

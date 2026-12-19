@@ -423,7 +423,7 @@ public final class AppUi {
         LiveSession.State st = voice.state();
         I18n t=i18n();
         int signal=st==LiveSession.State.ERROR?0xffe6a996:st==LiveSession.State.SPEAKING?0xffbfd4b8:0xffe7d5ad;
-        String label=st==LiveSession.State.ERROR?voice.error():st==LiveSession.State.SPEAKING?t.speaking:st==LiveSession.State.LISTENING?t.listening:t.connecting;
+        String label=st==LiveSession.State.ERROR?voice.error():st==LiveSession.State.SPEAKING?t.speaking:st==LiveSession.State.LISTENING?(voice.followUp()?(t.spanish?"¿Algo más?":"Listening for a follow-up"):t.listening):t.connecting;
         p.fillRoundRect(l,111,r,399,32,panel);
         p.strokeRoundRect(l,111,r,399,32,1,0xff625c50);
         // Static state indicator: no animation or polling on the idle clock.
@@ -908,7 +908,7 @@ public final class AppUi {
         int si = Screen.SETTINGS.ordinal();
         float top = HEADER + 4, rowH = 80;
         String[] themes = t.themeNames();
-        int rows = 12;
+        int rows = 13;
         maxScroll[si] = Math.max(0, rows * rowH + 40 - (H - top));
         scroll[si] = Math.min(scroll[si], maxScroll[si]);
         p.save();
@@ -947,6 +947,14 @@ public final class AppUi {
             float left=pillRight(p,c,r,cy,t.spanish?"Configurar":"Set up",null,PillStyle.OUTLINE,c.accent,host::configureWake);
             p.text(Draw.fit(p,host.wakeStatus(),21,Painter.Weight.REGULAR,0,left-PAD-160),left-20,cy+8,21,Painter.Weight.REGULAR,c.muted,Painter.RIGHT,0);
         });
+        y = settingRow(p,c,y,rowH,top,t.spanish?"Ciudad de casa":"Home town",cy->{
+            float left=pillRight(p,c,r,cy,t.spanish?"Editar":"Edit",null,PillStyle.OUTLINE,c.accent,()->host.requestText(
+                    t.spanish?"Ciudad de casa":"Home town",t.spanish?"Ciudad, región, país":"Town, region, country",settings.homeTown,text->{
+                        settings.homeTown=org.echoreborn.display.core.weather.LocalInfo.cleanTown(text);host.settingsChanged();host.requestRedraw();
+                    }));
+            p.text(Draw.fit(p,settings.homeTown.isEmpty()?t.notSet:settings.homeTown,21,Painter.Weight.REGULAR,0,left-PAD-240),
+                    left-20,cy+8,21,Painter.Weight.REGULAR,c.muted,Painter.RIGHT,0);
+        });
         for (int k = 0; k < 4; k++) {
             final int idx = k;
             y = settingRow(p, c, y, rowH, top, themes[k] + " " + t.starts, (cy) -> {
@@ -981,7 +989,7 @@ public final class AppUi {
                     settings.idleReturnSeconds = Settings.IDLE_CHOICES[i];
                     host.settingsChanged();
                 }));
-        p.text(t.about + " · v0.3.4", PAD, y + 34, 20, Painter.Weight.REGULAR, c.muted, Painter.LEFT, 0.02f);
+        p.text(t.about + " · v0.3.5", PAD, y + 34, 20, Painter.Weight.REGULAR, c.muted, Painter.LEFT, 0.02f);
         p.restore();
         drawScrollbar(p, c, si, top);
     }

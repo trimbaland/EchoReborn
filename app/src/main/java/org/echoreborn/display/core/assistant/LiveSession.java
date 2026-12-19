@@ -66,7 +66,11 @@ public final class LiveSession {
     private volatile long lastActivity;
     private volatile boolean turnComplete;
     private volatile boolean replyStarted, replyInterrupted;
-    private volatile boolean transportClosed;
+    private volatile boolean transportClosed, serverGoingAway, followUp, toolPending;
+    private volatile int micEpoch;
+    private final ExecutorService lookupWorker=java.util.concurrent.Executors.newSingleThreadExecutor(r->{
+        Thread t=new Thread(r,"live-lookup");t.setDaemon(true);return t;
+    });
     private final java.util.ArrayDeque<byte[]> startupAudio = new java.util.ArrayDeque<>();
     private int startupBytes;
     private static final int MAX_STARTUP_BYTES = 80_000; // 2.5 seconds, after activation only
@@ -90,9 +94,17 @@ public final class LiveSession {
     public String error() { return error; }
     public long lastActivity() { return lastActivity; }
     public boolean turnComplete() { return turnComplete; }
-    /** A single spoken turn: suppress captured sound as soon as the model responds. */
+    public boolean waitingForFollowUp(){return followUp;}
+    public boolean awaitingTool(){return toolPending;}
+    /** Only after controller verifies speaker drain and echo tail. Same socket retains context. */
+    public synchronized boolean resumeAfterPlayback(long now){
+        if(!turnComplete||transportClosed||serverGoingAway||!error.isEmpty()||transport==null||state!=State.LISTENING)return false;
+        micEpoch++;turnComplete=false;replyStarted=false;replyInterrupted=false;newTurn=true;followUp=true;
+        lastActivity=now;changed();return true;
+    }
+    /** Suppress captured sound as soon as the model responds. */
     public boolean acceptsMicrophone() {
-        return !replyStarted && !turnComplete && !transportClosed
+        return !replyStarted && !turnComplete && !transportClosed && !serverGoingAway && !toolPending
                 && (state == State.CONNECTING || state == State.LISTENING);
     }
 
@@ -110,7 +122,7 @@ public final class LiveSession {
         lastActivity = now;
         userText = "";
         replyText = "";
-        error = ""; replyStarted=false; replyInterrupted=false; turnComplete=false; transportClosed=false;
+        error = ""; replyStarted=false; replyInterrupted=false; turnComplete=false; transportClosed=false; serverGoingAway=false;followUp=false;toolPending=false;
         setState(State.CONNECTING);
     }
 
@@ -153,8 +165,8 @@ public final class LiveSession {
 
     /** Typed input into the same conversation. */
     public void sendText(String text) {
-        if (!isActive()) return;
-        newTurn = false;
+        if (!acceptsMicrophone() || state!=State.LISTENING) return;
+        followUp=false;newTurn = false;
         turnComplete = false; replyStarted=false; replyInterrupted=false;
         userText = text;
         replyText = "";
@@ -167,6 +179,7 @@ public final class LiveSession {
         startupAudio.clear(); startupBytes=0;
         Transport t = transport;
         transport = null;
+        followUp=false;toolPending=false;lookupWorker.shutdownNow();
         audio.flush();
         if (t != null) {
             sender.shutdownNow();
@@ -183,11 +196,12 @@ public final class LiveSession {
     private void send(String json) { send(json,false); }
     private void send(String json,boolean microphone) {
         final Transport t = transport;
+        final int epoch=micEpoch;
         if (t == null) return;
         try {
             sender.execute(() -> {
                 try {
-                    if(transport==t && (!microphone || acceptsMicrophone()))t.send(json);
+                    if(transport==t && (!microphone || (epoch==micEpoch && acceptsMicrophone())))t.send(json);
                 } catch (Exception e) {
                     if (transport == t) fail("Connection lost");
                 }
@@ -232,23 +246,25 @@ public final class LiveSession {
         if (msg.containsKey("goAway")) {
             // Server will close soon; finish cleanly so the next tap starts fresh.
             // Wait for the final audio or close notification if a reply has started.
-            if(!replyStarted)main.execute(this::end);
+            serverGoingAway=true;
+            if(!replyStarted&&!toolPending)main.execute(this::end);
         }
     }
 
     private static String bounded(String s) {return s.length()>4096?s.substring(s.length()-4096):s;}
 
-    private void handleContent(Map<String, Object> c) {
+    private synchronized void handleContent(Map<String, Object> c) {
         boolean dirty = false;
         String in = Json.str(Json.path(c, "inputTranscription", "text"));
-        if (in != null && !in.isEmpty()) {
+        if (in != null && !in.isEmpty() && !turnComplete) {
+            followUp=false;
             if (newTurn) { userText = ""; replyText = ""; newTurn = false; turnComplete = false; }
             userText = bounded((userText + in).replaceAll("\\s+", " "));
             dirty = true;
         }
         String outT = Json.str(Json.path(c, "outputTranscription", "text"));
         if (outT != null && !outT.isEmpty()) {
-            replyStarted=true;
+            followUp=false;replyStarted=true;
             replyText = bounded((replyText + outT).replaceAll("\\s+", " "));
             dirty = true;
         }
@@ -266,7 +282,7 @@ public final class LiveSession {
                 String data = Json.str(Json.path(p, "inlineData", "data"));
                 if (data != null && !data.isEmpty()) {
                     try {
-                        replyStarted=true;
+                        followUp=false;replyStarted=true;
                         audio.play(Base64.getDecoder().decode(data));
                     } catch (IllegalArgumentException ignored) { }
                     if (state != State.SPEAKING) { state = State.SPEAKING; dirty = true; }
@@ -274,7 +290,7 @@ public final class LiveSession {
             }
         }
         if (Boolean.TRUE.equals(c.get("turnComplete"))) {
-            newTurn = true;
+            followUp=false;newTurn = true;
             turnComplete = !"IN_PROGRESS".equals(Json.str(c.get("interactionStatus")));
             if (replyInterrupted) error="Gemini interrupted the response";
             if (state == State.SPEAKING) state = State.LISTENING;
@@ -285,31 +301,42 @@ public final class LiveSession {
 
     private void handleToolCall(Map<String, Object> toolCall) {
         List<Object> calls = Json.arr(toolCall.get("functionCalls"));
-        if (calls == null) return;
-        main.execute(() -> {
-            if(!isActive())return;
-            List<Object> responses = new ArrayList<>();
-            for (Object o : calls) {
-                Map<String, Object> call = Json.obj(o);
-                if (call == null) continue;
-                String name = Json.str(call.get("name"));
-                Map<String, Object> result = tools.execute(name == null ? "" : name, Json.obj(call.get("args")));
-                synchronized (this) {
-                    toolLog.add(name + " -> " + Json.write(result));
-                    if (toolLog.size() > 20) toolLog.remove(0);
-                }
-                Map<String, Object> r = Json.o("name", name, "response", Json.o("result", result));
-                Object id = call.get("id");
-                if (id != null) r.put("id", id);
-                responses.add(r);
-            }
-            send(Json.write(Json.o("toolResponse", Json.o("functionResponses", responses))));
-            changed();
-        });
+        if (calls == null || calls.isEmpty() || calls.size()>8 || toolPending) return;
+        toolPending=true;followUp=false;replyStarted=true;changed();
+        main.execute(() -> handleNext(calls,0,new ArrayList<>()));
+    }
+
+    /** Keep UI-owned mutations on main; network requests run serially off main. */
+    private void handleNext(List<Object> calls,int index,List<Object> responses){
+        if(!isActive()||transport==null)return;
+        if(index==calls.size()){
+            toolPending=false;lastActivity=System.currentTimeMillis();
+            send(Json.write(Json.o("toolResponse",Json.o("functionResponses",responses))));changed();return;
+        }
+        Map<String,Object> call=Json.obj(calls.get(index));
+        if(call==null){handleNext(calls,index+1,responses);return;}
+        String name=Json.str(call.get("name"));Map<String,Object> args=Json.obj(call.get("args"));
+        if(tools.isLookup(name)){
+            try{lookupWorker.execute(()->{
+                Map<String,Object> result=tools.lookup(name,args,System.currentTimeMillis());
+                main.execute(()->completeTool(calls,index,responses,call,name,result));
+            });}catch(java.util.concurrent.RejectedExecutionException ignored){}
+        }else completeTool(calls,index,responses,call,name,tools.execute(name==null?"":name,args));
+    }
+    private void completeTool(List<Object> calls,int index,List<Object> responses,Map<String,Object> call,String name,Map<String,Object> result){
+        if(!isActive()||transport==null)return;
+        synchronized(this){
+            // Never retain weather location or household contents in diagnostic tool history.
+            toolLog.add(name+" -> "+Json.path(result,"ok"));
+            if(toolLog.size()>20)toolLog.remove(0);
+        }
+        Map<String,Object> r=Json.o("name",name,"response",Json.o("result",result));
+        if(call.get("id")!=null)r.put("id",call.get("id"));
+        responses.add(r);handleNext(calls,index+1,responses);
     }
 
     public void onClosed(int code, String reason) {
-        transport = null; transportClosed=true;
+        transport = null; transportClosed=true;followUp=false;toolPending=false;lookupWorker.shutdownNow();
         if (state == State.CONNECTING) {
             fail(describeClose(code, reason));
         } else if (state != State.ERROR && replyStarted) {

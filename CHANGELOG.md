@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.5 — conversational voice field test
+- Keep Gemini session context for an eight-second follow-up window after verified audio drain; microphone stays muted during answers.
+- Replace automatic enrollment segmentation with explicit timed samples and microphone-level/retry feedback; local wake matcher remains experimental.
+- Saved home-town setting, actual town-level forecasts/time/sunset through on-demand Open-Meteo data; no new account, GPS, continuous polling or dependency.
+- New tests for repeated turns, quiet capture and weather/time parsing. Physical acceptance still open.
+
+
 ## 0.3.2 — recipe reader POC
 - Cook navigation; large step text, ingredients, touch and Gemini recipe tools. Current recipe and progress kept locally.
 - Temporary same-network browser recipe drop with PIN and explicit receive window; native shared-text import. No cloud project required.
