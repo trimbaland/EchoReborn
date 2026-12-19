@@ -49,7 +49,8 @@ final class SpotifyMusic implements MusicPort {
     private String lastRequest = "", signature = "", plain = "", requestStatus="", requestedTitle="", requestedArtist="";
     private long requestDeadline;
     private String volumeStatus="";
-    private final Runnable clearVolume=()->{volumeStatus="";redraw.run();};
+    private final Runnable clearVolume = this::resetVolumeLabel;
+    private void resetVolumeLabel() { volumeStatus = ""; redraw.run(); }
     private final Runnable requestTimeout=()->changed();
     private volatile long generation;
     private long retryNotBefore;
