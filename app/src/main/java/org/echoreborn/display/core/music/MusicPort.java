@@ -36,6 +36,8 @@ public interface MusicPort {
     default boolean supportsSongRequest() {return available();}
     default String requestStatus(){return "";}
     default void openProviderSetup() {}
+    /** One-time user-initiated opening of the official app store listing. */
+    default boolean installProvider(){return false;}
     default void retryLyrics() {}
     default void requestMediaAccess() {}
     default void setLyricsVisible(boolean visible) {}

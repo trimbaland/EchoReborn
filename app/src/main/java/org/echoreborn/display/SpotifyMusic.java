@@ -172,6 +172,14 @@ final class SpotifyMusic implements MusicPort {
             if(intent!=null)context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         }catch(RuntimeException ignored){}
     }
+    @Override public boolean installProvider(){
+        if(available()){openProviderSetup();return true;}
+        try{
+            Intent store=new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("market://details?id="+PACKAGE))
+                .setPackage("com.android.vending").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            context.startActivity(store);return true;
+        }catch(RuntimeException e){return false;}
+    }
     @Override public boolean playSong(String title, String artist) {
         if(!supportsSongRequest()){
             requestStatus="Direct song requests unavailable on this Spotify session";

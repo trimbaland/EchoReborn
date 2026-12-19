@@ -40,6 +40,9 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     private AppUi ui;
     private DisplayView view;
     private float appliedBrightness = Float.NaN;
+    private float systemBrightnessHint=0.5f;
+    private int appliedBackground;
+    private org.echoreborn.display.core.theme.DisplayCare.Mode appliedCareMode;
     private AlertDialog dialog;
     private VoiceController voice;
     private WakeController wake;
@@ -108,6 +111,9 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         f.addAction(Intent.ACTION_LOCALE_CHANGED);
         registerReceiver(clockChanges, f);
         ui.setTimeZone(TimeZone.getDefault());
+        ui.displayActivity();
+        ui.onCancel();
+        appliedBrightness=Float.NaN;
         // Catch anything that finished while we were away, then re-sync alarms.
         store.completeDueAndSync();
         music.start();
@@ -165,20 +171,32 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     @Override
     public void onFrameDrawn() {
         Palette p = ui.palette();
-        float target = p.id == Palette.NIGHT ? store.settings.nightBrightness
-                : WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+        org.echoreborn.display.core.theme.DisplayCare.Mode mode=ui.displayMode();
+        // Read a system setting only on entry into dim mode, not once per clock/timer frame.
+        if(mode==org.echoreborn.display.core.theme.DisplayCare.Mode.DIM && (mode!=appliedCareMode || Float.isNaN(appliedBrightness))){
+            try{systemBrightnessHint=android.provider.Settings.System.getInt(getContentResolver(),
+                    android.provider.Settings.System.SCREEN_BRIGHTNESS,128)/255f;}
+            catch(RuntimeException ignored){systemBrightnessHint=0.5f;}
+        }
+        float target=org.echoreborn.display.core.theme.DisplayCare.brightness(mode,p.id==Palette.NIGHT,
+                store.settings.nightBrightness,systemBrightnessHint,store.timers.anyRinging());
+        appliedCareMode=mode;
         if (target != appliedBrightness) {
             WindowManager.LayoutParams lp = getWindow().getAttributes();
             lp.screenBrightness = target;
             getWindow().setAttributes(lp);
             appliedBrightness = target;
-            getWindow().getDecorView().setBackgroundColor(p.background);
+        }
+        int background=mode==org.echoreborn.display.core.theme.DisplayCare.Mode.BLANK?0xff000000:p.background;
+        if(appliedBackground!=background){
+            getWindow().getDecorView().setBackgroundColor(background);appliedBackground=background;
         }
     }
 
     // ------------------------------------------------------------ AppUi.Host
 
     @Override public long now() { return System.currentTimeMillis(); }
+    @Override public long elapsed() { return android.os.SystemClock.elapsedRealtime(); }
 
     @Override public void timersChanged() { store.saveTimers();voice.refreshWake(); }
 

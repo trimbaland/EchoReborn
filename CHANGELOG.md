@@ -85,3 +85,8 @@
 - Remove unusable Picovoice account dependency. Experimental key-free, enrolled short-word matcher; three samples per person, pause after Jarvis. Local encrypted features only, not a pretrained recognizer or voice authentication.
 - Remove automatic Spotify activity handoff. Attempt only explicitly supported background media-session song requests; show pending/unavailable until actual playback is observed. Full Premium account/catalog integration remains open.
 - Lyrics: exact match first, conservative title/artist/duration search fallback, retry and optional album/duration handling. No fabricated lyrics. Physical verification pending.
+
+## 0.3.7 — Display care and Spotify setup
+- Clock/home pixel displacement (up to 3 pixels, every five minutes), corresponding hit targets, idle backlight dim; optional night blank mode preserves foreground wake/alarms. No firmware change or added dependency.
+- One-time Spotify install action opens its official Play Store listing if available; explicit missing-store guidance otherwise.
+- Keep 0.3.6 signing certificate; no household credentials in source or generic CI artifacts. Existing wake recognition remains experimental, not changed in this release.

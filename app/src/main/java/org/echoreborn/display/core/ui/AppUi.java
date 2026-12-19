@@ -14,6 +14,7 @@ import java.util.Map;
 import org.echoreborn.display.core.settings.Settings;
 import org.echoreborn.display.core.shopping.ShoppingList;
 import org.echoreborn.display.core.theme.Colors;
+import org.echoreborn.display.core.theme.DisplayCare;
 import org.echoreborn.display.core.theme.Palette;
 import org.echoreborn.display.core.theme.ThemeSchedule;
 import org.echoreborn.display.core.timers.Durations;
@@ -43,6 +44,8 @@ public final class AppUi {
 
     public interface Host {
         long now();
+        /** Monotonic clock for display inactivity; test hosts may use their fake clock. */
+        default long elapsed() { return now(); }
         /** Persist timers, reschedule alarms, start/stop the alarm sound as needed. */
         void timersChanged();
         void shoppingChanged();
@@ -87,6 +90,12 @@ public final class AppUi {
     private final float[] scroll = new float[Screen.values().length];
     private final float[] maxScroll = new float[Screen.values().length];
     private long lastInteraction;
+    private final long displayStartedAt;
+    private long lastDisplayActivity;
+    private DisplayCare.Mode displayMode=DisplayCare.Mode.NORMAL;
+    private boolean consumeWakeTouch, gestureActive;
+    private int homeShiftIndex;
+    private float hitOffsetX,hitOffsetY;
 
     private String draftName = "";
     private long draftSeconds = 0;
@@ -101,6 +110,7 @@ public final class AppUi {
     private boolean ingredientsMode;
     private boolean lyricsMode;
     private String lyricsTrack = "";
+    private boolean musicInstallFailed;
 
     static final float PAD = 56;
     static final float HEADER = 100;
@@ -114,9 +124,21 @@ public final class AppUi {
         this.shopping = shopping;
         this.settings = settings;
         this.lastInteraction = host.now();
+        this.displayStartedAt=this.lastDisplayActivity=host.elapsed();
     }
 
     public Screen screen() { return screen; }
+
+    /** Foreground resume and real interactions restart the care countdown. */
+    public void displayActivity(){lastDisplayActivity=host.elapsed();}
+    public DisplayCare.Mode displayMode(){return displayMode;}
+    private long displayIdle(){return Math.max(0,host.elapsed()-lastDisplayActivity);}
+    private boolean careEligible(){
+        if(screen!=Screen.HOME || overlayVisible || voiceActive() || timers.anyRinging() || gestureActive) return false;
+        // Preserve every running or paused cooking timer; finished acknowledged timers do not block care.
+        for(NamedTimer t:timers.all()) if(t.state!=NamedTimer.State.DONE)return false;
+        return true;
+    }
 
     public void setVoice(VoicePort v) { voice = v == null ? VoicePort.NONE : v; }
 
@@ -170,6 +192,7 @@ public final class AppUi {
     /** Home mic button / wake action: open the assistant and start listening. */
     public void talk() {
         if (timers.anyRinging()) return;
+        displayActivity();
         if (!voice.configured()) { show(Screen.VOICE); return; }
         host.releaseRecipeSpeech();
         overlayVisible = true;
@@ -187,6 +210,7 @@ public final class AppUi {
         if (s == Screen.LIGHTS) lights.refresh();
         scroll[s.ordinal()] = 0;
         lastInteraction = host.now();
+        displayActivity();
         host.requestRedraw();
     }
 
@@ -263,6 +287,7 @@ public final class AppUi {
             overlayVisible = false;
         }
         if (overlayVisible) lastInteraction = now;
+        if (!careEligible()) displayActivity();
         if (screen == Screen.LIGHTS) lights.refresh();
         if (screen != Screen.HOME && !timers.anyRinging()) {
             boolean persistent = (screen == Screen.TIMERS && timers.anyRunning())
@@ -297,6 +322,9 @@ public final class AppUi {
         }
         if (overlayVisible && overlayErrorAt >= 0)
             delay = Math.min(delay, Math.max(10, overlayErrorAt + 4000 - now));
+        // Schedule just the two inactivity thresholds, not an additional polling loop.
+        delay=Math.min(delay,DisplayCare.nextTransition(careEligible(),settings.displayCare,settings.blankNight,
+                palette().id==Palette.NIGHT,displayIdle()));
         return Math.max(10, delay);
     }
 
@@ -321,11 +349,11 @@ public final class AppUi {
     private void hit(float l, float t, float r, float b, float radius, Runnable action) {
         float cx = (l + r) / 2, cy = (t + b) / 2;
         float hw = Math.max((r - l) / 2, MIN_TARGET / 2), hh = Math.max((b - t) / 2, MIN_TARGET / 2);
-        hits.add(new Hit(cx - hw, cy - hh, cx + hw, cy + hh, radius, true, action));
+        hits.add(new Hit(cx - hw + hitOffsetX, cy - hh + hitOffsetY, cx + hw + hitOffsetX, cy + hh + hitOffsetY, radius, true, action));
     }
 
     private void hitPlain(float l, float t, float r, float b, Runnable action) {
-        hits.add(new Hit(l, t, r, b, 0, false, action));
+        hits.add(new Hit(l+hitOffsetX, t+hitOffsetY, r+hitOffsetX, b+hitOffsetY, 0, false, action));
     }
 
     private Hit find(float x, float y) {
@@ -335,14 +363,18 @@ public final class AppUi {
 
     public void onDown(float x, float y) {
         lastInteraction = host.now();
+        consumeWakeTouch=displayMode==DisplayCare.Mode.BLANK;
+        gestureActive=true;
+        displayActivity();
         downX = x;
         downY = y;
         dragging = false;
-        pressed = find(x, y);
+        pressed = consumeWakeTouch ? null : find(x, y);
         host.requestRedraw();
     }
 
     public void onMove(float x, float y) {
+        if(consumeWakeTouch)return;
         if (overlayVisible) { if (pressed != null && !pressed.contains(x,y)) pressed = null; return; }
         if (!dragging && Math.abs(y - downY) > 14) {
             dragging = maxScroll[screen.ordinal()] > 0;
@@ -359,6 +391,9 @@ public final class AppUi {
 
     public void onUp(float x, float y) {
         lastInteraction = host.now();
+        displayActivity();
+        gestureActive=false;
+        if(consumeWakeTouch){consumeWakeTouch=false;pressed=null;dragging=false;host.requestRedraw();return;}
         Hit h = pressed;
         pressed = null;
         if (!dragging && h != null && h.contains(x, y)) h.action.run();
@@ -367,6 +402,8 @@ public final class AppUi {
     }
 
     public void onCancel() {
+        consumeWakeTouch=false;gestureActive=false;
+        displayActivity();
         pressed = null;
         dragging = false;
         host.requestRedraw();
@@ -381,7 +418,9 @@ public final class AppUi {
     /** Hardware/gesture back. Returns false when already home. */
     public boolean onBack() {
         lastInteraction = host.now();
+        displayActivity();
         if (timers.anyRinging()) return true;
+        if(displayMode==DisplayCare.Mode.BLANK){host.requestRedraw();return true;}
         if (overlayVisible || voiceActive()) { voice.stop(); overlayVisible = false; host.requestRedraw(); return true; }
         if (screen == Screen.NEW_TIMER) { show(Screen.TIMERS); return true; }
         if (screen != Screen.HOME) { if(screen==Screen.RECIPE) voice.stop(); show(Screen.HOME); return true; }
@@ -395,12 +434,21 @@ public final class AppUi {
         H = height;
         hits.clear();
         Palette c = palette();
-        p.fillRect(0, 0, W, H, c.background);
+        hitOffsetX=hitOffsetY=0;
+        displayMode=DisplayCare.mode(careEligible(),settings.displayCare,settings.blankNight,c.id==Palette.NIGHT,displayIdle());
+        // Opaque black; no active hit targets while hidden. Do not suspend Android or the mic.
+        p.fillRect(0, 0, W, H, displayMode==DisplayCare.Mode.BLANK ? 0xff000000 : c.background);
+        if(displayMode==DisplayCare.Mode.BLANK)return;
         if (timers.anyRinging()) {
             drawRinging(p, c);
         } else {
             switch (screen) {
-                case HOME: drawHome(p, c); break;
+                case HOME:
+                    // Freeze the displacement throughout a touch gesture. Translate both paint and hit targets.
+                    if(!gestureActive)homeShiftIndex=settings.displayCare?DisplayCare.offsetIndex(host.elapsed()-displayStartedAt):0;
+                    hitOffsetX=DisplayCare.x(homeShiftIndex);hitOffsetY=DisplayCare.y(homeShiftIndex);
+                    p.save();p.translate(hitOffsetX,hitOffsetY);drawHome(p,c);p.restore();
+                    hitOffsetX=hitOffsetY=0;break;
                 case TIMERS: drawTimers(p, c); break;
                 case NEW_TIMER: drawNewTimer(p, c); break;
                 case SHOPPING: drawShopping(p, c); break;
@@ -459,7 +507,7 @@ public final class AppUi {
     /** True if the finger is down on the target whose visual bounds are given (centres match). */
     private boolean isPressed(float l, float t, float r, float b) {
         if (pressed == null) return false;
-        float cx = (l + r) / 2, cy = (t + b) / 2;
+        float cx = (l + r) / 2 + hitOffsetX, cy = (t + b) / 2 + hitOffsetY;
         return Math.abs((pressed.l + pressed.r) / 2 - cx) < 2 && Math.abs((pressed.t + pressed.b) / 2 - cy) < 2;
     }
 
@@ -908,7 +956,7 @@ public final class AppUi {
         int si = Screen.SETTINGS.ordinal();
         float top = HEADER + 4, rowH = 80;
         String[] themes = t.themeNames();
-        int rows = 14;
+        int rows = 16;
         maxScroll[si] = Math.max(0, rows * rowH + 40 - (H - top));
         scroll[si] = Math.min(scroll[si], maxScroll[si]);
         p.save();
@@ -993,7 +1041,15 @@ public final class AppUi {
                     settings.idleReturnSeconds = Settings.IDLE_CHOICES[i];
                     host.settingsChanged();
                 }));
-        p.text(t.about + " · v0.3.6", PAD, y + 34, 20, Painter.Weight.REGULAR, c.muted, Painter.LEFT, 0.02f);
+        y = settingRow(p,c,y,rowH,top,t.spanish?"Cuidado de pantalla":"Display care",cy->segmented(p,c,r,cy,
+                t.spanish?new String[]{"No","Sí"}:new String[]{"Off","On"},settings.displayCare?1:0,i->{
+                    settings.displayCare=i==1;host.settingsChanged();
+                }));
+        y = settingRow(p,c,y,rowH,top,t.spanish?"Pantalla nocturna":"Night screen",cy->segmented(p,c,r,cy,
+                t.spanish?new String[]{"Reloj","Negra"}:new String[]{"Clock","Blank"},settings.blankNight?1:0,i->{
+                    settings.blankNight=i==1;host.settingsChanged();
+                }));
+        p.text(t.about + " · v0.3.7", PAD, y + 34, 20, Painter.Weight.REGULAR, c.muted, Painter.LEFT, 0.02f);
         p.restore();
         drawScrollbar(p, c, si, top);
     }
@@ -1241,9 +1297,21 @@ public final class AppUi {
         I18n t = i18n();
         header(p, c, t.music2, music.available() ? music.appName() : null, Screen.HOME);
         if (!music.available()) {
-            drawPlaceholderBody(p, c, Icons.Icon.MUSIC, t.spotifyMissingTitle, t.spotifyMissingBody);
+            Icons.draw(p,Icons.Icon.MUSIC,W/2,165,46,2f,c.accent);
+            p.text(t.spotifyMissingTitle,W/2,232,32,Painter.Weight.LIGHT,c.text,Painter.CENTER,0);
+            p.text(t.spanish?"Instala la app oficial y conecta tu cuenta.":"Install the official player and connect your account.",
+                W/2,272,22,Painter.Weight.REGULAR,c.muted,Painter.CENTER,0);
+            pill(p,c,W/2-166,300,W/2+166,368,t.spanish?"Instalar Spotify":"Install Spotify",
+                null,PillStyle.FILLED,c.accent,()->{musicInstallFailed=!music.installProvider();host.requestRedraw();});
+            if(musicInstallFailed){
+                p.text(t.spanish?"Google Play no está disponible en este dispositivo.":"Google Play is unavailable on this device.",
+                        W/2,406,22,Painter.Weight.REGULAR,c.muted,Painter.CENTER,0);
+                p.text(t.spanish?"Usa la guía de instalación en tu ordenador.":"Use the computer setup guide to check compatibility.",
+                        W/2,437,21,Painter.Weight.REGULAR,c.muted,Painter.CENTER,0);
+            }
             return;
         }
+        musicInstallFailed=false;
         TrackState playing = music.track();
         if (!lyricsTrack.equals(playing.signature())) {
             lyricsTrack = playing.signature();

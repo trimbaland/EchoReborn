@@ -75,4 +75,23 @@ public class ThemeTest {
         assertEquals(120, c.idleReturnSeconds);
         assertEquals(-1, Settings.decode("junk").themeOverride);
     }
+
+    @Test public void displayCareSettingsAreBackwardCompatible(){
+        Settings s=Settings.decode("v1\tSYSTEM\tAUTO\t-1\t360\t600\t1020\t1320\t0.04\t60\t0\t\t2");
+        assertTrue(s.displayCare);assertFalse(s.blankNight);
+        s.displayCare=false;s.blankNight=true;
+        Settings copy=Settings.decode(s.encode());
+        assertFalse(copy.displayCare);assertTrue(copy.blankNight);
+    }
+    @Test public void brightnessRequestsAndOffSwitch(){
+        assertEquals(DisplayCare.Mode.NORMAL,DisplayCare.mode(true,false,false,true,9999999));
+        assertEquals(DisplayCare.Mode.NORMAL,DisplayCare.mode(false,true,true,true,9999999));
+        assertEquals(-1f,DisplayCare.brightness(DisplayCare.Mode.NORMAL,false,.04f,.8f,false),0.001f);
+        assertEquals(.1f,DisplayCare.brightness(DisplayCare.Mode.DIM,false,.04f,.2f,false),0.001f);
+        assertEquals(.02f,DisplayCare.brightness(DisplayCare.Mode.DIM,true,.04f,.8f,false),0.001f);
+        assertEquals(.01f,DisplayCare.brightness(DisplayCare.Mode.BLANK,true,.04f,.8f,false),0.001f);
+        assertEquals(.12f,DisplayCare.brightness(DisplayCare.Mode.BLANK,true,.04f,.8f,true),0.001f);
+        for(int i=0;i<100;i++){int n=DisplayCare.offsetIndex(i*DisplayCare.SHIFT_EVERY_MS);
+            assertTrue(Math.abs(DisplayCare.x(n))<=3);assertTrue(Math.abs(DisplayCare.y(n))<=3);}
+    }
 }

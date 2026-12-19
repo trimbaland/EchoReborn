@@ -9,6 +9,7 @@ import org.echoreborn.display.core.home.LightPort;
 import org.echoreborn.display.core.settings.Settings;
 import org.echoreborn.display.core.shopping.ShoppingList;
 import org.echoreborn.display.core.theme.Palette;
+import org.echoreborn.display.core.theme.DisplayCare;
 import org.echoreborn.display.core.timers.NamedTimer;
 import org.echoreborn.display.core.timers.TimerBook;
 import org.junit.Before;
@@ -28,7 +29,10 @@ public class AppUiTest {
     static final class RecordingPainter implements Painter {
         final List<String> texts = new ArrayList<>();
         final List<float[]> textPos = new ArrayList<>();
-        @Override public void fillRect(float l, float t, float r, float b, int c) { }
+        final List<Integer> fillColors=new ArrayList<>();
+        final List<float[]> transforms=new ArrayList<>();
+        float tx,ty;
+        @Override public void fillRect(float l, float t, float r, float b, int c) { fillColors.add(c); }
         @Override public void fillRoundRect(float l, float t, float r, float b, float rad, int c) { }
         @Override public void strokeRoundRect(float l, float t, float r, float b, float rad, float w, int c) { }
         @Override public void line(float x1, float y1, float x2, float y2, float w, int c) { }
@@ -37,13 +41,13 @@ public class AppUiTest {
         @Override public void poly(float[] xy, boolean closed, float w, int c) { }
         @Override public void text(String s, float x, float y, float size, Weight w, int c, int align, float tr) {
             texts.add(s);
-            textPos.add(new float[]{x, y, size});
+            textPos.add(new float[]{x+tx, y+ty, size});
         }
         @Override public float measure(String s, float size, Weight w, float tr) { return s.length() * size * 0.52f; }
-        @Override public void save() { }
+        @Override public void save() { transforms.add(new float[]{tx,ty}); }
         @Override public void clip(float l, float t, float r, float b) { }
-        @Override public void translate(float dx, float dy) { }
-        @Override public void restore() { }
+        @Override public void translate(float dx, float dy) { tx+=dx;ty+=dy; }
+        @Override public void restore() { float[] last=transforms.remove(transforms.size()-1);tx=last[0];ty=last[1]; }
         boolean has(String s) { return texts.contains(s); }
     }
 
@@ -368,5 +372,55 @@ public class AppUiTest {
         assertTrue(p.has("Bate los huevos."));assertTrue(p.has("Step 2 / 2"));
         assertEquals(false,ui.recipeAction("next").get("ok"));
         ui.recipeAction("ingredients");draw();assertTrue(p.has("• 3 huevos"));
+    }
+
+    @Test public void displayCareShiftsClockAndNavAndDimsWithoutExtraPolling(){
+        float initialX=p.textPos.get(p.texts.indexOf("Ask"))[0];
+        host.now+=DisplayCare.DIM_AFTER_MS-500;
+        draw();assertEquals(DisplayCare.Mode.NORMAL,ui.displayMode());
+        assertEquals(500,ui.nextRedrawDelay());
+        host.now+=500;draw();
+        assertEquals(DisplayCare.Mode.DIM,ui.displayMode());
+        assertEquals(initialX+3,p.textPos.get(p.texts.indexOf("Ask"))[0],0.01f);
+        assertTrue(ui.nextRedrawDelay()>59_000);
+        tapText("List");
+        assertEquals(AppUi.Screen.SHOPPING,ui.screen());
+        assertEquals(DisplayCare.Mode.NORMAL,ui.displayMode());
+    }
+    @Test public void blankNightTakesOneWakeTapWithoutNavigating(){
+        ui.settings.themeOverride=Palette.NIGHT;ui.settings.blankNight=true;
+        host.now+=DisplayCare.BLANK_AFTER_MS;draw();
+        assertEquals(DisplayCare.Mode.BLANK,ui.displayMode());
+        assertTrue(p.texts.isEmpty());assertEquals(Integer.valueOf(0xff000000),p.fillColors.get(0));
+        ui.onDown(810,400);draw();assertEquals(DisplayCare.Mode.NORMAL,ui.displayMode());
+        ui.onUp(810,400);draw();assertEquals(AppUi.Screen.HOME,ui.screen());
+        tapText("List");assertEquals(AppUi.Screen.SHOPPING,ui.screen());
+    }
+    @Test public void detectedWakeWordAndTimerAlarmRevealBlankScreen(){
+        ui.settings.themeOverride=Palette.NIGHT;ui.settings.blankNight=true;
+        FakeVoice v=new FakeVoice();ui.setVoice(v);
+        host.now+=DisplayCare.BLANK_AFTER_MS;draw();assertEquals(DisplayCare.Mode.BLANK,ui.displayMode());
+        ui.talk();draw();assertTrue(p.has("Jarvis"));assertEquals(DisplayCare.Mode.NORMAL,ui.displayMode());assertEquals(1,v.starts);
+        v.stop();draw();host.now+=DisplayCare.BLANK_AFTER_MS;draw();
+        assertEquals(DisplayCare.Mode.BLANK,ui.displayMode());
+        ui.timers.start("Chicken",60_000,host.now-60_000);draw();
+        assertEquals(DisplayCare.Mode.NORMAL,ui.displayMode());assertTrue(p.has("Time's up"));
+    }
+    @Test public void timerOrRecipeAndDayDoNotBlank(){
+        ui.settings.blankNight=true;
+        host.now+=DisplayCare.BLANK_AFTER_MS;draw();assertEquals(DisplayCare.Mode.DIM,ui.displayMode());
+        ui.settings.themeOverride=Palette.NIGHT;
+        NamedTimer t=ui.timers.start("Oven",60*60_000,host.now);draw();
+        host.now+=DisplayCare.BLANK_AFTER_MS;draw();assertEquals(DisplayCare.Mode.NORMAL,ui.displayMode());
+        ui.timers.pause(t.id,host.now);host.now+=DisplayCare.BLANK_AFTER_MS;draw();
+        assertEquals(DisplayCare.Mode.NORMAL,ui.displayMode());
+        ui.show(AppUi.Screen.RECIPE);host.now+=DisplayCare.BLANK_AFTER_MS;draw();assertEquals(DisplayCare.Mode.NORMAL,ui.displayMode());
+    }
+    @Test public void missingSpotifyOffersExplicitInstallAndHonestFailure(){
+        ui.show(AppUi.Screen.MUSIC);draw();
+        assertTrue(p.has("Spotify isn't installed"));
+        tapText("Install Spotify");
+        assertTrue(p.has("Google Play is unavailable on this device."));
+        assertEquals(AppUi.Screen.MUSIC,ui.screen());
     }
 }

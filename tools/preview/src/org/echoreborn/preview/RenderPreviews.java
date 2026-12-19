@@ -119,6 +119,20 @@ public final class RenderPreviews {
             FakeHost host = new FakeHost(at(times[i][0], times[i][1]));
             render("01-home-" + keys[i], ui(host, false), W, H);
         }
+        FakeHost careHost=new FakeHost(at(13,5));
+        AppUi care=ui(careHost,false);
+        careHost.now+=5*60_000;
+        render("15-home-idle-shifted-day",care,W,H);
+        FakeHost blankHost=new FakeHost(at(23,20));AppUi blank=ui(blankHost,false);
+        blank.settings.blankNight=true;blankHost.now+=10*60_000;
+        render("15-home-blank-night",blank,W,H);
+        AppUi careSettings=ui(new FakeHost(at(13,5)),false);
+        careSettings.show(AppUi.Screen.SETTINGS);
+        render("15-display-settings-top",careSettings,W,H);
+        careSettings.onDown(470,453);careSettings.onMove(470,170);careSettings.onUp(470,170);
+        for(int i=0;i<4;i++){render("15-display-settings-scroll",careSettings,W,H);
+            careSettings.onDown(470,453);careSettings.onMove(470,170);careSettings.onUp(470,170);}
+        render("15-display-settings-bottom",careSettings,W,H);
         FakeHost host = new FakeHost(at(18, 25));
         AppUi ui = ui(host, true);
         render("02-home-evening-with-timers", ui, W, H);
