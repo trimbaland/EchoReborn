@@ -348,4 +348,14 @@ public class AppUiTest {
         tapText("Music");
         assertTrue(p.has("Spotify isn't installed"));
     }
+    @Test public void cookingRetainsStepAndUpdatesFromVoiceTool(){
+        ui.importRecipe(org.echoreborn.display.core.recipe.Recipe.parse(
+            org.echoreborn.display.core.recipe.RecipeTest.SAMPLE));
+        draw();assertTrue(p.has("Pela las patatas."));assertTrue(p.has("Step 1 / 2"));
+        host.now+=300000;draw();assertEquals(AppUi.Screen.RECIPE,ui.screen());
+        assertEquals(true,ui.recipeAction("next").get("ok"));draw();
+        assertTrue(p.has("Bate los huevos."));assertTrue(p.has("Step 2 / 2"));
+        assertEquals(false,ui.recipeAction("next").get("ok"));
+        ui.recipeAction("ingredients");draw();assertTrue(p.has("• 3 huevos"));
+    }
 }

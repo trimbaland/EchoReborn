@@ -7,6 +7,10 @@ import org.echoreborn.display.core.music.MusicPort;
 import org.echoreborn.display.core.music.TrackState;
 import org.echoreborn.display.core.music.Lrc;
 import org.echoreborn.display.core.home.LightPort;
+import org.echoreborn.display.core.recipe.Recipe;
+import org.echoreborn.display.core.recipe.CookSession;
+import org.echoreborn.display.core.util.Json;
+import java.util.Map;
 import org.echoreborn.display.core.settings.Settings;
 import org.echoreborn.display.core.shopping.ShoppingList;
 import org.echoreborn.display.core.theme.Colors;
@@ -52,11 +56,15 @@ public final class AppUi {
         String geminiKeyStatus();
         /** Opens secure entry for the Gemini API key. */
         void editGeminiKey();
+        default void receiveRecipe() {}
+        default void recipeChanged(Recipe r,int index) {}
+        default void readRecipe(String text,String language) {}
+        default void stopRecipeSpeech() {}
     }
 
     public interface TextCallback { void onText(String text); }
 
-    public enum Screen { HOME, TIMERS, NEW_TIMER, SHOPPING, SETTINGS, MUSIC, LIGHTS, VOICE }
+    public enum Screen { HOME, TIMERS, NEW_TIMER, SHOPPING, SETTINGS, MUSIC, LIGHTS, VOICE, RECIPE }
 
     // ------------------------------------------------------------------ state
 
@@ -84,6 +92,8 @@ public final class AppUi {
     private VoicePort voice = VoicePort.NONE;
     private MusicPort music = MusicPort.NONE;
     private LightPort lights = LightPort.NONE;
+    private final CookSession cook = new CookSession();
+    private boolean ingredientsMode;
     private boolean lyricsMode;
     private String lyricsTrack = "";
 
@@ -110,6 +120,29 @@ public final class AppUi {
     public void setLights(LightPort value) { lights = value == null ? LightPort.NONE : value; }
 
     public MusicPort music() { return music; }
+    public void restoreRecipe(Recipe r,int index) { cook.load(r,index); }
+    public void importRecipe(Recipe r) {
+        voice.stop();host.stopRecipeSpeech();cook.load(r,0);ingredientsMode=false;
+        host.recipeChanged(r,0);show(Screen.RECIPE);
+    }
+    private void moveRecipe(boolean next) {
+        host.stopRecipeSpeech();
+        if(next) cook.next(); else cook.previous();
+        ingredientsMode=false;scroll[Screen.RECIPE.ordinal()]=0;
+        host.recipeChanged(cook.recipe(),cook.index());host.requestRedraw();
+    }
+    public Map<String,Object> recipeAction(String action) {
+        Recipe r=cook.recipe();
+        if(r==null)return Json.o("ok",false,"error","No recipe loaded");
+        if(action.equals("next")&&cook.index()==r.steps.size()-1)return Json.o("ok",false,"error","Already at last step");
+        if(action.equals("previous")&&cook.index()==0)return Json.o("ok",false,"error","Already at first step");
+        if(action.equals("next"))moveRecipe(true);
+        else if(action.equals("previous"))moveRecipe(false);
+        else if(!action.equals("current")&&!action.equals("ingredients"))return Json.o("ok",false,"error","Unknown recipe action");
+        ingredientsMode=action.equals("ingredients");show(Screen.RECIPE);
+        if(ingredientsMode)return Json.o("ok",true,"title",r.title,"ingredients",r.ingredients,"language",r.language);
+        return Json.o("ok",true,"title",r.title,"step",cook.index()+1,"total",r.steps.size(),"instruction",cook.current(),"language",r.language);
+    }
 
     /** State the assistant's tools act on. */
     public HouseholdTools.Household household() {
@@ -117,6 +150,7 @@ public final class AppUi {
             @Override public TimerBook timers() { return timers; }
             @Override public ShoppingList shopping() { return shopping; }
             @Override public MusicPort music() { return music; }
+            @Override public Map<String,Object> recipeAction(String action) { return AppUi.this.recipeAction(action); }
             @Override public long now() { return host.now(); }
             @Override public void timersChanged() { host.timersChanged(); host.requestRedraw(); }
             @Override public void shoppingChanged() { host.shoppingChanged(); host.requestRedraw(); }
@@ -137,6 +171,7 @@ public final class AppUi {
     public void setTimeZone(TimeZone tz) { this.timeZone = tz; }
 
     public void show(Screen s) {
+        if (s != Screen.RECIPE) { host.stopRecipeSpeech(); if(screen==Screen.RECIPE)voice.stop(); }
         if (s != Screen.MUSIC) { lyricsMode = false; music.setLyricsVisible(false); }
         screen = s;
         if (s == Screen.LIGHTS) lights.refresh();
@@ -211,7 +246,7 @@ public final class AppUi {
         if (screen != Screen.HOME && !timers.anyRinging()) {
             boolean persistent = (screen == Screen.TIMERS && timers.anyRunning())
                     || (screen == Screen.VOICE && voiceActive())
-                    || (screen == Screen.MUSIC && music.track().playing);
+                    || (screen == Screen.MUSIC && music.track().playing) || screen == Screen.RECIPE;
             if (!persistent && now - lastInteraction >= settings.idleReturnSeconds * 1000L) {
                 show(Screen.HOME);
             }
@@ -234,7 +269,7 @@ public final class AppUi {
         if (secondsVisible) delay = Math.min(delay, 1000 - (now % 1000) + 10);
         long next = timers.nextEnd();
         if (next > 0) delay = Math.min(delay, Math.max(10, next - now + 10));
-        if (screen != Screen.HOME && !(screen == Screen.MUSIC && music.track().playing)
+        if (screen != Screen.RECIPE && screen != Screen.HOME && !(screen == Screen.MUSIC && music.track().playing)
                 && !(screen == Screen.TIMERS && timers.anyRunning()) && !(screen == Screen.VOICE && voiceActive())) {
             long idle = lastInteraction + settings.idleReturnSeconds * 1000L - now;
             delay = Math.min(delay, Math.max(50, idle + 20));
@@ -324,7 +359,7 @@ public final class AppUi {
         lastInteraction = host.now();
         if (timers.anyRinging()) return true;
         if (screen == Screen.NEW_TIMER) { show(Screen.TIMERS); return true; }
-        if (screen != Screen.HOME) { show(Screen.HOME); return true; }
+        if (screen != Screen.HOME) { if(screen==Screen.RECIPE) voice.stop(); show(Screen.HOME); return true; }
         return false;
     }
 
@@ -348,6 +383,7 @@ public final class AppUi {
                 case MUSIC: drawMusic(p, c); break;
                 case LIGHTS: drawLights(p, c); break;
                 case VOICE: drawVoice(p, c); break;
+                case RECIPE: drawRecipe(p,c); break;
             }
         }
     }
@@ -514,12 +550,12 @@ public final class AppUi {
 
     private void drawNav(Painter p, Palette c) {
         I18n t = i18n();
-        String[] labels = {t.music, t.lights, t.ask, t.timers, t.list};
-        Icons.Icon[] icons = {Icons.Icon.MUSIC, Icons.Icon.BULB, Icons.Icon.MIC, Icons.Icon.TIMER, Icons.Icon.LIST};
-        Screen[] dest = {Screen.MUSIC, Screen.LIGHTS, Screen.VOICE, Screen.TIMERS, Screen.SHOPPING};
-        float span = W - 2 * (PAD - 16), cell = span / 5f;
+        String[] labels = {t.music, t.lights, t.ask, t.timers, t.list, t.spanish ? "Recetas" : "Cook"};
+        Icons.Icon[] icons = {Icons.Icon.MUSIC, Icons.Icon.BULB, Icons.Icon.MIC, Icons.Icon.TIMER, Icons.Icon.LIST, Icons.Icon.BOOK};
+        Screen[] dest = {Screen.MUSIC, Screen.LIGHTS, Screen.VOICE, Screen.TIMERS, Screen.SHOPPING, Screen.RECIPE};
+        float span = W - 2 * (PAD - 16), cell = span / labels.length;
         float iconY = 392, labelY = 446;
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < labels.length; i++) {
             float cx = PAD - 16 + cell * (i + 0.5f);
             float l = cx - cell / 2 + 6, r = cx + cell / 2 - 6;
             pressedBg(p, c, l, 346, r, 468, 24);
@@ -1063,6 +1099,65 @@ public final class AppUi {
     }
 
     // ---- music
+
+    // ---- cook-along: never returns to the clock during a recipe.
+    private void drawRecipe(Painter p,Palette c) {
+        boolean es=i18n().spanish;
+        Recipe r=cook.recipe();
+        header(p,c,es?"Recetas":"Cook",null,Screen.HOME);
+        if(r==null) {
+            Icons.draw(p,Icons.Icon.BOOK,W/2,164,50,2,c.accent);
+            p.text(es?"Envía una receta desde tu móvil":"Send a recipe from your phone",W/2,242,32,Painter.Weight.LIGHT,c.text,Painter.CENTER,0);
+            pill(p,c,W/2-170,282,W/2+170,354,es?"Recibir receta":"Receive recipe",null,PillStyle.OUTLINE,c.accent,host::receiveRecipe);
+            return;
+        }
+        float ctl=(W-2*PAD)/4f;
+        p.text(Draw.fit(p,r.title,27,Painter.Weight.REGULAR,0,W-2*PAD-250),PAD,117,27,Painter.Weight.REGULAR,c.muted,Painter.LEFT,0);
+        pill(p,c,W-PAD-180,82,W-PAD,138,es?"Recibir":"Receive",null,PillStyle.QUIET,c.hairline,host::receiveRecipe);
+        String section=ingredientsMode?(es?"Ingredientes":"Ingredients")+" · "+(es?"Raciones: ":"Serves ")+r.serves:
+                (es?"Paso ":"Step ")+(cook.index()+1)+" / "+r.steps.size();
+        p.text(section,PAD,158,24,Painter.Weight.MEDIUM,c.accent,Painter.LEFT,0);
+        String status=voiceActive()?(voice.state()==LiveSession.State.SPEAKING?(es?"Hablando":"Speaking"):(es?"Escuchando":"Listening")):"";
+        p.text(status,W-PAD,158,22,Painter.Weight.REGULAR,c.muted,Painter.RIGHT,0);
+        float fs=ingredientsMode?27:34, lineH=ingredientsMode?38:45;
+        List<String> lines=new ArrayList<>();
+        if(ingredientsMode)for(String item:r.ingredients)lines.addAll(recipeWrap(p,"• "+item,fs,W-2*PAD));
+        else lines.addAll(recipeWrap(p,cook.current(),fs,W-2*PAD));
+        float top=174,bottom=352;
+        int si=Screen.RECIPE.ordinal();
+        maxScroll[si]=Math.max(0,lines.size()*lineH-(bottom-top));
+        scroll[si]=Math.min(scroll[si],maxScroll[si]);
+        p.save();p.clip(PAD,top,W-PAD,bottom);
+        for(int i=0;i<lines.size();i++){
+            float y=top+fs+i*lineH-scroll[si];
+            if(y>=top&&y<bottom+fs)p.text(lines.get(i),PAD,y,fs,Painter.Weight.REGULAR,c.text,Painter.LEFT,0);
+        }
+        p.restore();
+        if(maxScroll[si]>0)p.text(es?"Desliza para leer más":"Swipe for more",W-PAD,367,18,Painter.Weight.REGULAR,c.muted,Painter.RIGHT,0);
+        String[] labels={es?"Anterior":"Previous", es?"Leer":"Read", ingredientsMode?(es?"Paso":"Step"):(es?"Ingredientes":"Ingredients"), (ingredientsMode?(es?"Continuar":"Continue"):(cook.index()==r.steps.size()-1?(es?"Terminar":"Finish"):(es?"Siguiente":"Next")))};
+        Runnable[] actions={()->moveRecipe(false),()->{if(voiceActive())voice.stop();host.readRecipe(ingredientsMode?String.join(". ",r.ingredients):cook.current(),r.language);},()->{ingredientsMode=!ingredientsMode;scroll[si]=0;host.requestRedraw();},()->{if(ingredientsMode){ingredientsMode=false;scroll[si]=0;host.requestRedraw();}else if(cook.index()==r.steps.size()-1)show(Screen.HOME);else moveRecipe(true);}};
+        for(int i=0;i<4;i++)pill(p,c,PAD+i*ctl+4,377,PAD+(i+1)*ctl-4,438,labels[i],null,i==3?PillStyle.FILLED:PillStyle.OUTLINE,c.accent,actions[i]);
+        // Independent voice session stays on this screen.
+        pill(p,c,W/2-92,14,W/2+92,76,voiceActive()?(es?"Parar voz":"Stop voice"):(es?"Hablar":"Talk"),Icons.Icon.MIC,PillStyle.OUTLINE,c.accent,()->{
+            host.stopRecipeSpeech();
+            if(voiceActive())voice.stop();
+            else if(voice.configured())voice.start();
+            else talk();
+        });
+    }
+    private static List<String> recipeWrap(Painter p,String text,float size,float maxW) {
+        List<String> out=new ArrayList<>();String line="";
+        for(String word:text.split("\\s+")){
+            String attempt=line.isEmpty()?word:line+" "+word;
+            if(!line.isEmpty()&&p.measure(attempt,size,Painter.Weight.REGULAR,0)>maxW){out.add(line);line=word;}else line=attempt;
+            while(p.measure(line,size,Painter.Weight.REGULAR,0)>maxW&&line.length()>1){
+                int n=line.length()-1;
+                while(n>1&&p.measure(line.substring(0,n),size,Painter.Weight.REGULAR,0)>maxW)n--;
+                out.add(line.substring(0,n));line=line.substring(n);
+            }
+        }
+        if(!line.isEmpty())out.add(line);return out;
+    }
 
     private void drawMusic(Painter p, Palette c) {
         I18n t = i18n();

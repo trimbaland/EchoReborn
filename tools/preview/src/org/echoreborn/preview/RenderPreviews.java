@@ -186,6 +186,12 @@ public final class RenderPreviews {
         music2.show(AppUi.Screen.MUSIC);
         render("09-music-spotify-evening", music2, W, H);
 
+        AppUi recipeUi=ui(new FakeHost(at(19,30)),false);
+        recipeUi.importRecipe(org.echoreborn.display.core.recipe.Recipe.parse("ECHO RECIPE 1\nTitle: Lemon pasta\nLanguage: en\nServes: 3\nIngredients:\n- 250 g pasta\n- 1 lemon\n- 2 tbsp olive oil\nSteps:\n1. Bring a large pan of salted water to a boil. Add the pasta and cook until al dente.\n2. Drain the pasta and toss with lemon and olive oil."));
+        render("14-cook-step-evening",recipeUi,W,H);
+        recipeUi.recipeAction("ingredients");
+        render("14-cook-ingredients-evening",recipeUi,W,H);
+        render("14-cook-ingredients-day",recipeUi,W,H);
         AppUi lightPreview = ui(new FakeHost(at(13,5)), false);
         lightPreview.setLights(new LightPort() {
             @Override public boolean configured(){return true;}

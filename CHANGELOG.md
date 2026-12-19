@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.2 — recipe reader POC
+- Cook navigation; large step text, ingredients, touch and Gemini recipe tools. Current recipe and progress kept locally.
+- Temporary same-network browser recipe drop with PIN and explicit receive window; native shared-text import. No cloud project required.
+- Android text-to-speech needs an installed language voice. Physical device and Wi-Fi transfer still need validation.
+
 ## 0.3.1 — first phone feedback (unreleased)
 
 - Music shows observed Spotify media-session state rather than the requested song.

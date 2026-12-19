@@ -1,6 +1,10 @@
 package org.echoreborn.display;
 
 import android.app.Activity;
+import android.speech.tts.TextToSpeech;
+import org.echoreborn.display.core.recipe.Recipe;
+import android.content.SharedPreferences;
+import java.net.InetAddress;
 import android.app.AlertDialog;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -40,6 +44,11 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     private VoiceController voice;
     private SpotifyMusic music;
     private HomeAssistantLights lights;
+    private TextToSpeech recipeSpeech;
+    private boolean recipeSpeechReady;
+    private RecipeReceiver receiver;
+    private AlertDialog receiveDialog;
+    private SharedPreferences recipePrefs;
 
     private final BroadcastReceiver clockChanges = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
@@ -58,6 +67,10 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
 
         store = Store.get(this);
         ui = new AppUi(this, store.timers, store.shopping, store.settings);
+        recipePrefs=getSharedPreferences("cook_recipe",MODE_PRIVATE);
+        try{ui.restoreRecipe(Recipe.parse(recipePrefs.getString("recipe","")),recipePrefs.getInt("step",0));}
+        catch(IllegalArgumentException ignored){}
+        recipeSpeech=new TextToSpeech(this,status->recipeSpeechReady=status==TextToSpeech.SUCCESS);
         view = new DisplayView(this);
         view.bind(ui, this);
         music = new SpotifyMusic(this, this::requestRedraw);
@@ -69,6 +82,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         setContentView(view, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         handleDebugExtras(getIntent());
+        handleRecipeShare(getIntent());
     }
 
     @Override
@@ -76,6 +90,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         super.onNewIntent(intent);
         setIntent(intent);
         handleDebugExtras(intent);
+        handleRecipeShare(intent);
     }
 
     @Override
@@ -99,6 +114,8 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     protected void onPause() {
         // Never leave the microphone streaming when the display is not in front.
         voice.stop();
+        stopRecipeSpeech();
+        closeReceiver();
         music.stop();
         view.setActive(false);
         store.removeListener(this);
@@ -108,6 +125,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     }
 
     @Override protected void onDestroy() {
+        if(recipeSpeech!=null)recipeSpeech.shutdown();
         music.destroy();
         lights.close();
         super.onDestroy();
@@ -188,6 +206,53 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
                     voice.stop();
                     store.setGeminiKey(text);
                 });
+    }
+
+    @Override public void recipeChanged(Recipe r,int index) {
+        if(r!=null)recipePrefs.edit().putString("recipe",r.source).putInt("step",index).apply();
+    }
+    @Override public void stopRecipeSpeech(){if(recipeSpeech!=null&&recipeSpeechReady)recipeSpeech.stop();}
+    @Override public void readRecipe(String text,String language){
+        boolean es=language.equals("es");
+        if(recipeSpeechReady&&recipeSpeech!=null){
+            int result=recipeSpeech.setLanguage(es?new Locale("es","ES"):Locale.UK);
+            if(result>=0&&recipeSpeech.speak(text,TextToSpeech.QUEUE_FLUSH,null,"cook-step")==TextToSpeech.SUCCESS)return;
+        }
+        new AlertDialog.Builder(this).setMessage(es?"No hay una voz española disponible. Instala la voz de texto a voz o usa Gemini.":"No English text-to-speech voice is available. Install a TTS voice or use Gemini.").setPositiveButton("OK",null).show();
+    }
+    private void handleRecipeShare(Intent intent){
+        if(intent==null||!Intent.ACTION_SEND.equals(intent.getAction()))return;
+        CharSequence raw=intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
+        if(raw==null)return;
+        try{
+            Recipe r=Recipe.parse(raw.toString());
+            new AlertDialog.Builder(this).setTitle(r.title).setMessage("Open this recipe on the display?")
+                    .setPositiveButton("Open",(d,w)->ui.importRecipe(r)).setNegativeButton("Cancel",null).show();
+        }catch(IllegalArgumentException e){new AlertDialog.Builder(this).setMessage("Share a recipe in ECHO RECIPE 1 format.").setPositiveButton("OK",null).show();}
+    }
+    @Override public void receiveRecipe(){
+        closeReceiver();
+        try{
+            InetAddress ip=RecipeReceiver.localAddress();
+            if(ip==null)throw new IllegalStateException("Connect to your home Wi-Fi first.");
+            final RecipeReceiver[] ref=new RecipeReceiver[1];
+            RecipeReceiver r=new RecipeReceiver(ip,recipe->runOnUiThread(()->{
+                if(receiver==ref[0]){closeReceiver();ui.importRecipe(recipe);}
+            }),()->runOnUiThread(()->{if(receiver==ref[0])closeReceiver();}));
+            ref[0]=r;receiver=r;
+            boolean es=ui.i18n().spanish;
+            AlertDialog d=new AlertDialog.Builder(this).setTitle(es?"Recibir receta":"Receive recipe")
+                  .setMessage((es?"Abre en tu móvil:":"Open on your phone:")+"\n"+r.address()+"\n\n"+(es?"Código: ":"One-time code: ")+r.pin()
+                    +"\n\n"+(es?"Solo Wi-Fi privado. Caduca en 5 minutos.":"Trusted home Wi-Fi only. Expires in 5 minutes."))
+                  .setNegativeButton(es?"Cancelar":"Cancel",null).create();
+            receiveDialog=d;d.setOnDismissListener(di->{if(receiver==r)closeReceiver();});d.show();
+            r.start();
+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(()->{if(receiver==r)closeReceiver();},300000);
+        }catch(Exception e){closeReceiver();new AlertDialog.Builder(this).setMessage("Unable to open recipe transfer. Check your Wi-Fi.").setPositiveButton("OK",null).show();}
+    }
+    private void closeReceiver(){
+        RecipeReceiver r=receiver;receiver=null;if(r!=null)r.close();
+        AlertDialog d=receiveDialog;receiveDialog=null;if(d!=null)d.dismiss();
     }
 
     private void configureLights() {
