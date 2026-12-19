@@ -254,10 +254,10 @@ public final class HouseholdTools {
         if (!m.available()) return error("No music app is installed on the display.");
         if (!m.canControl()) return error("No active music session; enable music access and start Spotify.");
         switch (s(a, "action")) {
-            case "play": m.play(); break;
-            case "pause": m.pause(); break;
-            case "next": m.next(); break;
-            case "previous": m.previous(); break;
+            case "play": if(!m.canToggle(false)) return error("Spotify cannot resume now."); m.play(); break;
+            case "pause": if(!m.canToggle(true)) return error("Spotify cannot pause now."); m.pause(); break;
+            case "next": if(!m.canSkip(true)) return error("Spotify does not allow skipping forward now."); m.next(); break;
+            case "previous": if(!m.canSkip(false)) return error("Spotify does not allow skipping back now."); m.previous(); break;
             default: return error("Unknown action.");
         }
         return Json.o("ok", true, "note", "Command sent; playback not yet confirmed.");

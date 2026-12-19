@@ -121,7 +121,7 @@ public final class AppUi {
     private boolean ingredientsMode;
     private boolean lyricsMode;
     private String lyricsTrack = "";
-    private boolean musicInstallFailed;
+    private boolean musicInstallFailed, musicSetup;
 
     static final float PAD = 56;
     static final float HEADER = 100;
@@ -218,6 +218,7 @@ public final class AppUi {
 
     public void show(Screen s) {
         if (s != Screen.RECIPE && screen==Screen.RECIPE) { host.releaseRecipeSpeech(); voice.stop(); }
+        musicSetup=false;
         if (s != Screen.MUSIC) { lyricsMode = false; libraryMode=false; music.setLyricsVisible(false); }
         if(s==Screen.MUSIC&&music.accountConnected()){libraryMode=!music.track().hasTrack();music.refreshLibrary(false);}
         screen = s;
@@ -437,6 +438,7 @@ public final class AppUi {
         if (timers.anyRinging()) return true;
         if(displayMode==DisplayCare.Mode.BLANK){host.requestRedraw();return true;}
         if (overlayVisible || voiceActive()) { voice.stop(); overlayVisible = false; host.requestRedraw(); return true; }
+        if (screen == Screen.MUSIC && musicSetup) { musicSetup=false; host.requestRedraw(); return true; }
         if (screen == Screen.NEW_TIMER) { show(Screen.TIMERS); return true; }
         if (screen != Screen.HOME) { if(screen==Screen.RECIPE) voice.stop(); show(Screen.HOME); return true; }
         return false;
@@ -1450,18 +1452,27 @@ public final class AppUi {
         }
         musicInstallFailed=false;
         TrackState playing = music.track();
-        if(music.accountConnected()&&!playing.hasTrack()){
-            p.text(t.spanish?"No hay reproducción local":"No local playback detected",W/2,182,30,Painter.Weight.REGULAR,c.text,Painter.CENTER,0);
-            if(!music.accountStatus().isEmpty())lyricLine(p,c,music.accountStatus(),222,20,false);
-            pill(p,c,W/2-180,252,W/2+180,312,t.spanish?"Biblioteca":"Your library",null,PillStyle.FILLED,c.accent,()->{libraryMode=true;music.refreshLibrary(false);});
-            pill(p,c,PAD,350,PAD+260,414,t.spanish?"Acceso multimedia":"Enable music access",null,PillStyle.OUTLINE,c.accent,music::requestMediaAccess);
-            pill(p,c,W-PAD-260,350,W-PAD,414,t.spanish?"Abrir Spotify (inicio)":"Spotify setup",null,PillStyle.OUTLINE,c.accent,music::openProviderSetup);
+        boolean es=t.spanish;
+        if (musicSetup) {
+            lyricLine(p,c,es?"Configuración de Spotify":"Spotify setup",135,32,true);
+            lyricLine(p,c,es?"Estos ajustes abren Spotify o Android.":"These one-time steps open Spotify or Android.",174,22,false);
+            pill(p,c,PAD,205,W/2-10,272,es?"Iniciar sesión":"Sign in to Spotify",null,
+                    PillStyle.OUTLINE,c.accent,music::openProviderSetup);
+            pill(p,c,W/2+10,205,W-PAD,272,es?"Acceso multimedia":"Music access",null,
+                    PillStyle.OUTLINE,c.accent,music::requestMediaAccess);
+            pill(p,c,W/2-195,289,W/2+195,352,es?"Cuenta Premium":"Premium account",null,
+                    PillStyle.QUIET,c.accent,music::connectAccount);
+            pill(p,c,W/2-155,380,W/2+155,444,es?"Volver a música":"Back to music",null,
+                    PillStyle.FILLED,c.accent,()->{musicSetup=false;host.requestRedraw();});
             return;
         }
-        if(!music.accountConnected()){
-            pill(p,c,W-PAD-245,90,W-PAD,144,t.spanish?"Conectar cuenta":"Connect account",null,PillStyle.OUTLINE,c.accent,music::connectAccount);
-        }else {
-            pill(p,c,W-PAD-155,90,W-PAD,144,t.spanish?"Biblioteca":"Library",null,PillStyle.OUTLINE,c.accent,()->{libraryMode=true;lyricsMode=false;music.setLyricsVisible(false);music.refreshLibrary(false);});
+        if(!playing.hasTrack()) lyricsMode=false;
+        if(!lyricsMode) {
+            pill(p,c,W-PAD-150,94,W-PAD,158,es?"Ajustes":"Setup",null,PillStyle.QUIET,c.accent,
+                    ()->{musicSetup=true;host.requestRedraw();});
+            if(music.accountConnected())
+                pill(p,c,PAD,94,PAD+155,158,es?"Biblioteca":"Library",null,PillStyle.OUTLINE,c.accent,
+                        ()->{libraryMode=true;music.refreshLibrary(false);host.requestRedraw();});
         }
         if (!lyricsTrack.equals(playing.signature())) {
             lyricsTrack = playing.signature();
@@ -1475,17 +1486,17 @@ public final class AppUi {
                     W / 2, 203, 30, Painter.Weight.LIGHT, c.text, Painter.CENTER, 0);
             if (!last.isEmpty()) p.text(Draw.fit(p, last, 24, Painter.Weight.REGULAR, 0, W - 2 * PAD),
                     W / 2, 234, 24, Painter.Weight.REGULAR, c.muted, Painter.CENTER, 0);
-            if (!music.hasMediaAccess()) {
-                pill(p, c, W/2 - 180, 255, W/2 + 180, 319,
-                        t.spanish ? "Permitir acceso multimedia" : "Enable music access",
-                        null, PillStyle.FILLED, c.accent, music::requestMediaAccess);
+            if (!music.hasMediaAccess() && !music.supportsSongRequest()) {
+                lyricLine(p,c,es?"Activa el acceso multimedia en Ajustes.":"Enable music access in Setup.",290,24,false);
+            } else if (music.canToggle(false)) {
+                pill(p,c,W/2-145,254,W/2+145,318,es?"Reproducir":"Play",Icons.Icon.PLAY,
+                        PillStyle.OUTLINE,c.accent,music::play);
             } else {
-                pill(p,c,W/2-180,255,W/2+180,319,t.spanish?"Abrir configuración Spotify":"Open Spotify setup",null,
-                        PillStyle.OUTLINE,c.accent,music::openProviderSetup);
+                lyricLine(p,c,es?"Esperando al reproductor de Spotify":"Waiting for the Spotify player",290,24,false);
             }
             if(music.supportsSongRequest())pill(p,c,W/2-160,344,W/2+160,408,t.requestSong,Icons.Icon.PLUS,
                     PillStyle.OUTLINE,c.accent,()->host.requestText(t.requestSongTitle,t.requestSongHint,"",this::requestSongText));
-            else p.text(t.spanish?"Las solicitudes directas necesitan integración":"Direct requests need Spotify integration",
+            else p.text(es?"Spotify no admite peticiones ahora":"Spotify is not accepting song requests",
                     W/2,379,23,Painter.Weight.REGULAR,c.muted,Painter.CENTER,0);
             if(!music.requestStatus().isEmpty())lyricLine(p,c,music.requestStatus(),446,20,false);
             return;
@@ -1525,17 +1536,25 @@ public final class AppUi {
             if (music.canControl()) musicButtons(p,c,W/2+110,416,78,playing);
             return;
         }
-        Icons.draw(p, Icons.Icon.MUSIC, W / 2, 128, 34, 2f, c.accent);
-        lyricLine(p,c,playing.title,182,40,true);
-        lyricLine(p,c,playing.artist,216,25,false);
-        if (playing.durationMs > 0) {
-            float left=PAD+50, right=W-PAD-50;
-            p.fillRoundRect(left,242,right,248,3,c.hairline);
-            p.fillRoundRect(left,242,left+(right-left)*playing.positionMs/playing.durationMs,248,3,c.accent);
-            p.text(timeLabel(playing.positionMs),left,271,20,Painter.Weight.REGULAR,c.muted,Painter.LEFT,0);
-            p.text(timeLabel(playing.durationMs),right,271,20,Painter.Weight.REGULAR,c.muted,Painter.RIGHT,0);
+        if(!music.drawCover(p,PAD,164,112)){
+            p.fillRoundRect(PAD,164,PAD+112,276,18,Colors.withAlpha(c.accent,0.10f));
+            Icons.draw(p,Icons.Icon.MUSIC,PAD+56,220,38,2,c.accent);
         }
-        if (music.canControl()) musicButtons(p,c,W/2,321,94,playing);
+        float left=PAD+138, right=W-PAD, width=right-left;
+        p.text(Draw.fit(p,playing.title,36,Painter.Weight.REGULAR,0,width),left,197,36,Painter.Weight.REGULAR,c.text,Painter.LEFT,0);
+        p.text(Draw.fit(p,playing.artist,24,Painter.Weight.REGULAR,0,width),left,230,24,Painter.Weight.REGULAR,c.muted,Painter.LEFT,0);
+        if (playing.durationMs > 0) {
+            p.fillRoundRect(left,245,right,250,3,c.hairline);
+            p.fillRoundRect(left,245,left+width*playing.positionMs/playing.durationMs,250,3,c.accent);
+            p.text(timeLabel(playing.positionMs),left,273,18,Painter.Weight.REGULAR,c.muted,Painter.LEFT,0);
+            p.text(timeLabel(playing.durationMs),right,273,18,Painter.Weight.REGULAR,c.muted,Painter.RIGHT,0);
+        }
+        if (music.canControl()) musicButtons(p,c,W/2,314,90,playing);
+        if (music.volumeAvailable()) {
+            pill(p,c,PAD,282,PAD+76,346,"−",null,PillStyle.OUTLINE,c.accent,()->music.adjustVolume(false));
+            p.text(es?"Volumen":"Volume",PAD+91,322,21,Painter.Weight.REGULAR,c.muted,Painter.LEFT,0);
+            pill(p,c,W-PAD-76,282,W-PAD,346,"+",null,PillStyle.OUTLINE,c.accent,()->music.adjustVolume(true));
+        }
         pill(p,c,PAD,386,PAD+230,450,t.spanish ? "Letra" : "Lyrics",null,
                 PillStyle.OUTLINE,c.accent, () -> {lyricsMode=true; music.setLyricsVisible(true);});
         if(music.supportsSongRequest())pill(p,c,W-PAD-300,386,W-PAD,450,t.requestSong,Icons.Icon.PLUS,PillStyle.OUTLINE,c.accent,
@@ -1551,10 +1570,10 @@ public final class AppUi {
     }
 
     private void musicButtons(Painter p,Palette c,float cx,float cy,float gap,TrackState state) {
-        iconButton(p,c,cx-gap,cy,Icons.Icon.SKIP_PREV,24,c.text,true,music::previous);
-        iconButton(p,c,cx,cy,state.playing?Icons.Icon.PAUSE:Icons.Icon.PLAY,26,c.text,true,
+        if(music.canSkip(false)) iconButton(p,c,cx-gap,cy,Icons.Icon.SKIP_PREV,24,c.text,true,music::previous);
+        if(music.canToggle(state.playing)) iconButton(p,c,cx,cy,state.playing?Icons.Icon.PAUSE:Icons.Icon.PLAY,26,c.text,true,
                 state.playing?music::pause:music::play);
-        iconButton(p,c,cx+gap,cy,Icons.Icon.SKIP_NEXT,24,c.text,true,music::next);
+        if(music.canSkip(true)) iconButton(p,c,cx+gap,cy,Icons.Icon.SKIP_NEXT,24,c.text,true,music::next);
     }
     private static String timeLabel(long millis) {
         long seconds=millis/1000;
@@ -1660,6 +1679,18 @@ public final class AppUi {
                     break;
                 }
                 if (!music.canControl()) { voiceOk = false; voiceResult = t.spanish ? "No hay sesión musical activa" : "No active music session"; break; }
+                boolean supported;
+                switch(cmd.action) {
+                    case PLAY: supported=music.canToggle(false); break;
+                    case PAUSE: supported=music.canToggle(true); break;
+                    case NEXT: supported=music.canSkip(true); break;
+                    default: supported=music.canSkip(false);
+                }
+                if(!supported) {
+                    voiceOk=false;
+                    voiceResult=t.spanish?"Spotify no permite esta acción":"Spotify does not allow this action";
+                    break;
+                }
                 switch (cmd.action) {
                     case PLAY: music.play(); break;
                     case PAUSE: music.pause(); break;

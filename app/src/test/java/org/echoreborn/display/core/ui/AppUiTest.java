@@ -257,7 +257,7 @@ public class AppUiTest {
         @Override public void sendText(String text) { }
     }
 
-    static final class FakeMusic implements MusicPort {
+    static class FakeMusic implements MusicPort {
         String title = "", artist = "";
         int pauses;
         TrackState observed=TrackState.EMPTY;
@@ -314,6 +314,40 @@ public class AppUiTest {
         assertTrue(p.has("Not set"));
         tapText("Add");
         assertEquals(1, host.keyEdits);
+    }
+
+    @Test public void backgroundControlsStayInMusicAndSetupIsExplicit() {
+        int[] counts = new int[3];
+        FakeMusic m=new FakeMusic() {
+            @Override public void openProviderSetup(){ counts[0]++; }
+            @Override public void play(){ counts[1]++; }
+            @Override public boolean volumeAvailable(){return true;}
+            @Override public void adjustVolume(boolean up){counts[2]+=up?1:-1;}
+        };
+        ui.setMusic(m); ui.show(AppUi.Screen.MUSIC); draw();
+        assertFalse(p.has("Sign in to Spotify"));
+        tapText("Play");
+        assertEquals(1,counts[1]);
+        m.observed=new TrackState("Real title","Artist","",120000,20000,true,false);
+        draw(); tapText("+"); assertEquals(1,counts[2]);
+        tapText("−"); assertEquals(0,counts[2]);
+        ui.tap(480,314);draw();assertEquals(1,m.pauses);
+        tapText("Setup");assertTrue(p.has("Sign in to Spotify"));
+        tapText("Back to music");assertTrue(p.has("Real title"));
+        assertEquals(0,counts[0]);assertEquals(AppUi.Screen.MUSIC,ui.screen());
+    }
+
+    @Test public void unavailableFreeSessionStaysInDisplay() {
+        ui.setMusic(new FakeMusic(){
+            @Override public boolean supportsSongRequest(){return false;}
+            @Override public boolean canControl(){return false;}
+            @Override public void openProviderSetup(){fail("Unexpected handoff");}
+        });
+        ui.show(AppUi.Screen.MUSIC); draw();
+        assertFalse(p.has("Request a song"));
+        assertFalse(p.has("Play"));
+        assertTrue(p.has("Spotify is not accepting song requests"));
+        assertEquals(AppUi.Screen.MUSIC,ui.screen());
     }
 
     @Test public void musicScreenAndTypedSongRequests() {

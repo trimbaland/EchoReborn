@@ -68,6 +68,7 @@ public final class RenderPreviews {
     }
 
     static class FakeMusic implements MusicPort {
+        @Override public boolean volumeAvailable(){return true;}
         String last = "";
         @Override public TrackState track(){return new TrackState("Evening Light","Demo artist","Demo album",220000,76000,true,false);}
         @Override public boolean available() { return true; }

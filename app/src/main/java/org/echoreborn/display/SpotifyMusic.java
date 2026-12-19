@@ -32,7 +32,7 @@ import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Uses Spotify's actual Android media session. Free account search remains a hand-off. */
+/** Uses Spotify's actual Android media session. Free requests stay in the background. */
 final class SpotifyMusic implements MusicPort {
     static final String PACKAGE = "com.spotify.music";
     private final Context context;
@@ -48,6 +48,8 @@ final class SpotifyMusic implements MusicPort {
     private boolean observing;
     private String lastRequest = "", signature = "", plain = "", requestStatus="", requestedTitle="", requestedArtist="";
     private long requestDeadline;
+    private String volumeStatus="";
+    private final Runnable clearVolume=()->{volumeStatus="";redraw.run();};
     private final Runnable requestTimeout=()->changed();
     private volatile long generation;
     private long retryNotBefore;
@@ -79,6 +81,8 @@ final class SpotifyMusic implements MusicPort {
         active = false;
         if (observing && manager != null) manager.removeOnActiveSessionsChangedListener(sessions);
         observing = false;
+        main.removeCallbacks(clearVolume);
+        volumeStatus="";
         attach(null);
         generation++;
         signature = "";
@@ -156,6 +160,44 @@ final class SpotifyMusic implements MusicPort {
         } catch (RuntimeException ignored) { }
     }
 
+    @Override public boolean drawCover(org.echoreborn.display.core.ui.Painter p, float x, float y, float size) {
+        MediaMetadata m = controller == null ? null : controller.getMetadata();
+        if (m == null || !(p instanceof AndroidPainter)) return false;
+        android.graphics.Bitmap b = m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
+        if (b == null) b = m.getBitmap(MediaMetadata.METADATA_KEY_ART);
+        if (b == null) b = m.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON);
+        if (b == null || b.isRecycled()) return false;
+        ((AndroidPainter)p).cover(b, x, y, size);
+        return true;
+    }
+
+    @Override public boolean volumeAvailable() { return true; }
+    @Override public void adjustVolume(boolean up) {
+        android.media.AudioManager audio = context.getSystemService(android.media.AudioManager.class);
+        if (audio == null || audio.isVolumeFixed()) return;
+        int stream = android.media.AudioManager.STREAM_MUSIC;
+        try {
+            audio.adjustStreamVolume(stream, up ? android.media.AudioManager.ADJUST_RAISE
+                    : android.media.AudioManager.ADJUST_LOWER, 0);
+            volumeStatus = "♪  " + audio.getStreamVolume(stream) + " / " + audio.getStreamMaxVolume(stream);
+        } catch (SecurityException e) { volumeStatus = "—"; }
+        main.removeCallbacks(clearVolume);
+        main.postDelayed(clearVolume, 1800);
+        redraw.run();
+    }
+
+    private boolean supports(long mask) {
+        if (account.connected()) return canControl();
+        PlaybackState state = controller == null ? null : controller.getPlaybackState();
+        return state != null && (state.getActions() & mask) != 0;
+    }
+    @Override public boolean canSkip(boolean forward) {
+        return supports(forward ? PlaybackState.ACTION_SKIP_TO_NEXT : PlaybackState.ACTION_SKIP_TO_PREVIOUS);
+    }
+    @Override public boolean canToggle(boolean playing) {
+        return supports(PlaybackState.ACTION_PLAY_PAUSE | (playing ? PlaybackState.ACTION_PAUSE : PlaybackState.ACTION_PLAY));
+    }
+
     @Override public TrackState track() {
         if (controller == null) return TrackState.EMPTY;
         MediaMetadata m = controller.getMetadata();
@@ -182,7 +224,7 @@ final class SpotifyMusic implements MusicPort {
         PlaybackState state=controller==null?null:controller.getPlaybackState();
         return state!=null&&(state.getActions()&PlaybackState.ACTION_PLAY_FROM_SEARCH)!=0;
     }
-    @Override public String requestStatus(){return !account.status().isEmpty()?account.status():requestStatus;}
+    @Override public String requestStatus(){return !volumeStatus.isEmpty()?volumeStatus:!account.status().isEmpty()?account.status():requestStatus;}
     /** Explicit onboarding only. Never called from normal requests, voice or skip. */
     @Override public void openProviderSetup(){
         try{

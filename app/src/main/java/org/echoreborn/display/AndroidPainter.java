@@ -18,6 +18,12 @@ final class AndroidPainter implements Painter {
     private final Path path = new Path();
     private final Typeface light, regular, medium;
     private Canvas canvas;
+    private final Paint coverPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+
+    void cover(android.graphics.Bitmap bitmap, float x, float y, float size) {
+        rect.set(x, y, x + size, y + size);
+        canvas.drawBitmap(bitmap, null, rect, coverPaint);
+    }
 
     AndroidPainter(AssetManager assets) {
         light = load(assets, "fonts/jost-300.ttf");

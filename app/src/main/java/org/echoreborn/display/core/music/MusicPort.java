@@ -31,6 +31,12 @@ public interface MusicPort {
      */
     boolean playSong(String title, String artist);
 
+    /** Draw only art provided by the local player. Never fetch or persist it. */
+    default boolean drawCover(org.echoreborn.display.core.ui.Painter p, float x, float y, float size) { return false; }
+    default boolean volumeAvailable() { return false; }
+    default void adjustVolume(boolean up) {}
+    default boolean canSkip(boolean forward) { return canControl(); }
+    default boolean canToggle(boolean playing) { return canControl(); }
     void play();
 
     void pause();
