@@ -129,9 +129,9 @@ public final class RenderPreviews {
         AppUi careSettings=ui(new FakeHost(at(13,5)),false);
         careSettings.show(AppUi.Screen.SETTINGS);
         render("15-display-settings-top",careSettings,W,H);
-        careSettings.onDown(470,453);careSettings.onMove(470,170);careSettings.onUp(470,170);
+        careSettings.onDown(470,453);careSettings.onMove(470,370);careSettings.onMove(470,140);careSettings.onUp(470,140);
         for(int i=0;i<4;i++){render("15-display-settings-scroll",careSettings,W,H);
-            careSettings.onDown(470,453);careSettings.onMove(470,170);careSettings.onUp(470,170);}
+            careSettings.onDown(470,453);careSettings.onMove(470,370);careSettings.onMove(470,140);careSettings.onUp(470,140);}
         render("15-display-settings-bottom",careSettings,W,H);
         FakeHost host = new FakeHost(at(18, 25));
         AppUi ui = ui(host, true);
@@ -193,6 +193,8 @@ public final class RenderPreviews {
         AppUi music = ui(new FakeHost(at(13, 5)), false);
         music.show(AppUi.Screen.MUSIC);
         render("09-music-no-spotify-day", music, W, H);
+        music.tap(W/2,334);
+        render("09-music-no-play-store-day",music,W,H);
         FakeMusic fm = new FakeMusic();
         fm.playSong("Mediterráneo", "Joan Manuel Serrat");
         AppUi music2 = ui(new FakeHost(at(19, 30)), false);

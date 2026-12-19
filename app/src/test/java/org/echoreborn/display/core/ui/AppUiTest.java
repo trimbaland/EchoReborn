@@ -423,4 +423,15 @@ public class AppUiTest {
         assertTrue(p.has("Google Play is unavailable on this device."));
         assertEquals(AppUi.Screen.MUSIC,ui.screen());
     }
+
+    @Test public void displayCareSettingsCanBeReachedAndChanged(){
+        ui.show(AppUi.Screen.SETTINGS);draw();
+        for(int i=0;i<5;i++){
+            ui.onDown(470,453);ui.onMove(470,370);ui.onMove(470,140);ui.onUp(470,140);draw();
+        }
+        assertTrue(p.has("Display care"));assertTrue(p.has("Night screen"));
+        tapText("Off");assertFalse(ui.settings.displayCare);
+        tapText("Blank");assertTrue(ui.settings.blankNight);
+        assertTrue(host.settingsSaves>=2);
+    }
 }
