@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.1 — first phone feedback (unreleased)
+
+- Music shows observed Spotify media-session state rather than the requested song.
+- User-granted notification access; no notification contents read. Session-targeted transport controls and line-synced LRCLIB lyrics, with honest unavailable states. No attempted background activity launch. Free Spotify search still requires manual selection/return where Spotify does not autoplay.
+- Home Assistant REST lighting connection, explicit on/off, light entities only; configure Tapo and Tuya/Smart Life in HA separately. This is touch control first, not yet Gemini room-light tools.
+- Tests added for timestamped lyrics, observed playback, lighting response parsing, and UI. Actual phone/household integration still unverified.
+
 ## 0.3.0 — Gemini and Spotify (unreleased)
 
 ### Added

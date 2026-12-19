@@ -4,6 +4,9 @@ import org.echoreborn.display.core.assistant.HouseholdTools;
 import org.echoreborn.display.core.assistant.LiveSession;
 import org.echoreborn.display.core.assistant.VoicePort;
 import org.echoreborn.display.core.music.MusicPort;
+import org.echoreborn.display.core.music.TrackState;
+import org.echoreborn.display.core.music.Lrc;
+import org.echoreborn.display.core.home.LightPort;
 import org.echoreborn.display.core.settings.Settings;
 import org.echoreborn.display.core.shopping.ShoppingList;
 import org.echoreborn.display.core.theme.Colors;
@@ -80,6 +83,9 @@ public final class AppUi {
     private boolean voiceOk;
     private VoicePort voice = VoicePort.NONE;
     private MusicPort music = MusicPort.NONE;
+    private LightPort lights = LightPort.NONE;
+    private boolean lyricsMode;
+    private String lyricsTrack = "";
 
     static final float PAD = 56;
     static final float HEADER = 100;
@@ -100,6 +106,8 @@ public final class AppUi {
     public void setVoice(VoicePort v) { voice = v == null ? VoicePort.NONE : v; }
 
     public void setMusic(MusicPort m) { music = m == null ? MusicPort.NONE : m; }
+
+    public void setLights(LightPort value) { lights = value == null ? LightPort.NONE : value; }
 
     public MusicPort music() { return music; }
 
@@ -129,7 +137,9 @@ public final class AppUi {
     public void setTimeZone(TimeZone tz) { this.timeZone = tz; }
 
     public void show(Screen s) {
+        if (s != Screen.MUSIC) { lyricsMode = false; music.setLyricsVisible(false); }
         screen = s;
+        if (s == Screen.LIGHTS) lights.refresh();
         scroll[s.ordinal()] = 0;
         lastInteraction = host.now();
         host.requestRedraw();
@@ -197,11 +207,13 @@ public final class AppUi {
     public void tick() {
         long now = host.now();
         if (!timers.completeDue(now).isEmpty()) host.timersChanged();
+        if (screen == Screen.LIGHTS) lights.refresh();
         if (screen != Screen.HOME && !timers.anyRinging()) {
             boolean persistent = (screen == Screen.TIMERS && timers.anyRunning())
-                    || (screen == Screen.VOICE && voiceActive());
+                    || (screen == Screen.VOICE && voiceActive())
+                    || (screen == Screen.MUSIC && music.track().playing);
             if (!persistent && now - lastInteraction >= settings.idleReturnSeconds * 1000L) {
-                screen = Screen.HOME;
+                show(Screen.HOME);
             }
         }
     }
@@ -217,10 +229,13 @@ public final class AppUi {
         long delay = toMinute;
         boolean secondsVisible = timers.anyRunning()
                 && (screen == Screen.HOME || screen == Screen.TIMERS);
+        if (screen == Screen.LIGHTS && lights.configured()) delay = Math.min(delay, 5000);
+        if (screen == Screen.MUSIC && music.track().playing) delay = Math.min(delay, 500);
         if (secondsVisible) delay = Math.min(delay, 1000 - (now % 1000) + 10);
         long next = timers.nextEnd();
         if (next > 0) delay = Math.min(delay, Math.max(10, next - now + 10));
-        if (screen != Screen.HOME) {
+        if (screen != Screen.HOME && !(screen == Screen.MUSIC && music.track().playing)
+                && !(screen == Screen.TIMERS && timers.anyRunning()) && !(screen == Screen.VOICE && voiceActive())) {
             long idle = lastInteraction + settings.idleReturnSeconds * 1000L - now;
             delay = Math.min(delay, Math.max(50, idle + 20));
         }
@@ -331,7 +346,7 @@ public final class AppUi {
                 case SHOPPING: drawShopping(p, c); break;
                 case SETTINGS: drawSettings(p, c); break;
                 case MUSIC: drawMusic(p, c); break;
-                case LIGHTS: drawPlaceholder(p, c, Icons.Icon.BULB, i18n().lightsTitle, i18n().lightsBody, i18n().lightsNext); break;
+                case LIGHTS: drawLights(p, c); break;
                 case VOICE: drawVoice(p, c); break;
             }
         }
@@ -863,7 +878,7 @@ public final class AppUi {
                     settings.idleReturnSeconds = Settings.IDLE_CHOICES[i];
                     host.settingsChanged();
                 }));
-        p.text(t.about + " · v0.3.0", PAD, y + 34, 20, Painter.Weight.REGULAR, c.muted, Painter.LEFT, 0.02f);
+        p.text(t.about + " · v0.3.1", PAD, y + 34, 20, Painter.Weight.REGULAR, c.muted, Painter.LEFT, 0.02f);
         p.restore();
         drawScrollbar(p, c, si, top);
     }
@@ -882,6 +897,55 @@ public final class AppUi {
             }
         }
         return y + rowH;
+    }
+
+    // ---- Home Assistant lighting (confirmed states only)
+    private void drawLights(Painter p, Palette c) {
+        I18n t=i18n();
+        header(p,c,t.lights,null,Screen.HOME);
+        if (!lights.configured()) {
+            Icons.draw(p,Icons.Icon.BULB,W/2,169,52,2f,c.accent);
+            p.text(t.spanish?"Conecta tu hogar":"Connect your home",W/2,248,32,Painter.Weight.LIGHT,c.text,Painter.CENTER,0);
+            p.text(t.spanish?"Tapo y Smart Life mediante Home Assistant":"Tapo and Smart Life via Home Assistant",
+                    W/2,285,23,Painter.Weight.REGULAR,c.muted,Painter.CENTER,0);
+            pill(p,c,W/2-200,340,W/2+200,408,t.spanish?"Conectar":"Connect Home Assistant",
+                    null,PillStyle.OUTLINE,c.accent,lights::configure);
+            return;
+        }
+        String status=lights.busy()?(t.spanish?"Actualizando…":"Updating…"):
+                !lights.error().isEmpty()?(t.spanish?"Comprueba la conexión y el estado":lights.error()):
+                (t.spanish?"Home Assistant · estado real":"Home Assistant · live state");
+        p.text(Draw.fit(p,status,22,Painter.Weight.REGULAR,0,W-2*PAD-230),
+                PAD,126,22,Painter.Weight.REGULAR,c.muted,Painter.LEFT,0);
+        pill(p,c,W-PAD-160,96,W-PAD,160,t.spanish?"Configurar":"Configure",null,PillStyle.OUTLINE,c.accent,lights::configure);
+        List<LightPort.Light> ls=lights.lights();
+        if(ls.isEmpty()){
+            p.text(lights.busy()?(t.spanish?"Buscando luces…":"Finding lights…"):(t.spanish?"No hay luces disponibles":"No lights available"),
+                    W/2,255,30,Painter.Weight.LIGHT,c.text,Painter.CENTER,0);
+            p.text(t.spanish?"Añade luces o grupos en Home Assistant":"Add lights or room groups in Home Assistant",
+                    W/2,297,23,Painter.Weight.REGULAR,c.muted,Painter.CENTER,0);
+            return;
+        }
+        int si=Screen.LIGHTS.ordinal();
+        float top=172,rowH=122,gap=18,w=(W-2*PAD-gap)/2;
+        maxScroll[si]=Math.max(0,(ls.size()+1)/2*rowH-(H-top));
+        scroll[si]=Math.min(scroll[si],maxScroll[si]);
+        p.save();p.clip(0,top,W,H);
+        for(int i=0;i<ls.size();i++){
+            LightPort.Light light=ls.get(i);
+            float x=PAD+(i%2)*(w+gap),y=top+(i/2)*rowH-scroll[si];
+            if(y+rowH<top||y>=H)continue;
+            p.fillRoundRect(x,y,x+w,y+104,20,c.surface);
+            Icons.draw(p,Icons.Icon.BULB,x+39,y+51,31,2f,light.on()?c.amber:c.muted);
+            p.text(Draw.fit(p,light.name,27,Painter.Weight.REGULAR,0,w-100),x+75,y+44,27,
+                    Painter.Weight.REGULAR,c.text,Painter.LEFT,0);
+            String label=light.available()?(light.on()?(t.spanish?"Encendida":"On"):(t.spanish?"Apagada":"Off")):
+                    (t.spanish?"No disponible":"Unavailable");
+            p.text(label,x+75,y+77,21,Painter.Weight.REGULAR,light.on()?c.amber:c.muted,Painter.LEFT,0);
+            if(light.available()&&!lights.busy()&&y>=top)
+                hit(x,y,x+w,Math.min(H,y+104),20,()->lights.set(light.id,!light.on()));
+        }
+        p.restore();drawScrollbar(p,c,si,top);
     }
 
     // ---- placeholders & voice
@@ -1002,28 +1066,103 @@ public final class AppUi {
 
     private void drawMusic(Painter p, Palette c) {
         I18n t = i18n();
-        header(p, c, t.music2, music.available() ? t.musicSubtitle : null, Screen.HOME);
+        header(p, c, t.music2, music.available() ? music.appName() : null, Screen.HOME);
         if (!music.available()) {
             drawPlaceholderBody(p, c, Icons.Icon.MUSIC, t.spotifyMissingTitle, t.spotifyMissingBody);
             return;
         }
-        String last = music.lastRequest();
-        Icons.draw(p, Icons.Icon.MUSIC, W / 2, 150, 40, 2f, c.accent);
-        p.text(Draw.fit(p, last.isEmpty() ? t.nothingRequested : last, 34, Painter.Weight.LIGHT, 0, W - 2 * PAD),
-                W / 2, 222, 34, Painter.Weight.LIGHT, last.isEmpty() ? c.muted : c.text, Painter.CENTER, 0);
+        TrackState playing = music.track();
+        if (!lyricsTrack.equals(playing.signature())) {
+            lyricsTrack = playing.signature();
+            scroll[Screen.MUSIC.ordinal()] = 0;
+        }
+        maxScroll[Screen.MUSIC.ordinal()] = 0;
+        if (!playing.hasTrack()) {
+            String last = music.lastRequest();
+            Icons.draw(p, Icons.Icon.MUSIC, W / 2, 145, 38, 2f, c.accent);
+            p.text(last.isEmpty() ? t.nothingRequested : (t.spanish ? "Solicitud enviada" : "Search requested"),
+                    W / 2, 203, 30, Painter.Weight.LIGHT, c.text, Painter.CENTER, 0);
+            if (!last.isEmpty()) p.text(Draw.fit(p, last, 24, Painter.Weight.REGULAR, 0, W - 2 * PAD),
+                    W / 2, 234, 24, Painter.Weight.REGULAR, c.muted, Painter.CENTER, 0);
+            if (!music.hasMediaAccess()) {
+                pill(p, c, W/2 - 180, 255, W/2 + 180, 319,
+                        t.spanish ? "Permitir acceso multimedia" : "Enable music access",
+                        null, PillStyle.FILLED, c.accent, music::requestMediaAccess);
+            } else {
+                p.text(t.spanish ? "Reproduce una canción en Spotify" : "Start a song in Spotify",
+                        W / 2, 290, 24, Painter.Weight.REGULAR, c.muted, Painter.CENTER, 0);
+            }
+            pill(p, c, W/2 - 160, 344, W/2 + 160, 408, t.requestSong, Icons.Icon.PLUS,
+                    PillStyle.OUTLINE, c.accent,
+                    () -> host.requestText(t.requestSongTitle, t.requestSongHint, "", this::requestSongText));
+            p.text(t.spanish ? "Selecciona la canción y vuelve aquí" : "Choose the song, then return here",
+                    W / 2, 446, 21, Painter.Weight.REGULAR, c.muted, Painter.CENTER, 0);
+            return;
+        }
+        if (lyricsMode) {
+            Lrc lrc = music.lyrics();
+            p.text(Draw.fit(p, playing.title + " — " + playing.artist, 24, Painter.Weight.REGULAR, 0, W - 2 * PAD),
+                    W/2, 114, 24, Painter.Weight.REGULAR, c.muted, Painter.CENTER, 0);
+            if (!lrc.lines.isEmpty()) {
+                int i = lrc.current(playing.positionMs);
+                lyricLine(p, c, lrc.textAt(i-1), 178, 25, false);
+                lyricLine(p, c, lrc.textAt(i), 236, 38, true);
+                lyricLine(p, c, lrc.textAt(i+1), 295, 25, false);
+            } else if (!music.plainLyrics().isEmpty()) {
+                String[] rows = music.plainLyrics().split("\\R");
+                float top=128, bottom=350;
+                int si = Screen.MUSIC.ordinal();
+                maxScroll[si] = Math.max(0, rows.length * 34 - (bottom-top));
+                scroll[si] = Math.min(scroll[si], maxScroll[si]);
+                p.save(); p.clip(PAD, top, W-PAD, bottom);
+                for (int i=0; i<rows.length; i++) {
+                    float y = top + 28 + i*34 - scroll[si];
+                    if (y >= top && y < bottom+25) lyricLine(p,c,rows[i],y,25,false);
+                }
+                p.restore();
+            } else {
+                String status = music.lyricsLoading() ? (t.spanish ? "Buscando letra…" : "Finding lyrics…")
+                        : music.lyricsFailed() ? (t.spanish ? "No se pudo obtener la letra" : "Lyrics service unavailable")
+                        : (t.spanish ? "Letra no disponible" : "Lyrics unavailable");
+                lyricLine(p,c,status,240,30,true);
+            }
+            pill(p,c,PAD,384,PAD+210,448,t.spanish ? "Reproducción" : "Now playing",null,
+                    PillStyle.OUTLINE,c.accent, () -> {lyricsMode=false; music.setLyricsVisible(false);});
+            if (music.canControl()) musicButtons(p,c,W/2+110,416,78,playing);
+            return;
+        }
+        Icons.draw(p, Icons.Icon.MUSIC, W / 2, 128, 34, 2f, c.accent);
+        lyricLine(p,c,playing.title,182,40,true);
+        lyricLine(p,c,playing.artist,216,25,false);
+        if (playing.durationMs > 0) {
+            float left=PAD+50, right=W-PAD-50;
+            p.fillRoundRect(left,242,right,248,3,c.hairline);
+            p.fillRoundRect(left,242,left+(right-left)*playing.positionMs/playing.durationMs,248,3,c.accent);
+            p.text(timeLabel(playing.positionMs),left,271,20,Painter.Weight.REGULAR,c.muted,Painter.LEFT,0);
+            p.text(timeLabel(playing.durationMs),right,271,20,Painter.Weight.REGULAR,c.muted,Painter.RIGHT,0);
+        }
+        if (music.canControl()) musicButtons(p,c,W/2,321,94,playing);
+        pill(p,c,PAD,386,PAD+230,450,t.spanish ? "Letra" : "Lyrics",null,
+                PillStyle.OUTLINE,c.accent, () -> {lyricsMode=true; music.setLyricsVisible(true);});
+        pill(p,c,W-PAD-300,386,W-PAD,450,t.requestSong,Icons.Icon.PLUS,PillStyle.OUTLINE,c.accent,
+                () -> host.requestText(t.requestSongTitle,t.requestSongHint,"",this::requestSongText));
+    }
 
-        // Transport controls.
-        float cy = 290, gap = 96;
-        iconButton(p, c, W / 2 - gap * 1.5f, cy, Icons.Icon.SKIP_PREV, 24, c.text, true, music::previous);
-        iconButton(p, c, W / 2 - gap * 0.5f, cy, Icons.Icon.PLAY, 24, c.text, true, music::play);
-        iconButton(p, c, W / 2 + gap * 0.5f, cy, Icons.Icon.PAUSE, 24, c.text, true, music::pause);
-        iconButton(p, c, W / 2 + gap * 1.5f, cy, Icons.Icon.SKIP_NEXT, 24, c.text, true, music::next);
+    private void lyricLine(Painter p, Palette c, String line, float y, float size, boolean main) {
+        float fs=Draw.shrinkToFit(p,line,size,Painter.Weight.REGULAR,0,W-2*PAD,22);
+        p.text(Draw.fit(p,line,fs,Painter.Weight.REGULAR,0,W-2*PAD),
+                W/2,y,fs,Painter.Weight.REGULAR,main?c.text:c.muted,Painter.CENTER,0);
+    }
 
-        float w = 300;
-        pill(p, c, W / 2 - w / 2, 344, W / 2 + w / 2, 404, t.requestSong, Icons.Icon.PLUS, PillStyle.OUTLINE, c.accent,
-                () -> host.requestText(t.requestSongTitle, t.requestSongHint, "", this::requestSongText));
-        p.text(Draw.fit(p, t.musicAskHint, 20, Painter.Weight.REGULAR, 0.01f, W - 2 * PAD), W / 2, 446, 20,
-                Painter.Weight.REGULAR, c.muted, Painter.CENTER, 0.01f);
+    private void musicButtons(Painter p,Palette c,float cx,float cy,float gap,TrackState state) {
+        iconButton(p,c,cx-gap,cy,Icons.Icon.SKIP_PREV,24,c.text,true,music::previous);
+        iconButton(p,c,cx,cy,state.playing?Icons.Icon.PAUSE:Icons.Icon.PLAY,26,c.text,true,
+                state.playing?music::pause:music::play);
+        iconButton(p,c,cx+gap,cy,Icons.Icon.SKIP_NEXT,24,c.text,true,music::next);
+    }
+    private static String timeLabel(long millis) {
+        long seconds=millis/1000;
+        return String.format(Locale.ROOT,"%d:%02d",seconds/60,seconds%60);
     }
 
     /** Typed song request: "Title by Artist", "Title de Artista", "Title - Artist" or just a title. */
@@ -1113,8 +1252,8 @@ public final class AppUi {
                     voiceOk = false;
                     voiceResult = t.noMusicApp();
                 } else {
-                    music.playSong(cmd.name, cmd.artist);
-                    voiceResult = t.playing(music.lastRequest());
+                    voiceOk = music.playSong(cmd.name, cmd.artist);
+                    voiceResult = voiceOk ? t.playing(music.lastRequest()) : (t.spanish ? "No se pudo abrir Spotify" : "Could not open Spotify");
                 }
                 break;
             }
@@ -1124,6 +1263,7 @@ public final class AppUi {
                     voiceResult = t.noMusicApp();
                     break;
                 }
+                if (!music.canControl()) { voiceOk = false; voiceResult = t.spanish ? "No hay sesión musical activa" : "No active music session"; break; }
                 switch (cmd.action) {
                     case PLAY: music.play(); break;
                     case PAUSE: music.pause(); break;

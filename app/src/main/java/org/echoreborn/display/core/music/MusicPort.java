@@ -30,6 +30,17 @@ public interface MusicPort {
     /** Last song requested ("Mediterráneo — Serrat"), or empty. */
     String lastRequest();
 
+    /** Actual observed playback, never the last request. */
+    default TrackState track() { return TrackState.EMPTY; }
+    default boolean canControl() { return available(); }
+    default boolean hasMediaAccess() { return false; }
+    default void requestMediaAccess() {}
+    default void setLyricsVisible(boolean visible) {}
+    default Lrc lyrics() { return Lrc.EMPTY; }
+    default String plainLyrics() { return ""; }
+    default boolean lyricsLoading() { return false; }
+    default boolean lyricsFailed() { return false; }
+
     /** No-op implementation for previews and devices without a music app. */
     MusicPort NONE = new MusicPort() {
         @Override public boolean available() { return false; }

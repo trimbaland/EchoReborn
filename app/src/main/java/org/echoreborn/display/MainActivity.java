@@ -15,6 +15,7 @@ import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import org.echoreborn.display.core.home.HaProtocol;
 
 import org.echoreborn.display.core.settings.Settings;
 import org.echoreborn.display.core.shopping.ShoppingList;
@@ -37,6 +38,8 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     private float appliedBrightness = Float.NaN;
     private AlertDialog dialog;
     private VoiceController voice;
+    private SpotifyMusic music;
+    private HomeAssistantLights lights;
 
     private final BroadcastReceiver clockChanges = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
@@ -57,7 +60,10 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         ui = new AppUi(this, store.timers, store.shopping, store.settings);
         view = new DisplayView(this);
         view.bind(ui, this);
-        ui.setMusic(new SpotifyMusic(this));
+        music = new SpotifyMusic(this, this::requestRedraw);
+        ui.setMusic(music);
+        lights = new HomeAssistantLights(this, this::requestRedraw, this::configureLights);
+        ui.setLights(lights);
         voice = new VoiceController(this, store, ui, this, this::requestRedraw);
         ui.setVoice(voice);
         setContentView(view, new FrameLayout.LayoutParams(
@@ -85,6 +91,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         ui.setTimeZone(TimeZone.getDefault());
         // Catch anything that finished while we were away, then re-sync alarms.
         store.completeDueAndSync();
+        music.start();
         view.setActive(true);
     }
 
@@ -92,11 +99,18 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     protected void onPause() {
         // Never leave the microphone streaming when the display is not in front.
         voice.stop();
+        music.stop();
         view.setActive(false);
         store.removeListener(this);
         unregisterReceiver(clockChanges);
         if (dialog != null) { dialog.dismiss(); dialog = null; }
         super.onPause();
+    }
+
+    @Override protected void onDestroy() {
+        music.destroy();
+        lights.close();
+        super.onDestroy();
     }
 
     @Override
@@ -173,6 +187,31 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
                 text -> {
                     voice.stop();
                     store.setGeminiKey(text);
+                });
+    }
+
+    private void configureLights() {
+        boolean es=ui.i18n().spanish;
+        showTextDialog(es?"Dirección de Home Assistant":"Home Assistant address",
+                "http://homeassistant.local:8123",lights.base(),
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI,
+                value -> {
+                    final String url;
+                    try { url=HaProtocol.validateBase(value); }
+                    catch (IllegalArgumentException e) {
+                        new AlertDialog.Builder(this).setMessage(es?"Usa HTTPS o una dirección local privada.":"Use HTTPS or a private local network address.").setPositiveButton("OK",null).show();
+                        return;
+                    }
+                    Runnable tokenEntry=()->showTextDialog(es?"Token de acceso de Home Assistant":"Home Assistant access token",
+                            es?"Crea el token en tu perfil de HA":"Create a long-lived token in your HA profile","",
+                            InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+                            secret->lights.connect(url,secret));
+                    if(url.toLowerCase(Locale.ROOT).startsWith("http:")) {
+                        new AlertDialog.Builder(this).setTitle(es?"Red local sin cifrar":"Unencrypted local connection")
+                                .setMessage(es?"El token se transmite sin cifrar. Usa solo tu Wi-Fi privado o configura HTTPS.":"The token travels unencrypted. Only use a trusted private home network, or configure HTTPS instead.")
+                                .setNegativeButton(es?"Cancelar":"Cancel",null)
+                                .setPositiveButton(es?"Continuar":"Continue",(d,w)->tokenEntry.run()).show();
+                    }else tokenEntry.run();
                 });
     }
 

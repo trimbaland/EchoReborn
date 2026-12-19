@@ -3,6 +3,9 @@ package org.echoreborn.display.core.ui;
 import org.echoreborn.display.core.assistant.LiveSession;
 import org.echoreborn.display.core.assistant.VoicePort;
 import org.echoreborn.display.core.music.MusicPort;
+import org.echoreborn.display.core.music.TrackState;
+import org.echoreborn.display.core.music.Lrc;
+import org.echoreborn.display.core.home.LightPort;
 import org.echoreborn.display.core.settings.Settings;
 import org.echoreborn.display.core.shopping.ShoppingList;
 import org.echoreborn.display.core.theme.Palette;
@@ -253,6 +256,11 @@ public class AppUiTest {
     static final class FakeMusic implements MusicPort {
         String title = "", artist = "";
         int pauses;
+        TrackState observed=TrackState.EMPTY;
+        boolean lyricsVisible;
+        @Override public TrackState track(){return observed;}
+        @Override public void setLyricsVisible(boolean v){lyricsVisible=v;}
+        @Override public Lrc lyrics(){return Lrc.parse("[00:01]A demonstration line");}
         @Override public boolean available() { return true; }
         @Override public String appName() { return "Spotify"; }
         @Override public boolean playSong(String t, String a) { title = t; artist = a; return true; }
@@ -309,6 +317,30 @@ public class AppUiTest {
         assertEquals("Asking Spotify for Wonderwall — Oasis", ui.runCommand("play Wonderwall by Oasis"));
         assertEquals("Hecho", ui.runCommand("para la música"));
         assertEquals(1, m.pauses);
+    }
+
+    @Test public void rendersObservedTrackAndKeepsLyricsWhilePlaying() {
+        FakeMusic m=new FakeMusic();m.playSong("Requested title","Requested artist");
+        m.observed=new TrackState("Observed song","Observed artist","Album",180000,2000,true,false);
+        ui.setMusic(m);ui.show(AppUi.Screen.MUSIC);draw();
+        assertTrue(p.has("Observed song"));assertFalse(p.has("Requested title"));
+        tapText("Lyrics");assertTrue(m.lyricsVisible);
+        assertTrue(p.has("A demonstration line"));
+        host.now+=120000;draw();assertEquals(AppUi.Screen.MUSIC,ui.screen());
+        m.observed=new TrackState("Next song","Next artist","Album",160000,1000,true,false);
+        draw();assertTrue(p.has("Next song — Next artist"));
+    }
+
+    @Test public void lightsUseObservedStatesAndSendExplicitDesiredState() {
+        final String[] requested={""};
+        ui.setLights(new LightPort(){
+            @Override public boolean configured(){return true;}
+            @Override public java.util.List<Light> lights(){return java.util.Collections.singletonList(new Light("light.kitchen","Kitchen","on"));}
+            @Override public void set(String id,boolean on){requested[0]=id+":"+on;}
+        });
+        ui.show(AppUi.Screen.LIGHTS);draw();
+        assertTrue(p.has("Kitchen"));assertTrue(p.has("On"));
+        ui.tap(150,220);draw();assertEquals("light.kitchen:false",requested[0]);assertTrue(p.has("On"));
     }
 
     @Test public void songRequestsWithoutSpotifySayWhatIsNeeded() {

@@ -27,3 +27,9 @@ Decisions that need the household:
 
 - Where to host Home Assistant / Music Assistant (e.g. an existing always-on machine).
 - Whether any paid API (weather nowcast, LLM) is acceptable, and the monthly budget.
+
+## First phone feedback — revised day-one gate
+
+Music and light control are P0, not phase 3. Spotify Free remains the test provider; the household may choose Premium later. Build a provider-independent display against observed player state now, then evaluate Music Assistant with Spotify Premium for fully integrated playback. Do not create or pay for an account. Tapo and Smart Life (Tuya) are confirmed ecosystem inputs. Home Assistant is the intended host; confirm host, exact devices and room groups with the owner. See docs/SETUP-LIGHTS.md.
+
+0.3.1 implements the initial Spotify session and LRCLIB display, and the first HA touch light controls. Voice lighting, automatic exact-song play, album artwork, hardware wake word, shared list and weather remain gates for a later build.

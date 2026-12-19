@@ -3,6 +3,8 @@ package org.echoreborn.preview;
 import org.echoreborn.display.core.assistant.LiveSession;
 import org.echoreborn.display.core.assistant.VoicePort;
 import org.echoreborn.display.core.music.MusicPort;
+import org.echoreborn.display.core.music.TrackState;
+import org.echoreborn.display.core.home.LightPort;
 import org.echoreborn.display.core.settings.Settings;
 import org.echoreborn.display.core.shopping.ShoppingList;
 import org.echoreborn.display.core.timers.TimerBook;
@@ -59,6 +61,7 @@ public final class RenderPreviews {
 
     static final class FakeMusic implements MusicPort {
         String last = "";
+        @Override public TrackState track(){return new TrackState("Evening Light","Demo artist","Demo album",220000,76000,true,false);}
         @Override public boolean available() { return true; }
         @Override public String appName() { return "Spotify"; }
         @Override public boolean playSong(String title, String artist) { last = artist.isEmpty() ? title : title + " — " + artist; return true; }
@@ -182,6 +185,16 @@ public final class RenderPreviews {
         music2.setMusic(fm);
         music2.show(AppUi.Screen.MUSIC);
         render("09-music-spotify-evening", music2, W, H);
+
+        AppUi lightPreview = ui(new FakeHost(at(13,5)), false);
+        lightPreview.setLights(new LightPort() {
+            @Override public boolean configured(){return true;}
+            @Override public java.util.List<Light> lights(){return java.util.Arrays.asList(
+                new Light("light.kitchen","Kitchen","on"),new Light("light.hall","Hallway","off"),
+                new Light("light.lounge","Living room","on"),new Light("light.bedroom","Bedroom","unavailable"));}
+        });
+        lightPreview.show(AppUi.Screen.LIGHTS);
+        render("11-lights-demo-day",lightPreview,W,H);
 
         // Ringing: two timers finish together, at night.
         FakeHost nightHost = new FakeHost(at(23, 10));

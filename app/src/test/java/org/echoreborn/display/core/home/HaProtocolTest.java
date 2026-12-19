@@ -1,0 +1,18 @@
+package org.echoreborn.display.core.home;
+import org.junit.Test;
+import static org.junit.Assert.*;
+public class HaProtocolTest {
+    @Test public void filtersOnlyLightEntitiesAndPreservesUnknown() {
+        String json="[{\"entity_id\":\"lock.front\",\"state\":\"locked\"},{\"entity_id\":\"light.kitchen\",\"state\":\"on\",\"attributes\":{\"friendly_name\":\"Kitchen\"}},{\"entity_id\":\"light.hall\",\"state\":\"unavailable\"}]";
+        java.util.List<LightPort.Light> ls=HaProtocol.parseLights(json);
+        assertEquals(2,ls.size());assertFalse(ls.get(0).available());assertTrue(ls.get(1).on());
+        assertEquals("{\"entity_id\":\"light.kitchen\"}",HaProtocol.body("light.kitchen"));
+    }
+    @Test(expected=IllegalArgumentException.class) public void neverControlsNonLight() { HaProtocol.body("lock.front"); }
+    @Test public void localAndHttpsAddresses() {
+        assertEquals("http://192.168.1.2:8123",HaProtocol.validateBase("http://192.168.1.2:8123/"));
+        assertEquals("https://example.com",HaProtocol.validateBase("https://example.com"));
+    }
+    @Test(expected=IllegalArgumentException.class) public void rejectsPublicCleartext() { HaProtocol.validateBase("http://example.com"); }
+    @Test(expected=IllegalArgumentException.class) public void rejectsEmbeddedCredentials() { HaProtocol.validateBase("https://u:p@example.com"); }
+}

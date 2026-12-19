@@ -74,7 +74,7 @@ public final class HouseholdTools {
             fn("get_shopping_list", "Read the shopping list (items still to buy and items already bought).", null),
             fn("mark_bought", "Mark an item on the shopping list as bought.", Json.o("item", str("Item name.")), "item"),
             fn("remove_from_shopping_list", "Remove an item from the shopping list.", Json.o("item", str("Item name.")), "item"),
-            fn("play_song", "Play a specific song in the household's music app (Spotify, free account).",
+            fn("play_song", "Request a song in Spotify. This may open a search screen requiring the user to select the track; never claim playback is confirmed.",
                 Json.o("title", str("Song title, in its original language and spelling."),
                        "artist", str("Artist name, if known.")),
                 "title"),
@@ -214,13 +214,14 @@ public final class HouseholdTools {
         if (title.isEmpty()) return error("title is required");
         boolean ok = m.playSong(title, s(a, "artist"));
         return ok ? Json.o("ok", true, "requested", m.lastRequest(),
-                        "note", "Spotify Free may add ads or limit on-demand time.")
+                        "note", "Search intent accepted only; playback is not confirmed. Spotify Free may require manual selection, add ads or limit on-demand time.")
                   : error("The music app did not accept the request.");
     }
 
     private Map<String, Object> controlMusic(Map<String, Object> a) {
         MusicPort m = h.music();
         if (!m.available()) return error("No music app is installed on the display.");
+        if (!m.canControl()) return error("No active music session; enable music access and start Spotify.");
         switch (s(a, "action")) {
             case "play": m.play(); break;
             case "pause": m.pause(); break;
@@ -228,6 +229,6 @@ public final class HouseholdTools {
             case "previous": m.previous(); break;
             default: return error("Unknown action.");
         }
-        return Json.o("ok", true);
+        return Json.o("ok", true, "note", "Command sent; playback not yet confirmed.");
     }
 }
