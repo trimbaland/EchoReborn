@@ -62,9 +62,13 @@ jobs:
 
       - name: APK size
         run: |
-          ls -l app/build/outputs/apk/debug/app-debug.apk
-          test "$(stat -c%s app/build/outputs/apk/debug/app-debug.apk)" -le 5242880 || { echo "APK exceeds 5 MiB budget; review dependencies and measured device impact"; exit 1; }
-          echo "APK bytes: $(stat -c%s app/build/outputs/apk/debug/app-debug.apk)" >> "$GITHUB_STEP_SUMMARY"
+          for abi in armeabi-v7a arm64-v8a; do
+            apk="app/build/outputs/apk/debug/app-$abi-debug.apk"
+            test -f "$apk"
+            ls -l "$apk"
+            test "$(stat -c%s "$apk")" -le 5242880 || { echo "APK exceeds 5 MiB budget; review dependencies and measured device impact"; exit 1; }
+            echo "$abi APK bytes: $(stat -c%s "$apk")" >> "$GITHUB_STEP_SUMMARY"
+          done
 
       - name: Render 960x480 design previews (JVM, same drawing code)
         run: tools/preview/render.sh
@@ -72,7 +76,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: echo-reborn-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/debug/app-*-debug.apk
 
       - uses: actions/upload-artifact@v4
         if: always()

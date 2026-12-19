@@ -16,4 +16,4 @@ External services (runtime, opt-in, configured on the device):
 | LRCLIB API | On-demand lyric lookup after selecting Lyrics; title, artist, album and duration only | Public API; identify app, observe rate limits and Retry-After; lyrics availability/rights vary |
 | Home Assistant REST API | Read lights and explicitly turn a light on/off | User-configured instance; no third-party account credentials in repo |
 
-The shipped APK has no third-party code dependencies.
+Experimental Pepe wake detection adds TensorFlow Lite 2.14.0 (Apache 2.0) and openWakeWord v0.5.1 speech features. See tools/wake/README.md for the training benchmark and runtime rationale. A single ABI per APK protects the 5 MiB storage cap. Physical PSS and idle CPU are unmeasured.

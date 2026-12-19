@@ -101,6 +101,8 @@ final class Store {
             java.security.KeyStore ks=java.security.KeyStore.getInstance("AndroidKeyStore");ks.load(null);
             if(ks.containsAlias("echo_jarvis_wake"))ks.deleteEntry("echo_jarvis_wake");
         }catch(Exception ignored){}
+        settings.wakeSensitivity=1; // New classifier starts at the validated threshold.
+        saveSettings();
         prefs.edit().putBoolean("pepe_migrated",true).apply();
     }
 
