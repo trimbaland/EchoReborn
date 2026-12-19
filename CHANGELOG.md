@@ -1,3 +1,10 @@
+## 0.4.0
+- Keep Pepe's local detector warm between voice sessions; rearm as soon as microphone ownership returns, with no fixed cooldown. Retries are bounded on hardware errors.
+- Voice dismissal in English and Spanish while listening; retain follow-up conversation.
+- Dedicated native weather panel with current conditions, next six hours, seven days and next-hour modelled rain, using shared cached Open-Meteo data. Timers retain home-screen priority.
+- Charon with explicit male British English / Castilian Spanish voice instructions (accent remains model-dependent).
+- Added repeated native warm-reset and bilingual dismissal regression tests. Device microphone reliability remains a physical acceptance gate.
+
 ## 0.3.9 — Android wake model allocation repair
 - Fix the upstream mel model default input dimensions before Java's eager tensor allocation; no changes to pretrained weights, framing or the 0.3.8 classifier.
 - Pin the exact previous validated head to avoid stochastic drift between builds. Verify preprocessing parity and run Java inference on Android 11 in CI.

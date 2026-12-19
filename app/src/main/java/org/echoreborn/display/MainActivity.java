@@ -46,6 +46,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     private AlertDialog dialog;
     private VoiceController voice;
     private WakeController wake;
+    private WeatherController weather;
     private SpotifyMusic music;
     private HomeAssistantLights lights;
     private TextToSpeech recipeSpeech;
@@ -82,7 +83,9 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         ui.setMusic(music);
         lights = new HomeAssistantLights(this, this::requestRedraw, this::configureLights);
         ui.setLights(lights);
-        voice = new VoiceController(this, store, ui, this, this::requestRedraw);
+        org.echoreborn.display.core.weather.LocalInfo localInfo=new org.echoreborn.display.core.weather.LocalInfo(store.homePreset);
+        weather=new WeatherController(localInfo,this::requestRedraw);
+        voice = new VoiceController(this, store, ui, this, this::requestRedraw,localInfo);
         ui.setVoice(voice);
         store.migrateWake();
         wake=new WakeController(this,ui::talk,this::requestRedraw);
@@ -120,12 +123,14 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         music.start();
         view.setActive(true);
         voice.foreground(true);
+        weather.foreground(true,store.settings.homeTown);
     }
 
     @Override
     protected void onPause() {
         // Never leave the microphone streaming when the display is not in front.
         voice.foreground(false);
+        weather.foreground(false,store.settings.homeTown);
         releaseRecipeSpeech();
         closeReceiver();
         music.stop();
@@ -141,6 +146,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         music.destroy();
         lights.close();
         wake.close();
+        weather.close();
         super.onDestroy();
     }
 
@@ -205,11 +211,15 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
 
     @Override public void settingsChanged() {
         store.saveSettings();
+        if(weather!=null)weather.setTown(store.settings.homeTown);
         voice.refreshWake();
         appliedBrightness = Float.NaN;
     }
 
     @Override public void requestRedraw() { view.invalidate(); }
+    @Override public org.echoreborn.display.core.weather.WeatherSnapshot weather(){return weather==null?null:weather.snapshot();}
+    @Override public String weatherStatus(){return weather==null?"":weather.status();}
+    @Override public void refreshWeather(boolean force){if(weather!=null){weather.setTown(store.settings.homeTown);weather.refresh(force);}}
 
     @Override public boolean systemUses24h() { return android.text.format.DateFormat.is24HourFormat(this); }
 

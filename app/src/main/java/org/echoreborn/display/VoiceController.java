@@ -73,6 +73,7 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
     private WebSocketClient socket;
     private Thread recorderThread, playerThread;
     private volatile boolean recording;
+    private volatile AudioRecord activeRecorder;
     private volatile boolean echoCancelled;
     private volatile AudioTrack track;
     private final LinkedBlockingQueue<byte[]> playQueue = new LinkedBlockingQueue<>(2048);
@@ -113,10 +114,10 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
         }
     };
 
-    VoiceController(Context context, Store store, AppUi ui, PermissionAsker permissions, Runnable redraw) {
+    VoiceController(Context context, Store store, AppUi ui, PermissionAsker permissions, Runnable redraw, org.echoreborn.display.core.weather.LocalInfo localInfo) {
         this.context = context.getApplicationContext();
         this.store = store;
-        this.localInfo=new org.echoreborn.display.core.weather.LocalInfo(store.homePreset);
+        this.localInfo=localInfo;
         this.ui = ui;
         this.permissions = permissions;
         this.redraw = redraw;
@@ -130,12 +131,13 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
     }
     void refreshWake() {
         if(wake==null)return;
-        if(foreground&&!pending&&!waitingForMicPermission&&!cleaning&&session==null&&configured()&&!store.timers.anyRinging()
-                &&context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED){
-            if(wake.enrolling())return;
-            if(store.wakeEnabled()){wake.arm(store.settings.wakeSensitivity);return;}
-        }
-        wake.disarm();
+        boolean enabled=foreground&&configured()&&store.wakeEnabled()&&!store.timers.anyRinging()
+                &&context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED;
+        if(!enabled){wake.disarm();return;}
+        // The detector is already paused during the Live session. Retain its initialized
+        // model instead of reloading it after every turn or unrelated store notification.
+        if(pending||waitingForMicPermission||cleaning||session!=null||wake.enrolling())return;
+        wake.arm(store.settings.wakeSensitivity);
     }
     boolean canEnrolWake(){return foreground&&!pending&&!cleaning&&session==null&&!store.timers.anyRinging();}
     private boolean playbackPending() {
@@ -249,6 +251,11 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
         if(!cleaning && (recorderThread!=null||playerThread!=null||track!=null)){
             cleaning=true;
             new Thread(()->{
+                // Stop active hardware reads and speaker writes before joining either thread.
+                AudioRecord r=activeRecorder;
+                if(r!=null)try{r.stop();}catch(RuntimeException ignored){}
+                AudioTrack playing=track;
+                if(playing!=null)try{playing.pause();playing.flush();}catch(RuntimeException ignored){}
                 stopRecording();stopPlayback();
                 main.post(()->{cleaning=false;abandonFocus();refreshWake();redraw.run();});
             },"pepe-release").start();
@@ -305,23 +312,20 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
             main.post(() -> { if(session==s){lastError = "Microphone unavailable"; stop();} });
             return;
         }
+        activeRecorder=rec;
         AcousticEchoCanceler aec = null;
         NoiseSuppressor ns = null;
-        if (AcousticEchoCanceler.isAvailable()) {
-            aec = AcousticEchoCanceler.create(rec.getAudioSessionId());
-            if (aec != null) aec.setEnabled(true);
-        }
-        if (NoiseSuppressor.isAvailable()) {
-            ns = NoiseSuppressor.create(rec.getAudioSessionId());
-            if (ns != null) ns.setEnabled(true);
-        }
+        try{if(AcousticEchoCanceler.isAvailable()){aec=AcousticEchoCanceler.create(rec.getAudioSessionId());if(aec!=null)aec.setEnabled(true);}}catch(RuntimeException ignored){}
+        try{if(NoiseSuppressor.isAvailable()){ns=NoiseSuppressor.create(rec.getAudioSessionId());if(ns!=null)ns.setEnabled(true);}}catch(RuntimeException ignored){}
         echoCancelled = aec != null && aec.getEnabled();
         byte[] buf = new byte[CHUNK_BYTES];
         try {
+            if(!recording||session!=s)return;
             rec.startRecording();
             while (recording && session==s) {
                 int n = rec.read(buf, 0, buf.length);
-                if (n <= 0) continue;
+                if(n<0){if(recording&&session==s)main.post(()->{if(session==s){lastError="Microphone read failed";stop();}});break;}
+                if(n==0)continue;
                 // Half-duplex fallback: without echo cancellation, don't let Gemini hear itself.
                 // The device microphone can hear its own speaker even with AEC enabled.
                 // Do not send any mic frames from reply onset until playback/turn ends.
@@ -335,9 +339,10 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
         } catch(RuntimeException e){main.post(()->{if(session==s){lastError="Microphone unavailable";stop();}});}
         finally {
             try { rec.stop(); } catch (IllegalStateException ignored) { }
+            if(activeRecorder==rec)activeRecorder=null;
+            try{if(aec!=null)aec.release();}catch(RuntimeException ignored){}
+            try{if(ns!=null)ns.release();}catch(RuntimeException ignored){}
             rec.release();
-            if (aec != null) aec.release();
-            if (ns != null) ns.release();
         }
     }
 

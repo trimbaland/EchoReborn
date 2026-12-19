@@ -66,7 +66,7 @@ public final class LiveSession {
     private volatile long lastActivity;
     private volatile boolean turnComplete;
     private volatile boolean replyStarted, replyInterrupted;
-    private volatile boolean transportClosed, serverGoingAway, followUp, toolPending;
+    private volatile boolean transportClosed, serverGoingAway, followUp, toolPending, dismissRequested;
     private volatile int micEpoch;
     private final ExecutorService lookupWorker=java.util.concurrent.Executors.newSingleThreadExecutor(r->{
         Thread t=new Thread(r,"live-lookup");t.setDaemon(true);return t;
@@ -104,7 +104,7 @@ public final class LiveSession {
     }
     /** Suppress captured sound as soon as the model responds. */
     public boolean acceptsMicrophone() {
-        return !replyStarted && !turnComplete && !transportClosed && !serverGoingAway && !toolPending
+        return !dismissRequested && !replyStarted && !turnComplete && !transportClosed && !serverGoingAway && !toolPending
                 && (state == State.CONNECTING || state == State.LISTENING);
     }
 
@@ -122,7 +122,7 @@ public final class LiveSession {
         lastActivity = now;
         userText = "";
         replyText = "";
-        error = ""; replyStarted=false; replyInterrupted=false; turnComplete=false; transportClosed=false; serverGoingAway=false;followUp=false;toolPending=false;
+        error = ""; replyStarted=false; replyInterrupted=false; turnComplete=false; transportClosed=false; serverGoingAway=false;followUp=false;toolPending=false;dismissRequested=false;
         setState(State.CONNECTING);
     }
 
@@ -166,6 +166,7 @@ public final class LiveSession {
     /** Typed input into the same conversation. */
     public void sendText(String text) {
         if (!acceptsMicrophone() || state!=State.LISTENING) return;
+        if(isDismissal(text)){dismiss();return;}
         followUp=false;newTurn = false;
         turnComplete = false; replyStarted=false; replyInterrupted=false;
         userText = text;
@@ -221,7 +222,7 @@ public final class LiveSession {
         } catch (RuntimeException e) {
             return; // ignore malformed frames
         }
-        if (msg == null || !isActive()) return;
+        if (msg == null || !isActive() || dismissRequested) return;
         lastActivity = now;
 
         if (msg.containsKey("setupComplete")) {
@@ -251,6 +252,21 @@ public final class LiveSession {
         }
     }
 
+    public static boolean isDismissal(String text){
+        if(text==null)return false;
+        String words=java.text.Normalizer.normalize(text,java.text.Normalizer.Form.NFD)
+                .toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z]","");
+        switch(words){
+            case "thankspepe":case "thankyoupepe":case "graciaspepe":case "muchasgraciaspepe":
+                return true;
+            default:return false;
+        }
+    }
+    private void dismiss(){
+        if(dismissRequested)return;
+        dismissRequested=true;micEpoch++;
+        main.execute(this::end);
+    }
     private static String bounded(String s) {return s.length()>4096?s.substring(s.length()-4096):s;}
 
     private synchronized void handleContent(Map<String, Object> c) {
@@ -260,6 +276,7 @@ public final class LiveSession {
             followUp=false;
             if (newTurn) { userText = ""; replyText = ""; newTurn = false; turnComplete = false; }
             userText = bounded((userText + in).replaceAll("\\s+", " "));
+            if(isDismissal(userText)){dismiss();return;}
             dirty = true;
         }
         String outT = Json.str(Json.path(c, "outputTranscription", "text"));

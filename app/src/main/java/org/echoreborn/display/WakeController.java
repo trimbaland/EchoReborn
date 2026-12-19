@@ -25,6 +25,9 @@ final class WakeController {
     private boolean requested,closed,testing;
     private int armedSensitivity=-1;
     private WakeTest wakeTest;
+    // Only the serialized worker owns this model. Keep it warm while Gemini owns the mic.
+    private PepeDetector warmDetector;
+    private int warmSensitivity=-1;
     WakeController(Context c,Runnable activate,Runnable redraw){
         context=c.getApplicationContext();this.activate=activate;this.redraw=redraw;
     }
@@ -35,12 +38,12 @@ final class WakeController {
     void arm(int sensitivity){
         if(closed||testing||(requested&&armedSensitivity==sensitivity))return;
         requested=true;lastError="";armedSensitivity=sensitivity;int g=++generation;status("Starting…");
-        worker.execute(()->listen(g,false,sensitivity));
+        worker.execute(()->listen(g,false,sensitivity,0));
     }
     void test(int sensitivity,WakeTest cb){
         if(closed||testing)return;
         requested=false;lastError="";testing=true;wakeTest=cb;int g=++generation;status("Testing…");
-        worker.execute(()->listen(g,true,sensitivity));
+        worker.execute(()->listen(g,true,sensitivity,0));
     }
     private AudioRecord openMicrophone(){
         int min=AudioRecord.getMinBufferSize(PepeDetector.RATE,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
@@ -50,24 +53,34 @@ final class WakeController {
         if(mic.getState()!=AudioRecord.STATE_INITIALIZED){mic.release();throw new IllegalStateException("Mic initialization");}
         return mic;
     }
-    private void listen(int g,boolean testMode,int sensitivity){
+    private void disposeModel(){
+        if(warmDetector!=null){try{warmDetector.close();}catch(RuntimeException ignored){}}
+        warmDetector=null;warmSensitivity=-1;
+    }
+    private PepeDetector warmed(int sensitivity) throws java.io.IOException{
+        if(warmDetector==null||warmSensitivity!=sensitivity){
+            disposeModel();warmDetector=new PepeDetector(context,sensitivity);warmSensitivity=sensitivity;
+        }
+        warmDetector.resetForWake();
+        return warmDetector;
+    }
+    private void listen(int g,boolean testMode,int sensitivity,int attempt){
         if(g!=generation)return;
         AudioRecord mic=null;AcousticEchoCanceler aec=null;NoiseSuppressor ns=null;
         String error=null;boolean detected=false;String stage="model startup";
-        try(PepeDetector detector=new PepeDetector(context,sensitivity)){
+        try{
+            PepeDetector detector=warmed(sensitivity);
             if(g!=generation)return;
             stage="microphone opening";mic=openMicrophone();
             try{if(AcousticEchoCanceler.isAvailable()){aec=AcousticEchoCanceler.create(mic.getAudioSessionId());if(aec!=null)aec.setEnabled(true);}}catch(RuntimeException ignored){}
             try{if(NoiseSuppressor.isAvailable()){ns=NoiseSuppressor.create(mic.getAudioSessionId());if(ns!=null)ns.setEnabled(true);}}catch(RuntimeException ignored){}
             stage="microphone start";mic.startRecording();
             if(mic.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)throw new IllegalStateException("Mic not recording");
-            main.post(()->{if(g==generation&&!closed&&!testMode)status("Ready");});
+            main.post(()->{if(g==generation&&!closed&&!testMode){status("Ready");android.util.Log.i("EchoRebornPepe","Wake detector rearmed");}});
             short[] pcm=new short[PepeDetector.FRAME];
             int offset=0,frames=0,hits=0;
             double loudest=0;float best=0;
-            long until=SystemClock.elapsedRealtime()+60000;
             while(g==generation){
-                if(testMode&&SystemClock.elapsedRealtime()>until){error="Test finished. Reopen to test again.";break;}
                 stage="microphone read";int n=mic.read(pcm,offset,pcm.length-offset);
                 if(g!=generation)break;
                 if(n<0)throw new IllegalStateException("Audio read failed ("+n+")");
@@ -94,6 +107,7 @@ final class WakeController {
             detail=detail.replace('\n',' ').replace('\r',' ');
             if(detail.length()>220)detail=detail.substring(0,220)+"…";
             error="Pepe: "+stage+" failed.\n"+detail;
+            if(stage.equals("model startup")||stage.equals("keyword inference"))disposeModel();
         }
         finally{
             if(mic!=null){try{mic.stop();}catch(RuntimeException ignored){}}
@@ -102,8 +116,16 @@ final class WakeController {
             if(mic!=null){try{mic.release();}catch(RuntimeException ignored){}}
         }
         final String problem=error;final boolean hit=detected;
+        final boolean micFailure=stage.startsWith("microphone");
         main.post(()->{
             if(g!=generation||closed)return;
+            // Retry only temporary recorder failures, not ordinary successful handoffs.
+            // No fixed cooldown between conversations; retry is cancelled on disable/close.
+            if(!testMode&&problem!=null&&micFailure&&attempt<3&&requested){
+                status("Reconnecting…");
+                main.postDelayed(()->{if(g==generation&&!closed&&requested)worker.execute(()->listen(g,false,sensitivity,attempt+1));},150L<<attempt);
+                return;
+            }
             requested=false;lastError=problem==null?"":problem;
             if(testMode){testing=false;WakeTest cb=wakeTest;wakeTest=null;status("Off");if(cb!=null)cb.finished(problem);}
             else if(hit)activate.run();
@@ -118,8 +140,9 @@ final class WakeController {
     private void cancelTest(){if(!testing)return;testing=false;WakeTest cb=wakeTest;wakeTest=null;if(cb!=null)cb.finished("Cancelled");}
     void disarm(){
         if(closed)return;
-        if(!requested&&!testing&&("Off".equals(status)||"Paused".equals(status)||"Unavailable".equals(status)))return;
-        pauseThen(()->{if(!requested&&!testing)status("Off");});
+        if(!requested&&!testing&&"Off".equals(status))return;
+        requested=false;++generation;cancelTest();status("Off");
+        worker.execute(this::disposeModel);
     }
-    void close(){closed=true;requested=false;++generation;cancelTest();worker.shutdown();}
+    void close(){closed=true;requested=false;++generation;cancelTest();worker.execute(this::disposeModel);worker.shutdown();}
 }

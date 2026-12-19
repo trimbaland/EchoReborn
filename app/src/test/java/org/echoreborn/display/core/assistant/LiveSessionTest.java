@@ -100,6 +100,21 @@ public class LiveSessionTest {
         assertEquals(LiveSession.State.CONNECTING, session.state());
     }
 
+    @Test public void englishDismissalClosesWithoutReply(){
+        session.onMessage("{\"setupComplete\":{}}",home.now);
+        session.onMessage(Json.write(Json.o("serverContent",Json.o("inputTranscription",Json.o("text","Thanks ")))),home.now);
+        session.onMessage(Json.write(Json.o("serverContent",Json.o("inputTranscription",Json.o("text","Pepe.")))),home.now);
+        assertEquals(LiveSession.State.OFF,session.state());
+        assertTrue(played.isEmpty());
+    }
+
+    @Test public void spanishDismissalClosesWithoutReply(){
+        session.onMessage("{\"setupComplete\":{}}",home.now);
+        session.onMessage(Json.write(Json.o("serverContent",Json.o("inputTranscription",Json.o("text","¡Gracias, Pepe!")))),home.now);
+        assertEquals(LiveSession.State.OFF,session.state());
+        assertTrue(played.isEmpty());
+    }
+
     @Test public void audioFlowsOnlyAfterSetupComplete() throws Exception {
         session.sendAudio(new byte[320], 320);
         Thread.sleep(50);

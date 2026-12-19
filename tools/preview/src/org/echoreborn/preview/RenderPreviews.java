@@ -15,6 +15,11 @@ import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.util.Calendar;
+import org.echoreborn.display.core.weather.WeatherSnapshot;
+import org.echoreborn.display.core.util.Json;
+import java.time.*;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.TimeZone;
 
 /**
@@ -31,6 +36,8 @@ public final class RenderPreviews {
     static final class FakeHost implements AppUi.Host {
         long now;
         boolean spanish;
+        WeatherSnapshot forecast;
+        @Override public WeatherSnapshot weather(){return forecast;}
         FakeHost(long now) { this.now = now; }
         @Override public long now() { return now; }
         @Override public void timersChanged() { }
@@ -108,9 +115,28 @@ public final class RenderPreviews {
         return ui;
     }
 
+    static WeatherSnapshot example(long now){
+        LocalDateTime time=Instant.ofEpochMilli(now).atZone(ZoneId.of("Europe/London")).toLocalDateTime();
+        List<Object> ht=new ArrayList<>(),dt=new ArrayList<>();
+        for(int i=1;i<=6;i++)ht.add(time.withMinute(0).withSecond(0).plusHours(i).toString());
+        for(int i=0;i<7;i++)dt.add(time.toLocalDate().plusDays(i).toString());
+        return WeatherSnapshot.parse(Json.o("ok",true,"location","Exampletown, UK","timezone","Europe/London",
+                "current",Json.o("temperature_2m",8,"apparent_temperature",5,"wind_speed_10m",11,"weather_code",2,"is_day",1),
+                "hourly",Json.o("time",ht,"temperature_2m",Json.a(8,7,6,5,5,4),"weather_code",Json.a(2,3,61,61,3,0),"precipitation_probability",Json.a(15,35,80,75,20,10),"is_day",Json.a(1,1,0,0,0,0)),
+                "daily",Json.o("time",dt,"temperature_2m_min",Json.a(4,3,2,1,2,5,6),"temperature_2m_max",Json.a(9,8,7,7,8,10,11),"weather_code",Json.a(2,61,3,0,3,80,61),"precipitation_probability_max",Json.a(80,90,20,5,30,65,80)),
+                "next_hour_rain_intervals",Json.a(Json.o("value",0),Json.o("value",0),Json.o("value",0),Json.o("value",0))),now);
+    }
     void run() throws Exception {
         outDir.mkdirs();
         int W = 960, H = 480;
+
+        FakeHost wh=new FakeHost(at(13,5));wh.forecast=example(wh.now);
+        AppUi forecast=ui(wh,false);
+        render("16-weather-example-home",forecast,W,H);
+        forecast.show(AppUi.Screen.WEATHER);
+        render("16-weather-example-day",forecast,W,H);
+        wh.spanish=true;
+        render("16-weather-example-spanish",forecast,W,H);
 
         // Home in each automatic theme, at times inside each schedule band.
         int[][] times = {{7, 42}, {13, 5}, {19, 30}, {23, 48}};

@@ -10,7 +10,7 @@ import java.time.*;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 
-/** On-demand town-level weather/time. No GPS, API key, background requests or location history. */
+/** Town-level weather/time with bounded shared cache. No GPS, API key or location history. */
 public final class LocalInfo {
     public interface Fetch { Object get(String url) throws IOException; }
     private static final int MAX_BYTES=128*1024;
@@ -161,21 +161,22 @@ public final class LocalInfo {
                     "local_time",local.format(DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss XXX")));
             if("get_local_time".equals(action))return result;
             String key=p.lat+","+p.lon;
-            Object data=null;
-            synchronized(forecasts){Cached<Object> c=forecasts.get(key);if(c!=null&&c.fresh(now,WEATHER_TTL))data=c.value;}
+            Object data=null;long fetchedAt=now;
+            synchronized(forecasts){Cached<Object> c=forecasts.get(key);if(c!=null&&c.fresh(now,WEATHER_TTL)){data=c.value;fetchedAt=c.when;}}
             if(data==null){
                 data=fetch.get("https://api.open-meteo.com/v1/forecast?latitude="+p.lat+"&longitude="+p.lon
-                        +"&current=temperature_2m,apparent_temperature,weather_code,precipitation,wind_speed_10m"
-                        +"&hourly=precipitation_probability,temperature_2m,weather_code"
+                        +"&current=temperature_2m,apparent_temperature,weather_code,precipitation,wind_speed_10m,is_day"
+                        +"&hourly=precipitation_probability,temperature_2m,weather_code,is_day"
                         +"&minutely_15=rain&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,precipitation_probability_max"
-                        +"&timezone="+enc(p.zone)+"&wind_speed_unit=mph&forecast_days=3");
+                        +"&timezone="+enc(p.zone)+"&wind_speed_unit=mph&forecast_days=7&temperature_unit=celsius");
                 if(Json.obj(Json.path(data,"current"))==null||Json.path(data,"current","temperature_2m")==null)
                     return error("Weather provider returned no current forecast.");
                 synchronized(forecasts){forecasts.put(key,new Cached<>(now,data));}
             }
             result.put("source","Open-Meteo model forecast (not a live observation or rain radar)");
             result.put("current",Json.path(data,"current"));result.put("current_units",Json.path(data,"current_units"));
-            result.put("daily",Json.path(data,"daily"));result.put("daily_units",Json.path(data,"daily_units"));
+            result.put("daily",Json.path(data,"daily"));
+            if("get_weather_display".equals(action)){result.put("hourly",Json.path(data,"hourly"));result.put("fetched_at",fetchedAt);}result.put("daily_units",Json.path(data,"daily_units"));
             // Rain is a preceding 15-minute accumulation, not a guarantee of rain.
             result.put("next_hour_rain_intervals",intervals(data,"minutely_15","rain",local,60));
             result.put("next_6h_precipitation_probability_intervals",intervals(data,"hourly","precipitation_probability",local,360));

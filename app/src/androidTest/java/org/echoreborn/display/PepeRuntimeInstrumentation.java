@@ -36,10 +36,19 @@ public final class PepeRuntimeInstrumentation extends Instrumentation {
             }
             // Reopen to catch native resource leaks/invalid model lifetime on repeat setup.
             try(PepeDetector detector=new PepeDetector(getTargetContext(),2)){
-                detector.accept(new short[PepeDetector.FRAME]);
-                if(!Float.isFinite(detector.score()))throw new AssertionError("second open score");
+                short[] silence=new short[PepeDetector.FRAME];
+                float baseline=Float.NaN;
+                for(int cycle=0;cycle<12;cycle++){
+                    detector.resetForWake();
+                    for(int i=0;i<12;i++){
+                        if(detector.accept(silence))throw new AssertionError("false wake on silence cycle "+cycle);
+                    }
+                    if(!Float.isFinite(detector.score()))throw new AssertionError("warm reset score");
+                    if(cycle==0)baseline=detector.score();
+                    else if(Math.abs(baseline-detector.score())>.0001f)throw new AssertionError("inconsistent reset");
+                }
             }
-            result.putString("stream","PEPE_RUNTIME_PASS: "+frames+" PCM frames; max score drift "+maxDiff+"; reopen passed");
+            result.putString("stream","PEPE_RUNTIME_PASS: "+frames+" PCM frames; max score drift "+maxDiff+"; reopen and 12 warm resets passed");
             finish(Activity.RESULT_OK,result);
         }catch(Throwable e){
             android.util.Log.e("PepeRuntimeTest","Runtime failure",e);

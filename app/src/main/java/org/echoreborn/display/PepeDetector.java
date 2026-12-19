@@ -16,6 +16,7 @@ final class PepeDetector implements AutoCloseable {
     private final float[] previous=new float[480], history=new float[76*32], features=new float[8*96], weights=new float[8*96];
     private final float intercept, threshold;
     private int frames, consecutive;
+    private float[] warmHistory, warmFeatures;
     private float score;
     private static ByteBuffer buffer(int n){return ByteBuffer.allocateDirect(n*4).order(ByteOrder.nativeOrder());}
     private static ByteBuffer asset(Context c,String name) throws IOException {
@@ -68,6 +69,18 @@ final class PepeDetector implements AutoCloseable {
         if(++frames<10){consecutive=0;return false;}
         if(score>=threshold)consecutive++;else consecutive=0;
         return consecutive==2;
+    }
+    /** Precompute neutral history once, then reset without a cold 800ms recognition gap. */
+    void resetForWake(){
+        if(warmHistory==null){
+            Arrays.fill(previous,0);Arrays.fill(history,1);Arrays.fill(features,0);frames=consecutive=0;
+            short[] silence=new short[FRAME];
+            for(int i=0;i<24;i++)accept(silence);
+            warmHistory=history.clone();warmFeatures=features.clone();
+        }
+        Arrays.fill(previous,0);System.arraycopy(warmHistory,0,history,0,history.length);
+        System.arraycopy(warmFeatures,0,features,0,features.length);
+        frames=10;consecutive=0;score=0;
     }
     float score(){return score;}
     float threshold(){return threshold;}

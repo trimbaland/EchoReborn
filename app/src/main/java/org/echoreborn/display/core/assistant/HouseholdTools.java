@@ -26,6 +26,7 @@ public final class HouseholdTools {
         long now();
         void timersChanged();
         void shoppingChanged();
+        default Map<String,Object> showWeather(){return Json.o("ok",false,"error","Weather screen unavailable");}
         default Map<String,Object> recipeAction(String action) { return Json.o("ok",false,"error","No recipe loaded"); }
     }
 
@@ -73,6 +74,7 @@ public final class HouseholdTools {
                 Json.o("location",str("Empty means local device time, even if no town is saved. Otherwise country or city, optionally region and country separated by commas. Resolve references to earlier cities in the conversation."))),
             fn("get_local_time","Read actual current time from the system clock. Use empty location for here/local time, no town needed. A country name such as UK or Spain or a city is also accepted; only clarify if the tool returns multiple different current times or ambiguity.",
                 Json.o("location",str("Empty means local device time, even if no town is saved. Otherwise country or city, optionally region and country separated by commas."))),
+            fn("show_weather", "Open the local weather forecast screen when the user explicitly asks to see weather on the display; use get_weather for spoken facts.", null),
             fn("set_timer", "Start a countdown timer. Timers ring on the display even if the app is closed.",
                 Json.o("name", str("Short name, e.g. 'pasta', 'oven', 'arroz'. Empty for an unnamed timer."),
                        "duration_seconds", Json.o("type", "INTEGER", "description", "Total length in seconds.")),
@@ -110,6 +112,7 @@ public final class HouseholdTools {
         if (args == null) args = Json.o();
         try {
             switch (name) {
+                case "show_weather": return h.showWeather();
                 case "set_timer": return setTimer(args);
                 case "list_timers": return listTimers();
                 case "cancel_timer":

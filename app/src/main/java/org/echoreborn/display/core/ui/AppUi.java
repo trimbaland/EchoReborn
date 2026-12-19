@@ -10,6 +10,10 @@ import org.echoreborn.display.core.home.LightPort;
 import org.echoreborn.display.core.recipe.Recipe;
 import org.echoreborn.display.core.recipe.CookSession;
 import org.echoreborn.display.core.util.Json;
+import org.echoreborn.display.core.weather.WeatherSnapshot;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.Map;
 import org.echoreborn.display.core.settings.Settings;
 import org.echoreborn.display.core.shopping.ShoppingList;
@@ -60,6 +64,9 @@ public final class AppUi {
         /** Opens secure entry for the Gemini API key. */
         void editGeminiKey();
         default String wakeStatus() { return "Off"; }
+        default WeatherSnapshot weather(){return null;}
+        default String weatherStatus(){return "";}
+        default void refreshWeather(boolean force){}
         default void configureWake() {}
         default void receiveRecipe() {}
         default void recipeChanged(Recipe r,int index) {}
@@ -70,7 +77,7 @@ public final class AppUi {
 
     public interface TextCallback { void onText(String text); }
 
-    public enum Screen { HOME, TIMERS, NEW_TIMER, SHOPPING, SETTINGS, MUSIC, LIGHTS, VOICE, RECIPE }
+    public enum Screen { HOME, TIMERS, NEW_TIMER, SHOPPING, SETTINGS, MUSIC, LIGHTS, VOICE, RECIPE, WEATHER }
 
     // ------------------------------------------------------------------ state
 
@@ -177,6 +184,7 @@ public final class AppUi {
             @Override public TimerBook timers() { return timers; }
             @Override public ShoppingList shopping() { return shopping; }
             @Override public MusicPort music() { return music; }
+            @Override public Map<String,Object> showWeather(){show(Screen.WEATHER);return Json.o("ok",true);}
             @Override public Map<String,Object> recipeAction(String action) { return AppUi.this.recipeAction(action); }
             @Override public long now() { return host.now(); }
             @Override public void timersChanged() { host.timersChanged(); host.requestRedraw(); }
@@ -208,6 +216,7 @@ public final class AppUi {
         if (s != Screen.MUSIC) { lyricsMode = false; music.setLyricsVisible(false); }
         screen = s;
         if (s == Screen.LIGHTS) lights.refresh();
+        if (s == Screen.WEATHER) host.refreshWeather(false);
         scroll[s.ordinal()] = 0;
         lastInteraction = host.now();
         displayActivity();
@@ -457,6 +466,7 @@ public final class AppUi {
                 case LIGHTS: drawLights(p, c); break;
                 case VOICE: drawVoice(p, c); break;
                 case RECIPE: drawRecipe(p,c); break;
+                case WEATHER: drawWeather(p,c); break;
             }
             if (overlayVisible || voiceActive()) drawPepe(p);
         }
@@ -623,7 +633,7 @@ public final class AppUi {
         // Date and clock, left.
         p.text(dateText(now), PAD + 4, 108, 27, Painter.Weight.REGULAR, c.accent, Painter.LEFT, 0.02f);
         String[] tp = timeParts(now);
-        float maxClockW = W * 0.58f;
+        float maxClockW = W * 0.53f;
         float size = Draw.shrinkToFit(p, tp[0], 212, Painter.Weight.LIGHT, -0.01f, maxClockW, 120);
         float clockBaseline = 296;
         p.text(tp[0], PAD - size * 0.04f, clockBaseline, size, Painter.Weight.LIGHT, c.text, Painter.LEFT, -0.01f);
@@ -633,7 +643,7 @@ public final class AppUi {
         }
         hitPlain(0, 120, W * 0.6f, 320, () -> { /* tapping the clock just wakes */ });
 
-        // Right column: active timers (weather joins this column in phase 3).
+        // Right column: active timers take priority; otherwise current local weather.
         List<NamedTimer> active = new ArrayList<>();
         for (NamedTimer tm : timers.sorted(now)) if (tm.state != NamedTimer.State.DONE) active.add(tm);
         if (!active.isEmpty()) {
@@ -654,29 +664,29 @@ public final class AppUi {
                 p.text("+" + (active.size() - shown), W - PAD, y - 104, 23, Painter.Weight.MEDIUM, c.accent, Painter.RIGHT, 0.02f);
             }
             hitPlain(x - 24, 110, W, 330, () -> show(Screen.TIMERS));
-        }
+        } else drawHomeWeather(p,c);
 
         drawNav(p, c);
     }
 
     private void drawNav(Painter p, Palette c) {
         I18n t = i18n();
-        String[] labels = {t.music, t.lights, t.ask, t.timers, t.list, t.spanish ? "Recetas" : "Cook"};
-        Icons.Icon[] icons = {Icons.Icon.MUSIC, Icons.Icon.BULB, Icons.Icon.MIC, Icons.Icon.TIMER, Icons.Icon.LIST, Icons.Icon.BOOK};
-        Screen[] dest = {Screen.MUSIC, Screen.LIGHTS, Screen.VOICE, Screen.TIMERS, Screen.SHOPPING, Screen.RECIPE};
+        String[] labels = {t.music, t.lights, t.spanish?"Tiempo":"Weather", t.ask, t.timers, t.list, t.spanish ? "Recetas" : "Cook"};
+        Icons.Icon[] icons = {Icons.Icon.MUSIC, Icons.Icon.BULB, Icons.Icon.SUN, Icons.Icon.MIC, Icons.Icon.TIMER, Icons.Icon.LIST, Icons.Icon.BOOK};
+        Screen[] dest = {Screen.MUSIC, Screen.LIGHTS, Screen.WEATHER, Screen.VOICE, Screen.TIMERS, Screen.SHOPPING, Screen.RECIPE};
         float span = W - 2 * (PAD - 16), cell = span / labels.length;
         float iconY = 392, labelY = 446;
         for (int i = 0; i < labels.length; i++) {
             float cx = PAD - 16 + cell * (i + 0.5f);
             float l = cx - cell / 2 + 6, r = cx + cell / 2 - 6;
             pressedBg(p, c, l, 346, r, 468, 24);
-            boolean mic = i == 2;
+            boolean mic = dest[i] == Screen.VOICE;
             int iconColor = c.text;
             if (mic) {
                 p.circle(cx, iconY, 33, 1.6f, c.accent);
                 Icons.draw(p, icons[i], cx, iconY, 32, 2.2f, iconColor);
             } else {
-                boolean live = i == 3 && timers.anyRunning();
+                boolean live = dest[i] == Screen.TIMERS && timers.anyRunning();
                 Icons.draw(p, icons[i], cx, iconY, 34, 2.1f, live ? c.amber : iconColor);
             }
             String label = Draw.fit(p, labels[i], 20, Painter.Weight.REGULAR, 0.03f, cell - 12);
@@ -684,6 +694,94 @@ public final class AppUi {
             final Screen d = dest[i];
             hitPlain(l, 346, r, 468, mic ? this::talk : () -> show(d));
         }
+    }
+
+    // ---- local weather (home tile + dedicated landscape forecast)
+    private String weatherStatusText(){
+        boolean es=i18n().spanish;String s=host.weatherStatus();
+        if("Loading".equals(s))return es?"Actualizando…":"Updating…";
+        if("Set home town".equals(s))return es?"Elige tu localidad":"Set home town";
+        if("Weather unavailable".equals(s))return es?"Sin conexión":"Weather unavailable";
+        return s.isEmpty()?(es?"Sin datos":"No forecast yet"):s;
+    }
+    private void drawHomeWeather(Painter p,Palette c){
+        WeatherSnapshot w=host.weather();boolean es=i18n().spanish;
+        float x=W*.69f,r=W-PAD;
+        hitPlain(x-12,112,W,330,()->show(Screen.WEATHER));
+        if(w==null){
+            Icons.draw(p,Icons.Icon.SUN,x+20,159,37,2,c.accent);
+            p.text(es?"Tiempo":"Weather",x,216,25,Painter.Weight.REGULAR,c.text,Painter.LEFT,0);
+            p.text(Draw.fit(p,weatherStatusText(),19,Painter.Weight.REGULAR,0,r-x),x,248,19,Painter.Weight.REGULAR,c.muted,Painter.LEFT,0);return;
+        }
+        p.text(Draw.fit(p,w.shortTown(),23,Painter.Weight.REGULAR,0,r-x),x,145,23,Painter.Weight.REGULAR,c.accent,Painter.LEFT,0);
+        WeatherIcons.draw(p,w.code,Integer.valueOf(0).equals(w.isDay),r-28,195,56,c.muted,c.amber);
+        p.text(WeatherSnapshot.degrees(w.temperature),x,229,76,Painter.Weight.LIGHT,c.text,Painter.LEFT,-0.02f);
+        p.text(Draw.fit(p,WeatherSnapshot.condition(w.code,es),24,Painter.Weight.REGULAR,0,r-x),x,263,24,Painter.Weight.REGULAR,c.text,Painter.LEFT,0);
+        String sub=host.now()-w.fetchedAt>60*60_000L?(es?"Datos antiguos":"Last forecast"):(w.feels==null?"":(es?"Sensación ":"Feels like ")+WeatherSnapshot.degrees(w.feels));
+        p.text(sub,x,292,19,Painter.Weight.REGULAR,c.muted,Painter.LEFT,0);
+    }
+    private void drawWeather(Painter p,Palette c){
+        boolean es=i18n().spanish;WeatherSnapshot w=host.weather();
+        float right=header(p,c,es?"Tiempo":"Weather",null,Screen.HOME);
+        String place=w!=null?w.shortTown():settings.homeTown;
+        if(!place.isEmpty()){
+            int comma=place.indexOf(',');if(comma>=0)place=place.substring(0,comma);
+            p.text(Draw.fit(p,place,23,Painter.Weight.REGULAR,0,Math.max(100,right-320)),es?225:245,66,23,Painter.Weight.REGULAR,c.accent,Painter.LEFT,0);
+        }
+        if(w==null){
+            Icons.draw(p,Icons.Icon.SUN,W/2,185,62,2,c.accent);
+            p.text(weatherStatusText(),W/2,253,31,Painter.Weight.REGULAR,c.text,Painter.CENTER,0);
+            if(settings.homeTown.isEmpty())pill(p,c,W/2-142,285,W/2+142,348,es?"Configurar localidad":"Set home town",null,PillStyle.OUTLINE,c.accent,()->show(Screen.SETTINGS));
+            else pill(p,c,W/2-90,285,W/2+90,348,es?"Actualizar":"Refresh",null,PillStyle.OUTLINE,c.accent,()->host.refreshWeather(true));
+            return;
+        }
+        float l=PAD-5,split=W*.53f,r=W-PAD+6,lr=split-24;
+        // Current conditions; compact but large enough for a 5-inch landscape display.
+        p.text(es?"AHORA":"NOW",l,110,18,Painter.Weight.MEDIUM,c.accent,Painter.LEFT,.06f);
+        p.text(WeatherSnapshot.degrees(w.temperature),l-3,192,93,Painter.Weight.LIGHT,c.text,Painter.LEFT,-.025f);
+        WeatherIcons.draw(p,w.code,Integer.valueOf(0).equals(w.isDay),lr-51,154,94,c.muted,c.amber);
+        p.text(Draw.fit(p,WeatherSnapshot.condition(w.code,es),27,Painter.Weight.REGULAR,0,lr-l),l,227,27,Painter.Weight.REGULAR,c.text,Painter.LEFT,0);
+        String details=(es?"Sensación ":"Feels like ")+WeatherSnapshot.degrees(w.feels)
+                +(w.wind==null?"":("  ·  "+Math.round(w.wind)+" mph"));
+        p.text(Draw.fit(p,details,21,Painter.Weight.REGULAR,0,lr-l),l,258,21,Painter.Weight.REGULAR,c.muted,Painter.LEFT,0);
+        String rain=!w.rainComplete?(es?"Lluvia próxima hora: sin datos":"Next hour rain: unavailable"):
+                w.nextHourRain>0?(es?"Posible lluvia en la próxima hora":"Rain possible in the next hour"):(es?"Sin lluvia prevista próxima hora":"No rain forecast next hour");
+        p.text(Draw.fit(p,rain,20,Painter.Weight.MEDIUM,0,lr-l),l,290,20,Painter.Weight.MEDIUM,c.accent,Painter.LEFT,0);
+        p.line(l,306,lr,306,1,c.hairline);
+        p.text(es?"PRÓXIMAS HORAS · PRECIP. %":"NEXT HOURS · PRECIP. %",l,331,17,Painter.Weight.MEDIUM,c.accent,Painter.LEFT,.04f);
+        float cell=(lr-l)/6;
+        if(w.hours.isEmpty())p.text(es?"Sin previsión por hora":"Hourly forecast unavailable",l,385,22,Painter.Weight.REGULAR,c.muted,Painter.LEFT,0);
+        for(int i=0;i<w.hours.size();i++){
+            WeatherSnapshot.Hour h=w.hours.get(i);float cx=l+cell*(i+.5f);
+            String time=h.time.format(DateTimeFormatter.ofPattern(host.systemUses24h()?"HH:mm":"h a",es?new Locale("es","ES"):Locale.UK)).toLowerCase(es?new Locale("es","ES"):Locale.UK);
+            p.text(Draw.fit(p,time,17,Painter.Weight.REGULAR,0,cell-3),cx,359,17,Painter.Weight.REGULAR,c.muted,Painter.CENTER,0);
+            WeatherIcons.draw(p,h.code,Integer.valueOf(0).equals(h.isDay),cx,382,34,c.muted,c.amber);
+            p.text(WeatherSnapshot.degrees(h.temperature),cx,418,23,Painter.Weight.MEDIUM,c.text,Painter.CENTER,0);
+            p.text(WeatherSnapshot.percent(h.chance),cx,441,16,Painter.Weight.REGULAR,c.accent,Painter.CENTER,0);
+        }
+        p.line(split,104,split,446,1,c.hairline);
+        // Seven-day forecast, with comparable temperature ranges and chance of precipitation.
+        float dx=split+20;float span=r-dx;
+        p.text(es?"7 DÍAS":"7 DAYS",dx,110,18,Painter.Weight.MEDIUM,c.accent,Painter.LEFT,.06f);
+        p.text(es?"Mín / Máx":"Low / High",r-72,110,15,Painter.Weight.REGULAR,c.muted,Painter.RIGHT,0);
+        p.text("Prec. %",r,110,15,Painter.Weight.REGULAR,c.muted,Painter.RIGHT,0);
+        if(w.days.isEmpty())p.text(es?"Sin previsión diaria":"Daily forecast unavailable",dx,163,22,Painter.Weight.REGULAR,c.muted,Painter.LEFT,0);
+        for(int i=0;i<w.days.size();i++){
+            WeatherSnapshot.Day d=w.days.get(i);float y=151+i*42;
+            boolean today=d.date.equals(Instant.ofEpochMilli(host.now()).atZone(ZoneId.of(w.zone)).toLocalDate());
+            String day=today?(es?"Hoy":"Today"):d.date.format(DateTimeFormatter.ofPattern("EEE",es?new Locale("es","ES"):Locale.UK));
+            p.text(day,dx,y,22,Painter.Weight.REGULAR,c.text,Painter.LEFT,0);
+            WeatherIcons.draw(p,d.code,false,dx+span*.34f,y-7,31,c.muted,c.amber);
+            p.text(WeatherSnapshot.degrees(d.low),dx+span*.60f,y,22,Painter.Weight.REGULAR,c.muted,Painter.RIGHT,0);
+            p.text(WeatherSnapshot.degrees(d.high),dx+span*.78f,y,22,Painter.Weight.MEDIUM,c.text,Painter.RIGHT,0);
+            p.text(WeatherSnapshot.percent(d.chance),r,y,18,Painter.Weight.REGULAR,c.accent,Painter.RIGHT,0);
+            if(i<w.days.size()-1)p.line(dx,y+14,r,y+14,.8f,c.hairline);
+        }
+        String clock=Instant.ofEpochMilli(w.fetchedAt).atZone(ZoneId.of(w.zone)).format(DateTimeFormatter.ofPattern("HH:mm"));
+        boolean old=host.now()-w.fetchedAt>60*60_000L||"Weather unavailable".equals(host.weatherStatus());
+        String updated=(old?(es?"Última previsión ":"Last forecast "):(es?"Actualizado ":"Updated "))+clock+" · Open-Meteo";
+        p.text(Draw.fit(p,updated,15,Painter.Weight.REGULAR,0,r-dx),dx,464,15,Painter.Weight.REGULAR,c.muted,Painter.LEFT,0);
+        hitPlain(dx,446,r,480,()->host.refreshWeather(true));
     }
 
     // ---- timers
