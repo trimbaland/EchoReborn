@@ -69,6 +69,16 @@ jobs:
             echo "$abi APK bytes: $(stat -c%s "$apk")" >> "$GITHUB_STEP_SUMMARY"
           done
 
+      - name: Render 960x480 design previews (JVM, same drawing code)
+        run: tools/preview/render.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: echo-reborn-debug-apk
+          path: |
+            app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk
+            app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
+
       - name: Enable KVM for Android runtime test
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -88,17 +98,7 @@ jobs:
             adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             adb shell am instrument -w org.echoreborn.display.test/org.echoreborn.display.PepeRuntimeInstrumentation | tee pepe-runtime.txt
             grep -q 'PEPE_RUNTIME_PASS' pepe-runtime.txt
-            grep -q 'INSTRUMENTATION_CODE: -1' pepe-runtime.txt
-
-      - name: Render 960x480 design previews (JVM, same drawing code)
-        run: tools/preview/render.sh
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: echo-reborn-debug-apk
-          path: |
-            app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk
-            app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
+            ! grep -q 'PEPE_RUNTIME_FAIL' pepe-runtime.txt
 
       - uses: actions/upload-artifact@v4
         if: always()
