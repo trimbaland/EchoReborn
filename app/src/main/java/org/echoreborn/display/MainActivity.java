@@ -79,7 +79,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         catch(IllegalArgumentException ignored){}
         view = new DisplayView(this);
         view.bind(ui, this);
-        music = new SpotifyMusic(this, this::requestRedraw);
+        music = new SpotifyMusic(this, this::requestRedraw,this::configureSpotify,this::chooseSpotifyPlayer);
         ui.setMusic(music);
         lights = new HomeAssistantLights(this, this::requestRedraw, this::configureLights);
         ui.setLights(lights);
@@ -93,7 +93,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         setContentView(view, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         handleDebugExtras(getIntent());
-        handleRecipeShare(getIntent());
+        if(!music.account.callback(getIntent().getData()))handleRecipeShare(getIntent());
     }
 
     @Override
@@ -101,7 +101,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         super.onNewIntent(intent);
         setIntent(intent);
         handleDebugExtras(intent);
-        handleRecipeShare(intent);
+        if(!music.account.callback(intent.getData()))handleRecipeShare(intent);
     }
 
     @Override
@@ -230,6 +230,41 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         showTextDialog(title, hint, initial, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, cb);
     }
 
+    private void configureSpotify(){
+        boolean es=ui.i18n().spanish;
+        if(music.account.connected()){
+            new AlertDialog.Builder(this).setTitle("Spotify")
+                .setItems(new String[]{es?"Elegir reproductor":"Choose player",es?"Actualizar biblioteca":"Refresh library",es?"Desconectar cuenta":"Disconnect account"},
+                    (d,which)->{if(which==0)chooseSpotifyPlayer();else if(which==1)music.account.loadLibrary(true);else music.account.disconnect();}).show();
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle(es?"Conectar Spotify":"Connect Spotify")
+            .setMessage(es?"Necesitas Premium y un Client ID de Spotify Developer. Añade esta URI de redirección:\n"+org.echoreborn.display.core.music.SpotifyProtocol.REDIRECT:
+                "One-time setup: use a Spotify Premium developer account, create a Web API app, register this redirect URI, then enter its Client ID. No password or client secret needed.\n"+org.echoreborn.display.core.music.SpotifyProtocol.REDIRECT)
+            .setPositiveButton(es?"Introducir ID":"Enter Client ID",(d,w)->showTextDialog("Spotify Client ID","32-character Client ID",music.account.clientId(),InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,music.account::authorize))
+            .setNegativeButton(es?"Cancelar":"Cancel",null).show();
+    }
+    private void chooseSpotifyPlayer(){
+        music.account.findDevices(error->{
+            if(isFinishing()||isDestroyed())return;
+            if(!error.isEmpty()){new AlertDialog.Builder(this).setMessage(error).setPositiveButton("OK",null).show();return;}
+            java.util.List<org.echoreborn.display.core.music.SpotifyProtocol.Device> players=music.account.devices();
+            String[] labels=new String[players.size()];
+            for(int i=0;i<labels.length;i++)labels[i]=players.get(i).name+" · "+players.get(i).type;
+            new AlertDialog.Builder(this).setTitle("Select this Echo's Spotify player").setItems(labels,(d,i)->music.account.selectDevice(players.get(i))).setNegativeButton("Cancel",null).show();
+        });
+    }
+    private boolean installed(String packageName){
+        try{return getPackageManager().getApplicationInfo(packageName,0).enabled;}
+        catch(android.content.pm.PackageManager.NameNotFoundException e){return false;}
+    }
+    @Override public void checkHomeCompatibility(){
+        boolean services=installed("com.google.android.gms"),store=installed("com.android.vending"),home=installed("com.google.android.apps.chromecast.app");
+        boolean browser=new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://accounts.google.com/")).resolveActivity(getPackageManager())!=null;
+        String msg="Android "+android.os.Build.VERSION.RELEASE+" (API "+android.os.Build.VERSION.SDK_INT+")\nGoogle Play services: "+(services?"installed":"not detected")+"\nGoogle Play Store: "+(store?"installed":"not detected")+"\nGoogle Home: "+(home?"installed":"not detected")+"\nBrowser: "+(browser?"available":"not detected")+"\nSpotify: "+(music.available()?"installed":"not detected")+"\n\n"+(services?"Google services are present; Google Home authorization and supported lights must still be tested.":"Direct Google Home SDK needs working Google Play services. Simply installing the Google Home APK is not enough.");
+        new AlertDialog.Builder(this).setTitle("Echo compatibility").setMessage(msg).setPositiveButton("OK",null).show();
+    }
+
     @Override public String geminiKeyStatus() { return store.geminiKeyHint(); }
 
     @Override
@@ -273,7 +308,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
             requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},REQUEST_WAKE_MIC);return;
         }
-        String instruction=es?"Di Pepe (peh-peh) desde tu distancia habitual.":"Say Pepe (peh-peh) from your usual distance.";
+        String instruction=es?"Prueba “Pepe”, “Hola Pepe” y “Oye Pepe” desde tu distancia habitual.":"Try “Pepe”, “Hey Pepe” and “Hi Pepe” from your usual distance.";
         AlertDialog test=new AlertDialog.Builder(this).setTitle(es?"Probar Pepe":"Test Pepe")
             .setMessage(instruction+"\n\n"+(es?"Preparando…":"Preparing…"))
             .setNegativeButton(es?"Cerrar":"Close",(d,w)->wake.disarm()).create();

@@ -23,6 +23,7 @@ public final class HouseholdTools {
         TimerBook timers();
         ShoppingList shopping();
         MusicPort music();
+        default org.echoreborn.display.core.home.LightPort lights(){return org.echoreborn.display.core.home.LightPort.NONE;}
         long now();
         void timersChanged();
         void shoppingChanged();
@@ -34,9 +35,13 @@ public final class HouseholdTools {
     private final org.echoreborn.display.core.weather.LocalInfo localInfo;
     private final String homeTown;
 
-    public boolean isLookup(String name) { return "get_weather".equals(name)||"get_local_time".equals(name); }
+    public boolean isLookup(String name) { return "get_weather".equals(name)||"get_local_time".equals(name)||"set_light".equals(name); }
     /** Network lookups must be executed off the UI thread. */
     public Map<String,Object> lookup(String name, Map<String,Object> args, long now) {
+        if("set_light".equals(name)){
+            if(args==null||!(args.get("on") instanceof Boolean))return error("Specify on or off.");
+            return h.lights().voiceSet(s(args,"name"),Boolean.TRUE.equals(args.get("on")));
+        }
         if(localInfo==null)return error("Location service unavailable.");
         return localInfo.lookup(name,args==null?"":s(args,"location"),homeTown,now);
     }
@@ -74,6 +79,8 @@ public final class HouseholdTools {
                 Json.o("location",str("Empty means local device time, even if no town is saved. Otherwise country or city, optionally region and country separated by commas. Resolve references to earlier cities in the conversation."))),
             fn("get_local_time","Read actual current time from the system clock. Use empty location for here/local time, no town needed. A country name such as UK or Spain or a city is also accepted; only clarify if the tool returns multiple different current times or ambiguity.",
                 Json.o("location",str("Empty means local device time, even if no town is saved. Otherwise country or city, optionally region and country separated by commas."))),
+            fn("set_light","Switch a specifically named connected light or room light group on/off. Only report success if confirmed. If unavailable, ask the user to check Lights.",
+                Json.o("name",str("Exact light or room group name as spoken"),"on",Json.o("type","BOOLEAN")),"name","on"),
             fn("show_weather", "Open the local weather forecast screen when the user explicitly asks to see weather on the display; use get_weather for spoken facts.", null),
             fn("set_timer", "Start a countdown timer. Timers ring on the display even if the app is closed.",
                 Json.o("name", str("Short name, e.g. 'pasta', 'oven', 'arroz'. Empty for an unnamed timer."),
@@ -233,13 +240,13 @@ public final class HouseholdTools {
 
     private Map<String, Object> playSong(Map<String, Object> a) {
         MusicPort m = h.music();
-        if (!m.available()) return error("No music app is installed on the display. Spotify (free) is needed.");
+        if (!m.available()) return error("No Spotify player is installed on the display. Install the official app first.");
         String title = s(a, "title");
         if (title.isEmpty()) return error("title is required");
         boolean ok = m.playSong(title, s(a, "artist"));
         return ok ? Json.o("ok", true, "requested", m.lastRequest(),
-                        "note", "The background player accepted the request; playback is not confirmed.")
-                  : error("Direct song requests are not supported by this Spotify session.");
+                        "note", "The request was queued. Playback is not confirmed.")
+                  : error("Direct song requests are unavailable. Connect Spotify and select the Echo player in Music.");
     }
 
     private Map<String, Object> controlMusic(Map<String, Object> a) {

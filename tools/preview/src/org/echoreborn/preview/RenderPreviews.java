@@ -4,6 +4,7 @@ import org.echoreborn.display.core.assistant.LiveSession;
 import org.echoreborn.display.core.assistant.VoicePort;
 import org.echoreborn.display.core.music.MusicPort;
 import org.echoreborn.display.core.music.TrackState;
+import org.echoreborn.display.core.music.SpotifyProtocol;
 import org.echoreborn.display.core.home.LightPort;
 import org.echoreborn.display.core.settings.Settings;
 import org.echoreborn.display.core.shopping.ShoppingList;
@@ -66,7 +67,7 @@ public final class RenderPreviews {
         @Override public void sendText(String text) { }
     }
 
-    static final class FakeMusic implements MusicPort {
+    static class FakeMusic implements MusicPort {
         String last = "";
         @Override public TrackState track(){return new TrackState("Evening Light","Demo artist","Demo album",220000,76000,true,false);}
         @Override public boolean available() { return true; }
@@ -137,6 +138,24 @@ public final class RenderPreviews {
         render("16-weather-example-day",forecast,W,H);
         wh.spanish=true;
         render("16-weather-example-spanish",forecast,W,H);
+
+        AppUi library=ui(new FakeHost(at(13,5)),false);
+        library.setMusic(new FakeMusic(){
+            @Override public TrackState track(){return TrackState.EMPTY;}
+            @Override public boolean accountConnected(){return true;}
+            @Override public String playerName(){return "Kitchen display";}
+            @Override public List<SpotifyProtocol.Item> recent(){
+                return SpotifyProtocol.items(Json.o("items",Json.a(
+                    Json.o("track",Json.o("uri","spotify:track:AAAAAAAAAAAAAAAAAAAAAA","name","Example track","artists",Json.a(Json.o("name","Demo artist")))),
+                    Json.o("track",Json.o("uri","spotify:track:BBBBBBBBBBBBBBBBBBBBBB","name","Morning instrumental","artists",Json.a(Json.o("name","Demo artist")))),
+                    Json.o("track",Json.o("uri","spotify:track:CCCCCCCCCCCCCCCCCCCCCC","name","Kitchen playlist song","artists",Json.a(Json.o("name","Demo artist")))))),"recent",3);
+            }
+        });
+        library.show(AppUi.Screen.MUSIC);
+        render("17-music-library-example",library,W,H);
+        AppUi compatibility=ui(new FakeHost(at(13,5)),false);
+        compatibility.show(AppUi.Screen.LIGHTS);
+        render("17-home-compatibility",compatibility,W,H);
 
         // Home in each automatic theme, at times inside each schedule band.
         int[][] times = {{7, 42}, {13, 5}, {19, 30}, {23, 48}};

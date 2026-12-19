@@ -5,6 +5,7 @@ import org.echoreborn.display.core.assistant.LiveSession;
 import org.echoreborn.display.core.assistant.VoicePort;
 import org.echoreborn.display.core.music.MusicPort;
 import org.echoreborn.display.core.music.TrackState;
+import org.echoreborn.display.core.music.SpotifyProtocol;
 import org.echoreborn.display.core.music.Lrc;
 import org.echoreborn.display.core.home.LightPort;
 import org.echoreborn.display.core.recipe.Recipe;
@@ -68,6 +69,7 @@ public final class AppUi {
         default String weatherStatus(){return "";}
         default void refreshWeather(boolean force){}
         default void configureWake() {}
+        default void checkHomeCompatibility() {}
         default void receiveRecipe() {}
         default void recipeChanged(Recipe r,int index) {}
         default void readRecipe(String text,String language) {}
@@ -87,6 +89,8 @@ public final class AppUi {
     private final Host host;
 
     private Screen screen = Screen.HOME;
+    private boolean libraryMode;
+    private int libraryTab,libraryPage;
     private float W = 960, H = 480;
     private TimeZone timeZone = TimeZone.getDefault();
 
@@ -184,6 +188,7 @@ public final class AppUi {
             @Override public TimerBook timers() { return timers; }
             @Override public ShoppingList shopping() { return shopping; }
             @Override public MusicPort music() { return music; }
+            @Override public LightPort lights(){return lights;}
             @Override public Map<String,Object> showWeather(){show(Screen.WEATHER);return Json.o("ok",true);}
             @Override public Map<String,Object> recipeAction(String action) { return AppUi.this.recipeAction(action); }
             @Override public long now() { return host.now(); }
@@ -213,7 +218,8 @@ public final class AppUi {
 
     public void show(Screen s) {
         if (s != Screen.RECIPE && screen==Screen.RECIPE) { host.releaseRecipeSpeech(); voice.stop(); }
-        if (s != Screen.MUSIC) { lyricsMode = false; music.setLyricsVisible(false); }
+        if (s != Screen.MUSIC) { lyricsMode = false; libraryMode=false; music.setLyricsVisible(false); }
+        if(s==Screen.MUSIC&&music.accountConnected()){libraryMode=!music.track().hasTrack();music.refreshLibrary(false);}
         screen = s;
         if (s == Screen.LIGHTS) lights.refresh();
         if (s == Screen.WEATHER) host.refreshWeather(false);
@@ -1175,9 +1181,11 @@ public final class AppUi {
         if (!lights.configured()) {
             Icons.draw(p,Icons.Icon.BULB,W/2,169,52,2f,c.accent);
             p.text(t.spanish?"Conecta tu hogar":"Connect your home",W/2,248,32,Painter.Weight.LIGHT,c.text,Painter.CENTER,0);
-            p.text(t.spanish?"Tapo y Smart Life mediante Home Assistant":"Tapo and Smart Life via Home Assistant",
+            p.text(t.spanish?"Comprueba la compatibilidad de Google Home":"Check Google Home compatibility",
                     W/2,285,23,Painter.Weight.REGULAR,c.muted,Painter.CENTER,0);
-            pill(p,c,W/2-200,340,W/2+200,408,t.spanish?"Conectar":"Connect Home Assistant",
+            pill(p,c,W/2-220,310,W/2+220,373,t.spanish?"Comprobar dispositivo":"Check this device",
+                    null,PillStyle.FILLED,c.accent,host::checkHomeCompatibility);
+            pill(p,c,W/2-220,390,W/2+220,452,t.spanish?"Home Assistant (opcional)":"Home Assistant (optional)",
                     null,PillStyle.OUTLINE,c.accent,lights::configure);
             return;
         }
@@ -1391,8 +1399,39 @@ public final class AppUi {
         if(!line.isEmpty())out.add(line);return out;
     }
 
+    private void drawMusicLibrary(Painter p,Palette c){
+        boolean es=i18n().spanish;
+        header(p,c,es?"Biblioteca":"Music library","Spotify",Screen.HOME);
+        float r=W-PAD;
+        pill(p,c,PAD,88,PAD+166,144,es?"Recientes":"Recent",null,libraryTab==0?PillStyle.FILLED:PillStyle.OUTLINE,c.accent,()->{libraryTab=0;libraryPage=0;});
+        pill(p,c,PAD+178,88,PAD+350,144,es?"Listas":"Playlists",null,libraryTab==1?PillStyle.FILLED:PillStyle.OUTLINE,c.accent,()->{libraryTab=1;libraryPage=0;});
+        pill(p,c,PAD+362,88,PAD+530,144,es?"Buscar":"Search",null,libraryTab==2?PillStyle.FILLED:PillStyle.OUTLINE,c.accent,()->{
+            libraryTab=2;libraryPage=0;host.requestText(es?"Buscar canción":"Search Spotify",es?"Canción o artista":"Song or artist","",v->{music.searchLibrary(v);host.requestRedraw();});
+        });
+        pill(p,c,r-108,88,r,144,es?"Cuenta":"Account",null,PillStyle.OUTLINE,c.accent,music::connectAccount);
+        String device=music.playerName();
+        p.text(Draw.fit(p,device.isEmpty()?(es?"Elige un reproductor":"Choose this Echo's player"):device,20,Painter.Weight.REGULAR,0,W-2*PAD-210),PAD,172,20,Painter.Weight.REGULAR,c.muted,Painter.LEFT,0);
+        pill(p,c,r-170,151,r,193,es?"Reproductor":"Player",null,PillStyle.OUTLINE,c.accent,music::selectPlayer);
+        List<SpotifyProtocol.Item> items=libraryTab==0?music.recent():libraryTab==1?music.playlists():music.searchResults();
+        int maxPage=Math.max(0,(items.size()-1)/3);libraryPage=Math.min(maxPage,libraryPage);
+        if(items.isEmpty())p.text(music.accountBusy()?(es?"Cargando…":"Loading…"):(es?"Sin resultados":"No items yet"),W/2,272,28,Painter.Weight.REGULAR,c.muted,Painter.CENTER,0);
+        for(int i=0;i<3&&libraryPage*3+i<items.size();i++){
+            SpotifyProtocol.Item item=items.get(libraryPage*3+i);float y=205+i*62;
+            p.fillRoundRect(PAD,y,r,y+56,15,c.surface);
+            p.text(Draw.fit(p,item.title,25,Painter.Weight.MEDIUM,0,r-PAD-64),PAD+16,y+24,25,Painter.Weight.MEDIUM,c.text,Painter.LEFT,0);
+            p.text(Draw.fit(p,item.artist,18,Painter.Weight.REGULAR,0,r-PAD-64),PAD+16,y+46,18,Painter.Weight.REGULAR,c.muted,Painter.LEFT,0);
+            Icons.draw(p,Icons.Icon.PLAY,r-28,y+28,24,2,c.accent);
+            if(!music.accountBusy())hit(PAD,y,r,y+56,15,()->{music.playItem(item);host.requestRedraw();});
+        }
+        if(!music.accountStatus().isEmpty())p.text(Draw.fit(p,music.accountStatus(),17,Painter.Weight.REGULAR,0,W-2*PAD),PAD,411,17,Painter.Weight.REGULAR,c.muted,Painter.LEFT,0);
+        pill(p,c,PAD,425,PAD+234,474,es?"Reproducción":"Now playing",null,PillStyle.OUTLINE,c.accent,()->{libraryMode=false;host.requestRedraw();});
+        if(libraryPage>0)pill(p,c,r-180,425,r-98,474,"‹",null,PillStyle.OUTLINE,c.accent,()->{libraryPage--;});
+        if(libraryPage<maxPage)pill(p,c,r-82,425,r,474,"›",null,PillStyle.OUTLINE,c.accent,()->{libraryPage++;});
+    }
+
     private void drawMusic(Painter p, Palette c) {
         I18n t = i18n();
+        if(music.available()&&music.accountConnected()&&libraryMode){drawMusicLibrary(p,c);return;}
         header(p, c, t.music2, music.available() ? music.appName() : null, Screen.HOME);
         if (!music.available()) {
             Icons.draw(p,Icons.Icon.MUSIC,W/2,165,46,2f,c.accent);
@@ -1411,6 +1450,19 @@ public final class AppUi {
         }
         musicInstallFailed=false;
         TrackState playing = music.track();
+        if(music.accountConnected()&&!playing.hasTrack()){
+            p.text(t.spanish?"No hay reproducción local":"No local playback detected",W/2,182,30,Painter.Weight.REGULAR,c.text,Painter.CENTER,0);
+            if(!music.accountStatus().isEmpty())lyricLine(p,c,music.accountStatus(),222,20,false);
+            pill(p,c,W/2-180,252,W/2+180,312,t.spanish?"Biblioteca":"Your library",null,PillStyle.FILLED,c.accent,()->{libraryMode=true;music.refreshLibrary(false);});
+            pill(p,c,PAD,350,PAD+260,414,t.spanish?"Acceso multimedia":"Enable music access",null,PillStyle.OUTLINE,c.accent,music::requestMediaAccess);
+            pill(p,c,W-PAD-260,350,W-PAD,414,t.spanish?"Abrir Spotify (inicio)":"Spotify setup",null,PillStyle.OUTLINE,c.accent,music::openProviderSetup);
+            return;
+        }
+        if(!music.accountConnected()){
+            pill(p,c,W-PAD-245,90,W-PAD,144,t.spanish?"Conectar cuenta":"Connect account",null,PillStyle.OUTLINE,c.accent,music::connectAccount);
+        }else {
+            pill(p,c,W-PAD-155,90,W-PAD,144,t.spanish?"Biblioteca":"Library",null,PillStyle.OUTLINE,c.accent,()->{libraryMode=true;lyricsMode=false;music.setLyricsVisible(false);music.refreshLibrary(false);});
+        }
         if (!lyricsTrack.equals(playing.signature())) {
             lyricsTrack = playing.signature();
             scroll[Screen.MUSIC.ordinal()] = 0;

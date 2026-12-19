@@ -6,6 +6,19 @@ package org.echoreborn.display.core.music;
  * must fail openly and never cause an external activity handoff.
  */
 public interface MusicPort {
+    default boolean accountConnected(){return false;}
+    default boolean accountBusy(){return false;}
+    default String accountStatus(){return "";}
+    default String playerName(){return "";}
+    default java.util.List<SpotifyProtocol.Item> recent(){return java.util.Collections.emptyList();}
+    default java.util.List<SpotifyProtocol.Item> playlists(){return java.util.Collections.emptyList();}
+    default java.util.List<SpotifyProtocol.Item> searchResults(){return java.util.Collections.emptyList();}
+    default void refreshLibrary(boolean force){}
+    default boolean searchLibrary(String query){return false;}
+    default boolean playItem(SpotifyProtocol.Item item){return false;}
+    default void connectAccount(){}
+    default void selectPlayer(){}
+
     /** True when a supported music app is installed. */
     boolean available();
 

@@ -100,6 +100,12 @@ public class LiveSessionTest {
         assertEquals(LiveSession.State.CONNECTING, session.state());
     }
 
+    @Test public void naturalDismissalsDoNotMatchOtherCommands(){
+        for(String phrase:new String[]{"Bye Pepe","Goodbye, Pepe!","That's all Pepe","Stop listening","¡Adiós, Pepe!","Hasta luego Pepe","Ya está, Pepe","Pepe, deja de escuchar"})
+            assertTrue(phrase, LiveSession.isDismissal(phrase));
+        for(String phrase:new String[]{"Stop music","Stop the timer","Pepe","Hey Pepe","Hola Pepe","Thanks Pepe can you play Toxic","Pepe stop the music","Say goodbye Pepe"})
+            assertFalse(phrase, LiveSession.isDismissal(phrase));
+    }
     @Test public void englishDismissalClosesWithoutReply(){
         session.onMessage("{\"setupComplete\":{}}",home.now);
         session.onMessage(Json.write(Json.o("serverContent",Json.o("inputTranscription",Json.o("text","Thanks ")))),home.now);

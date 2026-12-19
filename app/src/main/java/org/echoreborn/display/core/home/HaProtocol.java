@@ -29,6 +29,21 @@ public final class HaProtocol {
         out.sort(Comparator.comparing(l->l.name,String.CASE_INSENSITIVE_ORDER));
         return Collections.unmodifiableList(out);
     }
+    public static LightPort.Light match(List<LightPort.Light> lights,String name){
+        String sought=normalize(name);
+        if(sought.isEmpty())return null;
+        LightPort.Light found=null;
+        for(LightPort.Light light:lights)if(normalize(light.name).equals(sought)||normalize(light.id.substring(6).replace('_',' ')).equals(sought)){
+            if(found!=null&&!found.id.equals(light.id))return null;
+            found=light;
+        }
+        return found;
+    }
+    private static String normalize(String value){
+        if(value==null)return "";
+        return java.text.Normalizer.normalize(value,java.text.Normalizer.Form.NFD)
+            .replaceAll("\\p{M}+","").toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]+"," ").trim();
+    }
     public static String body(String id) {
         if(!lightId(id)) throw new IllegalArgumentException("Only light entities can be controlled");
         return Json.write(Json.o("entity_id",id));

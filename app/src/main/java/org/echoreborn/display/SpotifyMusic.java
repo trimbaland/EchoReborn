@@ -18,6 +18,7 @@ import org.echoreborn.display.core.music.Lrc;
 import org.echoreborn.display.core.music.LyricsMatcher;
 import org.echoreborn.display.core.music.MusicPort;
 import org.echoreborn.display.core.music.TrackState;
+import org.echoreborn.display.core.music.SpotifyProtocol;
 import org.echoreborn.display.core.util.Json;
 
 import java.io.ByteArrayOutputStream;
@@ -35,6 +36,8 @@ import java.util.concurrent.Executors;
 final class SpotifyMusic implements MusicPort {
     static final String PACKAGE = "com.spotify.music";
     private final Context context;
+    final SpotifyAccount account;
+    private final Runnable accountSetup,playerSetup;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable redraw;
     private final ComponentName listener;
@@ -58,9 +61,10 @@ final class SpotifyMusic implements MusicPort {
     };
     private final MediaSessionManager.OnActiveSessionsChangedListener sessions = this::select;
 
-    SpotifyMusic(Context context, Runnable redraw) {
+    SpotifyMusic(Context context, Runnable redraw,Runnable accountSetup,Runnable playerSetup) {
         this.context = context.getApplicationContext();
         this.redraw = redraw;
+        this.accountSetup=accountSetup;this.playerSetup=playerSetup;account=new SpotifyAccount(context,redraw);
         manager = (MediaSessionManager) context.getSystemService(Context.MEDIA_SESSION_SERVICE);
         listener = new ComponentName(context, MediaMonitorService.class);
     }
@@ -82,7 +86,7 @@ final class SpotifyMusic implements MusicPort {
         main.removeCallbacks(requestTimeout);
     }
 
-    void destroy() { stop(); network.shutdownNow(); }
+    void destroy() { stop(); network.shutdownNow();account.close(); }
 
     private void refresh() {
         if (!active || manager == null) return;
@@ -131,7 +135,20 @@ final class SpotifyMusic implements MusicPort {
     @Override public String appName() { return "Spotify"; }
     @Override public String lastRequest() { return lastRequest; }
     @Override public boolean hasMediaAccess() { return granted; }
-    @Override public boolean canControl() { return controller != null && controller.getPlaybackState() != null; }
+    @Override public boolean canControl() { return account.connected()?account.selected()&&!account.busy():cookieControl(); }
+    private boolean cookieControl(){return controller != null && controller.getPlaybackState() != null;}
+    @Override public boolean accountConnected(){return account.connected();}
+    @Override public boolean accountBusy(){return account.busy();}
+    @Override public String accountStatus(){return account.status();}
+    @Override public String playerName(){return account.deviceName();}
+    @Override public List<SpotifyProtocol.Item> recent(){return account.recent();}
+    @Override public List<SpotifyProtocol.Item> playlists(){return account.playlists();}
+    @Override public List<SpotifyProtocol.Item> searchResults(){return account.search();}
+    @Override public void refreshLibrary(boolean force){account.loadLibrary(force);}
+    @Override public boolean searchLibrary(String query){return account.search(query);}
+    @Override public boolean playItem(SpotifyProtocol.Item item){if(!available())return false;return account.playItem(item);}
+    @Override public void connectAccount(){accountSetup.run();}
+    @Override public void selectPlayer(){playerSetup.run();}
     @Override public void requestMediaAccess() {
         try {
             context.startActivity(new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
@@ -161,10 +178,11 @@ final class SpotifyMusic implements MusicPort {
     }
 
     @Override public boolean supportsSongRequest(){
+        if(account.connected())return account.selected()&&!account.busy()&&available();
         PlaybackState state=controller==null?null:controller.getPlaybackState();
         return state!=null&&(state.getActions()&PlaybackState.ACTION_PLAY_FROM_SEARCH)!=0;
     }
-    @Override public String requestStatus(){return requestStatus;}
+    @Override public String requestStatus(){return !account.status().isEmpty()?account.status():requestStatus;}
     /** Explicit onboarding only. Never called from normal requests, voice or skip. */
     @Override public void openProviderSetup(){
         try{
@@ -181,6 +199,13 @@ final class SpotifyMusic implements MusicPort {
         }catch(RuntimeException e){return false;}
     }
     @Override public boolean playSong(String title, String artist) {
+        if(account.connected()){
+            if(!available()||!account.playSong(title,artist))return false;
+            lastRequest=artist.isEmpty()?title:title+" — "+artist;
+            requestedTitle=title;requestedArtist=artist;requestDeadline=SystemClock.elapsedRealtime()+15_000;
+            main.removeCallbacks(requestTimeout);main.postDelayed(requestTimeout,15_100);
+            return true;
+        }
         if(!supportsSongRequest()){
             requestStatus="Direct song requests unavailable on this Spotify session";
             redraw.run();return false;
@@ -203,10 +228,10 @@ final class SpotifyMusic implements MusicPort {
     private MediaController.TransportControls transport() {
         return controller == null ? null : controller.getTransportControls();
     }
-    @Override public void play() { if (transport()!=null) transport().play(); }
-    @Override public void pause() { if (transport()!=null) transport().pause(); }
-    @Override public void next() { if (transport()!=null) transport().skipToNext(); }
-    @Override public void previous() { if (transport()!=null) transport().skipToPrevious(); }
+    @Override public void play() { if(account.connected()){account.control("play");return;} if (transport()!=null) transport().play(); }
+    @Override public void pause() { if(account.connected()){account.control("pause");return;} if (transport()!=null) transport().pause(); }
+    @Override public void next() { if(account.connected()){account.control("next");return;} if (transport()!=null) transport().skipToNext(); }
+    @Override public void previous() { if(account.connected()){account.control("previous");return;} if (transport()!=null) transport().skipToPrevious(); }
 
     @Override public void setLyricsVisible(boolean visible) {
         lyricsVisible = visible;
@@ -225,7 +250,7 @@ final class SpotifyMusic implements MusicPort {
         TrackState t = track();
         if(requestDeadline>0){
             if(t.playing&&LyricsMatcher.same(requestedTitle,t.title)&&(requestedArtist.isEmpty()||LyricsMatcher.same(requestedArtist,t.artist))){
-                requestStatus="";requestDeadline=0;
+                requestStatus="";requestDeadline=0;if(account.connected())account.confirmPlayback();
             }else if(SystemClock.elapsedRealtime()>=requestDeadline){
                 requestStatus="Spotify did not confirm the requested song";requestDeadline=0;
             }

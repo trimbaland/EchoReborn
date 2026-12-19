@@ -106,7 +106,7 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
                      (elapsed-followUpStart>=FOLLOWUP_MS && elapsed-lastFollowUpSound>1800));
             boolean idle = !follow && !s.turnComplete() && !s.awaitingTool() && !playback &&
                     s.state() == LiveSession.State.LISTENING && now - s.lastActivity() > IDLE_END_MS;
-            if(s.awaitingTool()&&now-s.lastActivity()>30_000){lastError="Location service took too long";stop();return;}
+            if(s.awaitingTool()&&now-s.lastActivity()>30_000){lastError="Connected service took too long";stop();return;}
             if (followExpired || idle || (s.state()==LiveSession.State.CONNECTING && now-startedAt > 12_000) || now - startedAt > MAX_SESSION_MS) {
                 stop(); return;
             }

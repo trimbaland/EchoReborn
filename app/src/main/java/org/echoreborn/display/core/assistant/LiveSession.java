@@ -255,9 +255,18 @@ public final class LiveSession {
     public static boolean isDismissal(String text){
         if(text==null)return false;
         String words=java.text.Normalizer.normalize(text,java.text.Normalizer.Form.NFD)
-                .toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z]","");
+                .replaceAll("\\p{M}+","").toLowerCase(java.util.Locale.ROOT)
+                .replaceAll("[^a-z0-9]+"," ").trim();
         switch(words){
-            case "thankspepe":case "thankyoupepe":case "graciaspepe":case "muchasgraciaspepe":
+            case "thanks pepe":case "thank you pepe":case "gracias pepe":case "muchas gracias pepe":
+            case "bye pepe":case "goodbye pepe":case "see you pepe":case "see you later pepe":
+            case "that s all pepe":case "thats all pepe":case "that is all pepe":case "all done pepe":
+            case "stop listening":case "stop listening pepe":case "pepe stop listening":
+            case "no thanks pepe":case "no thank you pepe":case "no gracias pepe":
+            case "adios pepe":case "hasta luego pepe":case "hasta pronto pepe":
+            case "ya esta pepe":case "eso es todo pepe":case "listo pepe":
+            case "deja de escuchar":case "deja de escuchar pepe":case "pepe deja de escuchar":
+            case "pepe gracias":case "pepe thank you":case "pepe thanks":
                 return true;
             default:return false;
         }

@@ -18,5 +18,10 @@ public interface LightPort {
     default void configure() {}
     default void refresh() {}
     default void set(String id, boolean on) {}
+    /** Called on the assistant's network worker. Never claim success unless observed. */
+    default java.util.Map<String,Object> voiceSet(String name,boolean on){
+        return org.echoreborn.display.core.util.Json.o("ok",false,"error","Lights are not connected. Open Lights to check setup.");
+    }
+
     LightPort NONE = new LightPort() {};
 }
