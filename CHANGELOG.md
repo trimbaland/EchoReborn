@@ -1,3 +1,9 @@
+## 0.3.9 — Android wake model allocation repair
+- Fix the upstream mel model default input dimensions before Java's eager tensor allocation; no changes to pretrained weights, framing or the 0.3.8 classifier.
+- Pin the exact previous validated head to avoid stochastic drift between builds. Verify preprocessing parity and run Java inference on Android 11 in CI.
+- Report model startup, microphone opening/start/read, and keyword inference failures separately, with a bounded native error detail and local diagnostic log.
+- Maintain the ARM APK size cap, one inference thread, same private key, and existing household settings.
+
 ## 0.3.8 — Pepe wake-word experiment
 - Replaced the enrolled Jarvis matcher with a local pretrained speech embedding classifier, trained for Spanish Pepe and English approximations.
 - Use the same VOICE_COMMUNICATION recording route as the working Ask button, with available platform echo cancellation and noise suppression.

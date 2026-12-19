@@ -20,6 +20,7 @@ final class WakeController {
     private final ExecutorService worker=Executors.newSingleThreadExecutor(r->new Thread(r,"pepe-wake"));
     private final Runnable activate,redraw;
     private volatile int generation;
+    private String lastError="";
     private String status="Off";
     private boolean requested,closed,testing;
     private int armedSensitivity=-1;
@@ -28,36 +29,37 @@ final class WakeController {
         context=c.getApplicationContext();this.activate=activate;this.redraw=redraw;
     }
     String status(){return status;}
+    String lastError(){return lastError;}
     boolean enrolling(){return testing;}
     private void status(String s){status=s;redraw.run();}
     void arm(int sensitivity){
         if(closed||testing||(requested&&armedSensitivity==sensitivity))return;
-        requested=true;armedSensitivity=sensitivity;int g=++generation;status("Starting…");
+        requested=true;lastError="";armedSensitivity=sensitivity;int g=++generation;status("Starting…");
         worker.execute(()->listen(g,false,sensitivity));
     }
     void test(int sensitivity,WakeTest cb){
         if(closed||testing)return;
-        requested=false;testing=true;wakeTest=cb;int g=++generation;status("Testing…");
+        requested=false;lastError="";testing=true;wakeTest=cb;int g=++generation;status("Testing…");
         worker.execute(()->listen(g,true,sensitivity));
     }
     private AudioRecord openMicrophone(){
         int min=AudioRecord.getMinBufferSize(PepeDetector.RATE,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
         if(min<=0)throw new IllegalStateException("Audio format unavailable");
         AudioRecord mic=new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION,PepeDetector.RATE,
-            AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,Math.max(min,PepeDetector.FRAME*8));
+            AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT,Math.max(min,PepeDetector.RATE*8/10));
         if(mic.getState()!=AudioRecord.STATE_INITIALIZED){mic.release();throw new IllegalStateException("Mic initialization");}
         return mic;
     }
     private void listen(int g,boolean testMode,int sensitivity){
         if(g!=generation)return;
         AudioRecord mic=null;AcousticEchoCanceler aec=null;NoiseSuppressor ns=null;
-        String error=null;boolean detected=false;
+        String error=null;boolean detected=false;String stage="model startup";
         try(PepeDetector detector=new PepeDetector(context,sensitivity)){
             if(g!=generation)return;
-            mic=openMicrophone();
+            stage="microphone opening";mic=openMicrophone();
             try{if(AcousticEchoCanceler.isAvailable()){aec=AcousticEchoCanceler.create(mic.getAudioSessionId());if(aec!=null)aec.setEnabled(true);}}catch(RuntimeException ignored){}
             try{if(NoiseSuppressor.isAvailable()){ns=NoiseSuppressor.create(mic.getAudioSessionId());if(ns!=null)ns.setEnabled(true);}}catch(RuntimeException ignored){}
-            mic.startRecording();
+            stage="microphone start";mic.startRecording();
             if(mic.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)throw new IllegalStateException("Mic not recording");
             main.post(()->{if(g==generation&&!closed&&!testMode)status("Ready");});
             short[] pcm=new short[PepeDetector.FRAME];
@@ -66,12 +68,12 @@ final class WakeController {
             long until=SystemClock.elapsedRealtime()+60000;
             while(g==generation){
                 if(testMode&&SystemClock.elapsedRealtime()>until){error="Test finished. Reopen to test again.";break;}
-                int n=mic.read(pcm,offset,pcm.length-offset);
+                stage="microphone read";int n=mic.read(pcm,offset,pcm.length-offset);
                 if(g!=generation)break;
-                if(n<0)throw new IllegalStateException("Audio read failed");
+                if(n<0)throw new IllegalStateException("Audio read failed ("+n+")");
                 if(n==0){Thread.sleep(8);continue;}
                 offset+=n;if(offset!=pcm.length)continue;offset=0;
-                boolean match=detector.accept(pcm);
+                stage="keyword inference";boolean match=detector.accept(pcm);
                 if(!testMode){if(match){detected=true;break;}continue;}
                 double sum=0;for(short x:pcm)sum+=(double)x*x;
                 loudest=Math.max(loudest,Math.sqrt(sum/pcm.length));
@@ -85,15 +87,24 @@ final class WakeController {
                 }
             }
         }catch(InterruptedException e){Thread.currentThread().interrupt();error="Cancelled";}
-        catch(java.io.IOException|RuntimeException|LinkageError e){error="Pepe microphone or model unavailable ("+e.getClass().getSimpleName()+").";}
+        catch(java.io.IOException|RuntimeException|LinkageError e){
+            android.util.Log.e("EchoRebornPepe","Failure at "+stage,e);
+            String detail=e.getMessage();
+            if(detail==null||detail.isEmpty())detail=e.getClass().getSimpleName();
+            detail=detail.replace('\n',' ').replace('\r',' ');
+            if(detail.length()>220)detail=detail.substring(0,220)+"…";
+            error="Pepe: "+stage+" failed.\n"+detail;
+        }
         finally{
             if(mic!=null){try{mic.stop();}catch(RuntimeException ignored){}}
-            if(ns!=null)ns.release();if(aec!=null)aec.release();if(mic!=null)mic.release();
+            if(ns!=null){try{ns.release();}catch(RuntimeException ignored){}}
+            if(aec!=null){try{aec.release();}catch(RuntimeException ignored){}}
+            if(mic!=null){try{mic.release();}catch(RuntimeException ignored){}}
         }
         final String problem=error;final boolean hit=detected;
         main.post(()->{
             if(g!=generation||closed)return;
-            requested=false;
+            requested=false;lastError=problem==null?"":problem;
             if(testMode){testing=false;WakeTest cb=wakeTest;wakeTest=null;status("Off");if(cb!=null)cb.finished(problem);}
             else if(hit)activate.run();
             else status(problem==null?"Off":"Unavailable");

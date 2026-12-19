@@ -96,3 +96,8 @@ A successful Gradle build and unit tests mean compile/logic evidence only. No th
 - K2: initial model gate 49/54 synthetic held-out positives, 8/162 held-out negatives triggered at balanced threshold. These are clip results, not measured real household recall or false wakes/hour.
 - K3: test both household voices, five attempts each at normal distances, quiet and music; record actual detection count, RMS, threshold and false trigger frequency. Validate hands-free handoff, latency and test session isolation.
 - K4: per-ABI packages below 5 MiB; measure actual Echo PSS/CPU/soak before readiness. Preserve private stable signing and established settings, reset new engine sensitivity to Balanced.
+
+## L. 0.3.9 Android initialization repair
+- L1: v0.3.8 user reports an IllegalStateException before wake recognition. Upstream mel TFLite defaults to [1,1]; Java eagerly allocates before resize. Patch the exact checksum-verified model to [1,1760], verify same values as the original resized graph.
+- L2: pin delivered head and run 48 frames through Android native TFLite with Python reference scores; reopen and close. Emulator is not a physical microphone/hardware validation.
+- L3: distinguish startup, recording and inference error stages. Physical device must reach Ready and show live RMS + Pepe score; verify both users and background music.

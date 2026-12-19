@@ -1,0 +1,1 @@
+Holdout synthetic positive clips: 54, recall 75.9%; negative clips: 162, triggered 4.9%. No real positive or far-field validation.

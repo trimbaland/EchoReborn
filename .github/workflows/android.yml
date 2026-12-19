@@ -42,20 +42,19 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Build and validate experimental Pepe model
+      - name: Prepare pinned Pepe model and verify eager allocation
         env:
           OMP_NUM_THREADS: '1'
           OPENBLAS_NUM_THREADS: '1'
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y espeak-ng
-          python -m pip install "numpy<2" scipy scikit-learn tflite-runtime==2.14.0 piper-tts==1.2.0
-          python tools/wake/train_pepe.py
+          python -m pip install "numpy<2" tflite-runtime==2.14.0
+          python tools/wake/prepare_pepe.py
 
       - name: Unit tests
         run: gradle :app:testDebugUnitTest --no-daemon
 
       - name: Assemble debug APK
-        run: gradle :app:assembleDebug --no-daemon
+        run: gradle :app:assembleDebug :app:assembleDebugAndroidTest -PpepeEmulator --no-daemon
 
       - name: Lint (report only)
         run: gradle :app:lintDebug --no-daemon
@@ -70,13 +69,36 @@ jobs:
             echo "$abi APK bytes: $(stat -c%s "$apk")" >> "$GITHUB_STEP_SUMMARY"
           done
 
+      - name: Enable KVM for Android runtime test
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Execute Pepe on Android 11 native runtime
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          target: default
+          emulator-options: -no-window -gpu swiftshader_indirect -no-boot-anim -noaudio -camera-back none -camera-front none
+          disable-animations: true
+          script: |
+            adb install -r app/build/outputs/apk/debug/app-x86_64-debug.apk
+            adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            adb shell am instrument -w org.echoreborn.display.test/org.echoreborn.display.PepeRuntimeInstrumentation | tee pepe-runtime.txt
+            grep -q 'PEPE_RUNTIME_PASS' pepe-runtime.txt
+            grep -q 'INSTRUMENTATION_CODE: -1' pepe-runtime.txt
+
       - name: Render 960x480 design previews (JVM, same drawing code)
         run: tools/preview/render.sh
 
       - uses: actions/upload-artifact@v4
         with:
           name: echo-reborn-debug-apk
-          path: app/build/outputs/apk/debug/app-*-debug.apk
+          path: |
+            app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk
+            app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -85,6 +107,7 @@ jobs:
           path: |
             app/build/reports/tests/
             app/build/reports/lint-results-debug.html
+            pepe-runtime.txt
 
       - uses: actions/upload-artifact@v4
         with:

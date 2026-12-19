@@ -36,10 +36,15 @@ final class PepeDetector implements AutoCloseable {
         Interpreter.Options options=new Interpreter.Options().setNumThreads(1);
         Interpreter a=null,b=null;
         try{
-            a=new Interpreter(asset(c,"melspectrogram.tflite"),options);
-            a.resizeInput(0,new int[]{1,1760});a.allocateTensors();
+            a=new Interpreter(asset(c,"melspectrogram.tflite"),new Interpreter.Options().setNumThreads(1).setUseXNNPACK(false));
+            // The packaged mel graph starts at [1,1760]: Java allocates inside the
+            // Interpreter constructor, so resizing an invalid default afterwards cannot work.
+            if(!Arrays.equals(a.getInputTensor(0).shape(),new int[]{1,1760}))
+                throw new IOException("Incorrect mel input shape");
+            // Materialize dynamic output shape with a real inference before checking size.
+            audio.rewind();a.run(audio,null);audio.rewind();
             b=new Interpreter(asset(c,"embedding_model.tflite"),options);
-            b.allocateTensors();
+            window.rewind();b.run(window,null);window.rewind();
             if(a.getOutputTensor(0).numElements()!=8*32||b.getOutputTensor(0).numElements()!=96)
                 throw new IOException("Unexpected wake model shape");
         }catch(IOException|RuntimeException|LinkageError error){
