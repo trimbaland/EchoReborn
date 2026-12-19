@@ -56,6 +56,8 @@ public final class AppUi {
         String geminiKeyStatus();
         /** Opens secure entry for the Gemini API key. */
         void editGeminiKey();
+        default String wakeStatus() { return "Off"; }
+        default void configureWake() {}
         default void receiveRecipe() {}
         default void recipeChanged(Recipe r,int index) {}
         default void readRecipe(String text,String language) {}
@@ -90,6 +92,8 @@ public final class AppUi {
     private long draftSeconds = 0;
     private String voiceResult = "";
     private boolean voiceOk;
+    private boolean overlayVisible;
+    private long overlayErrorAt = -1;
     private VoicePort voice = VoicePort.NONE;
     private MusicPort music = MusicPort.NONE;
     private LightPort lights = LightPort.NONE;
@@ -165,8 +169,13 @@ public final class AppUi {
 
     /** Home mic button / wake action: open the assistant and start listening. */
     public void talk() {
-        show(Screen.VOICE);
-        if (voice.configured() && !voiceActive()) voice.start();
+        if (timers.anyRinging()) return;
+        if (!voice.configured()) { show(Screen.VOICE); return; }
+        host.releaseRecipeSpeech();
+        overlayVisible = true;
+        overlayErrorAt = -1;
+        if (!voiceActive()) voice.start();
+        host.requestRedraw();
     }
 
     public void setTimeZone(TimeZone tz) { this.timeZone = tz; }
@@ -243,10 +252,21 @@ public final class AppUi {
     public void tick() {
         long now = host.now();
         if (!timers.completeDue(now).isEmpty()) host.timersChanged();
+        if (timers.anyRinging() && (overlayVisible || voiceActive())) {
+            voice.stop(); overlayVisible = false;
+        }
+        if (voiceActive()) overlayVisible = true;
+        if (overlayVisible && voice.state() == LiveSession.State.ERROR) {
+            if (overlayErrorAt < 0) overlayErrorAt = now;
+            if (now - overlayErrorAt >= 4000) { voice.stop(); overlayVisible = false; }
+        } else if (overlayVisible && voice.state() == LiveSession.State.OFF) {
+            overlayVisible = false;
+        }
+        if (overlayVisible) lastInteraction = now;
         if (screen == Screen.LIGHTS) lights.refresh();
         if (screen != Screen.HOME && !timers.anyRinging()) {
             boolean persistent = (screen == Screen.TIMERS && timers.anyRunning())
-                    || (screen == Screen.VOICE && voiceActive())
+                    || overlayVisible
                     || (screen == Screen.MUSIC && music.track().playing) || screen == Screen.RECIPE;
             if (!persistent && now - lastInteraction >= settings.idleReturnSeconds * 1000L) {
                 show(Screen.HOME);
@@ -271,10 +291,12 @@ public final class AppUi {
         long next = timers.nextEnd();
         if (next > 0) delay = Math.min(delay, Math.max(10, next - now + 10));
         if (screen != Screen.RECIPE && screen != Screen.HOME && !(screen == Screen.MUSIC && music.track().playing)
-                && !(screen == Screen.TIMERS && timers.anyRunning()) && !(screen == Screen.VOICE && voiceActive())) {
+                && !(screen == Screen.TIMERS && timers.anyRunning()) && !overlayVisible) {
             long idle = lastInteraction + settings.idleReturnSeconds * 1000L - now;
             delay = Math.min(delay, Math.max(50, idle + 20));
         }
+        if (overlayVisible && overlayErrorAt >= 0)
+            delay = Math.min(delay, Math.max(10, overlayErrorAt + 4000 - now));
         return Math.max(10, delay);
     }
 
@@ -321,6 +343,7 @@ public final class AppUi {
     }
 
     public void onMove(float x, float y) {
+        if (overlayVisible) { if (pressed != null && !pressed.contains(x,y)) pressed = null; return; }
         if (!dragging && Math.abs(y - downY) > 14) {
             dragging = maxScroll[screen.ordinal()] > 0;
             if (dragging) { pressed = null; downY = y; }
@@ -359,6 +382,7 @@ public final class AppUi {
     public boolean onBack() {
         lastInteraction = host.now();
         if (timers.anyRinging()) return true;
+        if (overlayVisible || voiceActive()) { voice.stop(); overlayVisible = false; host.requestRedraw(); return true; }
         if (screen == Screen.NEW_TIMER) { show(Screen.TIMERS); return true; }
         if (screen != Screen.HOME) { if(screen==Screen.RECIPE) voice.stop(); show(Screen.HOME); return true; }
         return false;
@@ -386,7 +410,45 @@ public final class AppUi {
                 case VOICE: drawVoice(p, c); break;
                 case RECIPE: drawRecipe(p,c); break;
             }
+            if (overlayVisible || voiceActive()) drawJarvis(p);
         }
+    }
+
+    /** A single event-driven layer; underlying navigation and timers keep their state. */
+    private void drawJarvis(Painter p) {
+        hits.clear();
+        p.fillRect(0,0,W,H,0x9e12110f);
+        float cx = W/2, l = Math.max(38,cx-350), r = W-l;
+        int ink=0xfff2ece0, muted=0xffc8c0af, panel=0xff292824;
+        LiveSession.State st = voice.state();
+        I18n t=i18n();
+        int signal=st==LiveSession.State.ERROR?0xffe6a996:st==LiveSession.State.SPEAKING?0xffbfd4b8:0xffe7d5ad;
+        String label=st==LiveSession.State.ERROR?voice.error():st==LiveSession.State.SPEAKING?t.speaking:st==LiveSession.State.LISTENING?t.listening:t.connecting;
+        p.fillRoundRect(l,111,r,399,32,panel);
+        p.strokeRoundRect(l,111,r,399,32,1,0xff625c50);
+        // Static state indicator: no animation or polling on the idle clock.
+        for(int i=0;i<5;i++){
+            float height=st==LiveSession.State.SPEAKING?(i==2?27:(i==1||i==3?19:10)):(i==2?18:10);
+            float x=l+39+i*8;
+            p.line(x,150-height/2,x,150+height/2,3,signal);
+        }
+        p.text("Jarvis",l+91,159,29,Painter.Weight.MEDIUM,ink,Painter.LEFT,0);
+        p.text(Draw.fit(p,label,21,Painter.Weight.REGULAR,0,r-l-140),l+40,197,21,Painter.Weight.REGULAR,signal,Painter.LEFT,0);
+        float x=r-42;
+        p.line(x-9,141,x+9,159,2,muted);p.line(x-9,159,x+9,141,2,muted);
+        hit(x-32,118,x+32,182,20,()->{voice.stop();overlayVisible=false;host.requestRedraw();});
+        String heard=voice.userText(), reply=voice.replyText();
+        if(!heard.isEmpty())p.text(tail(p,"“"+heard+"”",22,r-l-80),cx,237,22,Painter.Weight.REGULAR,muted,Painter.CENTER,0);
+        if(!reply.isEmpty()){
+            float y=276;
+            for(String line:wrapTail(p,reply,29,r-l-80,3)){
+                p.text(line,cx,y,29,Painter.Weight.REGULAR,ink,Painter.CENTER,0);
+                y+=36;
+            }
+        }else if(st==LiveSession.State.LISTENING&&heard.isEmpty()){
+            p.text(t.spanish?"Dime, ¿en qué puedo ayudarte?":"What can I help with?",cx,299,30,Painter.Weight.LIGHT,ink,Painter.CENTER,0);
+        }
+        p.text(t.spanish?"Toca × para cerrar":"Tap × to dismiss",cx,380,17,Painter.Weight.REGULAR,muted,Painter.CENTER,0);
     }
 
     /** Draws pressed state for a target if it is the one under the finger. */
@@ -846,7 +908,7 @@ public final class AppUi {
         int si = Screen.SETTINGS.ordinal();
         float top = HEADER + 4, rowH = 80;
         String[] themes = t.themeNames();
-        int rows = 11;
+        int rows = 12;
         maxScroll[si] = Math.max(0, rows * rowH + 40 - (H - top));
         scroll[si] = Math.min(scroll[si], maxScroll[si]);
         p.save();
@@ -870,6 +932,10 @@ public final class AppUi {
             float l = pillRight(p, c, r, cy, set ? t.changeKey : t.setKey, null, PillStyle.OUTLINE,
                     set ? c.hairline : c.accent, host::editGeminiKey);
             p.text(set ? status : t.notSet, l - 20, cy + 8, 22, Painter.Weight.REGULAR, c.muted, Painter.RIGHT, 0.02f);
+        });
+        y = settingRow(p,c,y,rowH,top,"Jarvis",cy->{
+            float left=pillRight(p,c,r,cy,t.spanish?"Configurar":"Set up",null,PillStyle.OUTLINE,c.accent,host::configureWake);
+            p.text(Draw.fit(p,host.wakeStatus(),21,Painter.Weight.REGULAR,0,left-PAD-160),left-20,cy+8,21,Painter.Weight.REGULAR,c.muted,Painter.RIGHT,0);
         });
         y = settingRow(p, c, y, rowH, top, t.geminiModel, (cy) -> segmented(p, c, r, cy,
                 Settings.ASSISTANT_MODEL_LABELS, settings.assistantModel, i -> {
@@ -915,7 +981,7 @@ public final class AppUi {
                     settings.idleReturnSeconds = Settings.IDLE_CHOICES[i];
                     host.settingsChanged();
                 }));
-        p.text(t.about + " · v0.3.1", PAD, y + 34, 20, Painter.Weight.REGULAR, c.muted, Painter.LEFT, 0.02f);
+        p.text(t.about + " · v0.3.3", PAD, y + 34, 20, Painter.Weight.REGULAR, c.muted, Painter.LEFT, 0.02f);
         p.restore();
         drawScrollbar(p, c, si, top);
     }
@@ -1142,7 +1208,6 @@ public final class AppUi {
         pill(p,c,W/2-92,14,W/2+92,76,voiceActive()?(es?"Parar voz":"Stop voice"):(es?"Hablar":"Talk"),Icons.Icon.MIC,PillStyle.OUTLINE,c.accent,()->{
             host.releaseRecipeSpeech();
             if(voiceActive())voice.stop();
-            else if(voice.configured())voice.start();
             else talk();
         });
     }

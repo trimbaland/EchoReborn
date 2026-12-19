@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executor;
-import java.util.concurrent.Executors;
+
 
 /**
  * One Gemini Live API conversation over the WebSocket
@@ -50,7 +50,8 @@ public final class LiveSession {
     private final AudioOut audio;
     private final Executor main;
     private final Listener listener;
-    private final ExecutorService sender = Executors.newSingleThreadExecutor(r -> {
+    private final ExecutorService sender = new java.util.concurrent.ThreadPoolExecutor(1,1,0L,
+            java.util.concurrent.TimeUnit.MILLISECONDS,new java.util.concurrent.ArrayBlockingQueue<>(64),r -> {
         Thread t = new Thread(r, "live-sender");
         t.setDaemon(true);
         return t;
@@ -63,6 +64,10 @@ public final class LiveSession {
     private volatile String error = "";
     private volatile boolean newTurn = true;
     private volatile long lastActivity;
+    private volatile boolean turnComplete;
+    private final java.util.ArrayDeque<byte[]> startupAudio = new java.util.ArrayDeque<>();
+    private int startupBytes;
+    private static final int MAX_STARTUP_BYTES = 80_000; // 2.5 seconds, after activation only
     private final List<String> toolLog = new ArrayList<>();
 
     public LiveSession(String model, String systemPrompt, HouseholdTools tools, AudioOut audio,
@@ -82,6 +87,7 @@ public final class LiveSession {
     public String replyText() { return replyText; }
     public String error() { return error; }
     public long lastActivity() { return lastActivity; }
+    public boolean turnComplete() { return turnComplete; }
 
     public synchronized List<String> toolLog() { return new ArrayList<>(toolLog); }
 
@@ -109,7 +115,9 @@ public final class LiveSession {
     public String setupMessage() {
         Map<String, Object> setup = Json.o(
                 "model", "models/" + model,
-                "generationConfig", Json.o("responseModalities", Json.a("AUDIO")),
+                "generationConfig", Json.o("responseModalities", Json.a("AUDIO"),
+                        "speechConfig", Json.o("voiceConfig", Json.o("prebuiltVoiceConfig", Json.o("voiceName","Charon")))),
+                "realtimeInputConfig", Json.o("automaticActivityDetection", Json.o("prefixPaddingMs",100,"silenceDurationMs",600)),
                 "systemInstruction", Json.o("parts", Json.a(Json.o("text", systemPrompt))),
                 "tools", Json.a(Json.o("functionDeclarations", tools.declarations())),
                 "inputAudioTranscription", Json.o(),
@@ -117,10 +125,20 @@ public final class LiveSession {
         return Json.write(Json.o("setup", setup));
     }
 
-    /** Microphone audio: 16-bit mono PCM at 16 kHz. Ignored until set-up completes. */
-    public void sendAudio(byte[] pcm16k, int length) {
+    /** Only post-activation mic data; hold at most 2.5s while the socket opens. */
+    public synchronized void sendAudio(byte[] pcm16k, int length) {
+        if (length <= 0 || length > pcm16k.length || length > MAX_STARTUP_BYTES) return;
+        if (state == State.CONNECTING) {
+            if (startupBytes+length <= MAX_STARTUP_BYTES) {
+                startupAudio.addLast(java.util.Arrays.copyOf(pcm16k,length)); startupBytes+=length;
+            }
+            return;
+        }
         if (state != State.LISTENING && state != State.SPEAKING) return;
-        byte[] chunk = length == pcm16k.length ? pcm16k : java.util.Arrays.copyOf(pcm16k, length);
+        sendChunk(length == pcm16k.length ? pcm16k : java.util.Arrays.copyOf(pcm16k,length));
+    }
+
+    private void sendChunk(byte[] chunk) {
         String data = Base64.getEncoder().encodeToString(chunk);
         send(Json.write(Json.o("realtimeInput",
                 Json.o("audio", Json.o("data", data, "mimeType", "audio/pcm;rate=16000")))));
@@ -130,6 +148,7 @@ public final class LiveSession {
     public void sendText(String text) {
         if (!isActive()) return;
         newTurn = false;
+        turnComplete = false;
         userText = text;
         replyText = "";
         send(Json.write(Json.o("realtimeInput", Json.o("text", text))));
@@ -137,16 +156,14 @@ public final class LiveSession {
     }
 
     /** Ends the conversation (user tapped stop, or idle timeout). */
-    public void end() {
+    public synchronized void end() {
+        startupAudio.clear(); startupBytes=0;
         Transport t = transport;
         transport = null;
         audio.flush();
         if (t != null) {
-            try {
-                sender.execute(t::close);
-            } catch (java.util.concurrent.RejectedExecutionException e) {
-                t.close();
-            }
+            sender.shutdownNow();
+            Thread close=new Thread(t::close,"live-close");close.setDaemon(true);close.start();
         }
         if (state != State.ERROR) setState(State.OFF);
     }
@@ -162,13 +179,13 @@ public final class LiveSession {
         try {
             sender.execute(() -> {
                 try {
-                    t.send(json);
+                    if(transport==t)t.send(json);
                 } catch (Exception e) {
                     if (transport == t) fail("Connection lost");
                 }
             });
         } catch (java.util.concurrent.RejectedExecutionException ignored) {
-            // Session already shut down.
+            if (transport == t) { fail("Connection too slow"); Thread close=new Thread(t::close,"live-close");close.setDaemon(true);close.start(); }
         }
     }
 
@@ -182,11 +199,16 @@ public final class LiveSession {
         } catch (RuntimeException e) {
             return; // ignore malformed frames
         }
-        if (msg == null) return;
+        if (msg == null || !isActive()) return;
         lastActivity = now;
 
         if (msg.containsKey("setupComplete")) {
-            setState(State.LISTENING);
+            synchronized(this) {
+                if (state != State.CONNECTING) return;
+                setState(State.LISTENING);
+                while(!startupAudio.isEmpty()) sendChunk(startupAudio.removeFirst());
+                startupBytes=0;
+            }
             return;
         }
         Map<String, Object> content = Json.obj(msg.get("serverContent"));
@@ -205,21 +227,24 @@ public final class LiveSession {
         }
     }
 
+    private static String bounded(String s) {return s.length()>4096?s.substring(s.length()-4096):s;}
+
     private void handleContent(Map<String, Object> c) {
         boolean dirty = false;
         String in = Json.str(Json.path(c, "inputTranscription", "text"));
         if (in != null && !in.isEmpty()) {
-            if (newTurn) { userText = ""; replyText = ""; newTurn = false; }
-            userText = (userText + in).replaceAll("\\s+", " ");
+            if (newTurn) { userText = ""; replyText = ""; newTurn = false; turnComplete = false; }
+            userText = bounded((userText + in).replaceAll("\\s+", " "));
             dirty = true;
         }
         String outT = Json.str(Json.path(c, "outputTranscription", "text"));
         if (outT != null && !outT.isEmpty()) {
-            replyText = (replyText + outT).replaceAll("\\s+", " ");
+            replyText = bounded((replyText + outT).replaceAll("\\s+", " "));
             dirty = true;
         }
         if (Boolean.TRUE.equals(c.get("interrupted"))) {
             audio.flush();
+            turnComplete = false;
             state = State.LISTENING;
             dirty = true;
         }
@@ -237,6 +262,7 @@ public final class LiveSession {
         }
         if (Boolean.TRUE.equals(c.get("turnComplete"))) {
             newTurn = true;
+            turnComplete = !Boolean.TRUE.equals(c.get("interrupted"));
             if (state == State.SPEAKING) state = State.LISTENING;
             dirty = true;
         }
@@ -247,6 +273,7 @@ public final class LiveSession {
         List<Object> calls = Json.arr(toolCall.get("functionCalls"));
         if (calls == null) return;
         main.execute(() -> {
+            if(!isActive())return;
             List<Object> responses = new ArrayList<>();
             for (Object o : calls) {
                 Map<String, Object> call = Json.obj(o);
@@ -291,6 +318,7 @@ public final class LiveSession {
 
     private void fail(String message) {
         error = message;
+        synchronized(this) { startupAudio.clear(); startupBytes=0; }
         transport = null;
         audio.flush();
         setState(State.ERROR);

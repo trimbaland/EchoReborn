@@ -87,6 +87,7 @@ public class LiveSessionTest {
         Object setup = Json.path(Json.parse(lastSent(1)), "setup");
         assertEquals("models/gemini-3.8-live", Json.path(setup, "model"));
         assertEquals(Json.a("AUDIO"), Json.path(setup, "generationConfig", "responseModalities"));
+        assertEquals("Charon",Json.path(setup,"generationConfig","speechConfig","voiceConfig","prebuiltVoiceConfig","voiceName"));
         assertNotNull(Json.path(setup, "inputAudioTranscription"));
         assertNotNull(Json.path(setup, "outputAudioTranscription"));
         String prompt = Json.str(((Map<?, ?>) Json.arr(Json.path(setup, "systemInstruction", "parts")).get(0)).get("text"));
@@ -107,7 +108,8 @@ public class LiveSessionTest {
         byte[] pcm = new byte[3200];
         pcm[0] = 7;
         session.sendAudio(pcm, 3200);
-        Object input = Json.path(Json.parse(lastSent(1)), "realtimeInput", "audio");
+        assertEquals(320,Base64.getDecoder().decode(Json.str(Json.path(Json.parse(lastSent(1)),"realtimeInput","audio","data"))).length);
+        Object input = Json.path(Json.parse(lastSent(2)), "realtimeInput", "audio");
         assertEquals("audio/pcm;rate=16000", Json.path(input, "mimeType"));
         assertEquals(7, Base64.getDecoder().decode(Json.str(Json.path(input, "data")))[0]);
     }

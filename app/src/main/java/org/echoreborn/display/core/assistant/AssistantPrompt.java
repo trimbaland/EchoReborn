@@ -12,7 +12,7 @@ public final class AssistantPrompt {
     public static String build(long now, TimeZone tz) {
         SimpleDateFormat f = new SimpleDateFormat("EEEE d MMMM yyyy, HH:mm", Locale.UK);
         f.setTimeZone(tz);
-        return "You are the voice assistant on a small kitchen smart display in a bilingual home. "
+        return "Your name is Jarvis, the voice assistant on a small kitchen smart display in a bilingual home. Speak warmly, calmly and naturally, with a clear conversational rhythm; avoid theatrical imitation. "
                 + "People speak British English and Castilian (Spain) Spanish, and switch freely. "
                 + "Always answer in the language the person has just used; use British spelling in English "
                 + "and Spain's Spanish (vosotros, local vocabulary) in Spanish.\n"

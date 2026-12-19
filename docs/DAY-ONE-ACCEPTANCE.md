@@ -62,3 +62,9 @@ Physical scenarios: idle home after 10 minutes; music-browse; music-playing; lyr
 
 ## E. Release evidence
 A successful Gradle build and unit tests mean compile/logic evidence only. No third-party service or actual Echo claim without the account/device test. Current v0.3.2 telephone feedback: browser IP + repeated code and Spotify activity handoff fail A1/A2 and B4; account recents absent. Do not release a 'complete' replacement until these failings are fixed. Stable app signing and update-data retention need resolving before a permanent household install.
+
+## F. Jarvis voice acceptance (P0)
+- F1: local "Jarvis" detection after one-time Picovoice AccessKey setup; no cloud mic stream until wake. Enable/disable from settings. Default off. No microphone competition with Gemini; only foreground display. A valid key and SDK licence terms are needed.
+- F2: overlay above current screen; immediately indicate activation, display input and output transcription, distinct listening/speaking/error, automatically dismiss after audible speech drains. Preserve underlying screen and controls; block tap-through; alarms take priority.
+- F3: answer English and Spanish questions with natural Gemini Charon voice; recipe steps, timers and existing tools. Check tool results honestly. Verify the current Gemini model supports the speech configuration.
+- F4: test wake + immediate sentence with/without music, on actual Echo; handoff gap may lose first syllable, so wait for listening indication if needed. Report latency, missed wake and false triggers. No claims until both account and device tests. Verify detector RAM, idle CPU, 5 MiB APK gate, and far-field mic/AEC on this ROM. No periodic animation.

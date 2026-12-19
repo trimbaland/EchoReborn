@@ -77,6 +77,49 @@ final class Store {
         notifyListeners();
     }
 
+    // Use the Android Keystore for the optional wake credential, never a repository secret.
+    private String cachedWakeKey;
+    String wakeKey() {
+        if(cachedWakeKey==null)cachedWakeKey=readWakeKey();
+        return cachedWakeKey;
+    }
+    private String readWakeKey() {
+        try {
+            String blob=secrets.getString("wake_key_enc","");
+            if(blob.isEmpty())return "";
+            byte[] bytes=android.util.Base64.decode(blob,android.util.Base64.NO_WRAP);
+            javax.crypto.Cipher c=javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
+            c.init(javax.crypto.Cipher.DECRYPT_MODE,wakeSecret(),new javax.crypto.spec.GCMParameterSpec(128,bytes,0,12));
+            return new String(c.doFinal(bytes,12,bytes.length-12),java.nio.charset.StandardCharsets.UTF_8);
+        } catch(Exception ignored){return "";}
+    }
+    private javax.crypto.SecretKey wakeSecret() throws Exception {
+        java.security.KeyStore ks=java.security.KeyStore.getInstance("AndroidKeyStore");ks.load(null);
+        if(!ks.containsAlias("echo_jarvis_wake")){
+            javax.crypto.KeyGenerator g=javax.crypto.KeyGenerator.getInstance("AES","AndroidKeyStore");
+            g.init(new android.security.keystore.KeyGenParameterSpec.Builder("echo_jarvis_wake",
+                android.security.keystore.KeyProperties.PURPOSE_ENCRYPT|android.security.keystore.KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE).build());
+            g.generateKey();
+        }
+        return (javax.crypto.SecretKey)ks.getKey("echo_jarvis_wake",null);
+    }
+    boolean setWakeKey(String raw) {
+        try {
+            String key=raw.trim();
+            if(key.isEmpty()){secrets.edit().remove("wake_key_enc").apply();cachedWakeKey="";return true;}
+            javax.crypto.Cipher c=javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
+            c.init(javax.crypto.Cipher.ENCRYPT_MODE,wakeSecret());
+            byte[] encrypted=c.doFinal(key.getBytes(java.nio.charset.StandardCharsets.UTF_8)),iv=c.getIV();
+            if(iv.length!=12)return false;
+            byte[] blob=new byte[iv.length+encrypted.length];
+            System.arraycopy(iv,0,blob,0,iv.length);System.arraycopy(encrypted,0,blob,iv.length,encrypted.length);
+            secrets.edit().putString("wake_key_enc",android.util.Base64.encodeToString(blob,android.util.Base64.NO_WRAP)).apply();
+            cachedWakeKey=key;return true;
+        }catch(Exception ignored){return false;}
+    }
+
     /** Masked hint for the settings screen; never the key itself. */
     String geminiKeyHint() {
         String k = geminiKey();

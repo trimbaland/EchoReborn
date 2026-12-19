@@ -34,7 +34,7 @@ import java.util.TimeZone;
 public final class MainActivity extends Activity implements AppUi.Host, Store.Listener, DisplayView.FrameListener,
         VoiceController.PermissionAsker {
 
-    private static final int REQUEST_MIC = 7;
+    private static final int REQUEST_MIC = 7, REQUEST_WAKE_MIC=8;
 
     private Store store;
     private AppUi ui;
@@ -42,6 +42,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     private float appliedBrightness = Float.NaN;
     private AlertDialog dialog;
     private VoiceController voice;
+    private WakeController wake;
     private SpotifyMusic music;
     private HomeAssistantLights lights;
     private TextToSpeech recipeSpeech;
@@ -80,6 +81,8 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         ui.setLights(lights);
         voice = new VoiceController(this, store, ui, this, this::requestRedraw);
         ui.setVoice(voice);
+        wake=new WakeController(this,ui::talk,this::requestRedraw);
+        voice.attachWake(wake);
         setContentView(view, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         handleDebugExtras(getIntent());
@@ -109,12 +112,13 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         store.completeDueAndSync();
         music.start();
         view.setActive(true);
+        voice.foreground(true);
     }
 
     @Override
     protected void onPause() {
         // Never leave the microphone streaming when the display is not in front.
-        voice.stop();
+        voice.foreground(false);
         releaseRecipeSpeech();
         closeReceiver();
         music.stop();
@@ -129,6 +133,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         releaseRecipeSpeech();
         music.destroy();
         lights.close();
+        wake.close();
         super.onDestroy();
     }
 
@@ -175,7 +180,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
 
     @Override public long now() { return System.currentTimeMillis(); }
 
-    @Override public void timersChanged() { store.saveTimers(); }
+    @Override public void timersChanged() { store.saveTimers();voice.refreshWake(); }
 
     @Override public void shoppingChanged() { store.saveShopping(); }
 
@@ -206,7 +211,34 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
                 text -> {
                     voice.stop();
                     store.setGeminiKey(text);
+                    voice.refreshWake();
                 });
+    }
+
+    @Override public String wakeStatus() {
+        String status=store.wakeKey().isEmpty()?"Off":wake.status();
+        if(!ui.i18n().spanish)return status;
+        switch(status){case "Ready":return "Listo";case "Off":return "Desactivado";case "Unavailable":return "No disponible";case "Paused":return "Pausado";default:return "Iniciando…";}
+    }
+
+    @Override public void configureWake(){
+        boolean es=ui.i18n().spanish;
+        Runnable enter=()->showTextDialog("Jarvis",es?"Clave de acceso de Picovoice":"Picovoice AccessKey","",
+            InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,key->{
+                if(!store.setWakeKey(key)){
+                    new AlertDialog.Builder(this).setMessage(es?"No se pudo guardar la clave":"Could not securely store the wake key").setPositiveButton("OK",null).show();return;
+                }
+                wake.disarm();
+                if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
+                    requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},REQUEST_WAKE_MIC);
+                else voice.refreshWake();
+                requestRedraw();
+            });
+        new AlertDialog.Builder(this).setTitle("Jarvis")
+            .setMessage(es?"Detección local. Configura una vez la AccessKey de console.picovoice.ai.":"Local wake-word detection. Enter an AccessKey from console.picovoice.ai once. Gemini is only connected after you activate Jarvis.")
+            .setPositiveButton(es?"Clave":"Enter key",(d,w)->enter.run())
+            .setNeutralButton(es?"Desactivar":"Turn off",(d,w)->{store.setWakeKey("");wake.disarm();requestRedraw();})
+            .setNegativeButton(es?"Cancelar":"Cancel",null).show();
     }
 
     @Override public void recipeChanged(Recipe r,int index) {
@@ -324,7 +356,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         super.onRequestPermissionsResult(requestCode, permissions, results);
         if (requestCode == REQUEST_MIC) {
             voice.onPermissionResult(results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED);
-        }
+        } else if(requestCode==REQUEST_WAKE_MIC) { voice.refreshWake(); requestRedraw(); }
     }
 
     private void showTextDialog(String title, String hint, String initial, int inputType, AppUi.TextCallback cb) {
@@ -375,7 +407,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
 
     // ------------------------------------------------------------ Store.Listener
 
-    @Override public void onStoreChanged() { view.invalidate(); }
+    @Override public void onStoreChanged() { view.invalidate(); if(voice!=null)voice.refreshWake(); }
 
     // ------------------------------------------------------------ debug automation
 

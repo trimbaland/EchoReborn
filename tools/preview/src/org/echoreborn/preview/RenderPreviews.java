@@ -168,7 +168,7 @@ public final class RenderPreviews {
         fv.user = "¿Cuánto tiempo hay que cocer un huevo pasado por agua?";
         fv.reply = "Unos seis minutos en agua hirviendo, y luego pásalo un momento por agua fría. ¿Te pongo un temporizador de seis minutos?";
         live.setVoice(fv);
-        live.show(AppUi.Screen.VOICE);
+        live.show(AppUi.Screen.HOME);
         render("08-voice-speaking-evening", live, W, H);
         fv.state = LiveSession.State.LISTENING;
         fv.user = "";

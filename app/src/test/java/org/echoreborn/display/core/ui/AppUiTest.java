@@ -276,15 +276,25 @@ public class AppUiTest {
         ui.setVoice(v);
         draw();
         tapText("Ask");
-        assertEquals(AppUi.Screen.VOICE, ui.screen());
+        assertEquals(AppUi.Screen.HOME, ui.screen());
         assertEquals(1, v.starts);
         assertTrue(p.has("Listening…"));
         host.now += 5 * 60_000; // idle, but a live conversation keeps the screen
         draw();
-        assertEquals(AppUi.Screen.VOICE, ui.screen());
-        ui.tap(480, 176);
+        assertEquals(AppUi.Screen.HOME, ui.screen());
+        assertTrue(p.has("Jarvis"));
+        ui.tap(788, 150);
         draw();
         assertTrue(v.stops >= 1);
+    }
+
+    @Test public void jarvisOverlayReturnsToMusicAndBlocksUnderlyingTouches(){
+        FakeVoice v=new FakeVoice(); ui.setVoice(v);
+        ui.show(AppUi.Screen.MUSIC);draw();
+        ui.talk();draw();assertTrue(p.has("Jarvis"));assertEquals(AppUi.Screen.MUSIC,ui.screen());
+        ui.tap(70,48);draw();assertEquals(AppUi.Screen.MUSIC,ui.screen());
+        v.state=LiveSession.State.SPEAKING;draw();assertTrue(p.has("Speaking"));
+        v.state=LiveSession.State.OFF;draw();assertFalse(p.has("Jarvis"));assertEquals(AppUi.Screen.MUSIC,ui.screen());
     }
 
     @Test public void unconfiguredVoiceLeadsToSettingsAndKeyEntry() {

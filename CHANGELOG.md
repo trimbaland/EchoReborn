@@ -1,10 +1,5 @@
 # Changelog
 
-## Unreleased — performance and UX acceptance
-- Day-one requirements: one-time paired recipe sharing, real Spotify account library and in-app background playback; not yet implemented.
-- Lazy Android TTS initialization and teardown when leaving Cook; reduce now-playing progress redraw to 1 second, retain 500 ms for visible lyrics.
-- Add read-only ADB performance sampling and parser regression tests; CI guards debug APK size at 5 MiB. Actual 1 GB device metrics remain unverified.
-
 ## 0.3.2 — recipe reader POC
 - Cook navigation; large step text, ingredients, touch and Gemini recipe tools. Current recipe and progress kept locally.
 - Temporary same-network browser recipe drop with PIN and explicit receive window; native shared-text import. No cloud project required.
@@ -65,3 +60,8 @@
 
 ## 0.1.0
 - Initial native Android bootstrap: fullscreen clock and four colour palettes.
+
+## 0.3.3 — Jarvis voice proof of concept
+- Native overlay on the current screen, bilingual live captions, automatic dismissal after playback, timer alarm priority.
+- Gemini Charon voice; bounded post-activation startup audio buffer.
+- Opt-in Picovoice Jarvis wake detection; private Keystore-protected key, exclusive mic handoff, no idle Gemini socket. Account/device testing pending.
