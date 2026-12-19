@@ -933,10 +933,6 @@ public final class AppUi {
                     set ? c.hairline : c.accent, host::editGeminiKey);
             p.text(set ? status : t.notSet, l - 20, cy + 8, 22, Painter.Weight.REGULAR, c.muted, Painter.RIGHT, 0.02f);
         });
-        y = settingRow(p,c,y,rowH,top,"Jarvis",cy->{
-            float left=pillRight(p,c,r,cy,t.spanish?"Configurar":"Set up",null,PillStyle.OUTLINE,c.accent,host::configureWake);
-            p.text(Draw.fit(p,host.wakeStatus(),21,Painter.Weight.REGULAR,0,left-PAD-160),left-20,cy+8,21,Painter.Weight.REGULAR,c.muted,Painter.RIGHT,0);
-        });
         y = settingRow(p, c, y, rowH, top, t.geminiModel, (cy) -> segmented(p, c, r, cy,
                 Settings.ASSISTANT_MODEL_LABELS, settings.assistantModel, i -> {
                     settings.assistantModel = i;
@@ -947,6 +943,10 @@ public final class AppUi {
                     settings.themeOverride = i - 1;
                     host.settingsChanged();
                 }));
+        y = settingRow(p,c,y,rowH,top,"Jarvis",cy->{
+            float left=pillRight(p,c,r,cy,t.spanish?"Configurar":"Set up",null,PillStyle.OUTLINE,c.accent,host::configureWake);
+            p.text(Draw.fit(p,host.wakeStatus(),21,Painter.Weight.REGULAR,0,left-PAD-160),left-20,cy+8,21,Painter.Weight.REGULAR,c.muted,Painter.RIGHT,0);
+        });
         for (int k = 0; k < 4; k++) {
             final int idx = k;
             y = settingRow(p, c, y, rowH, top, themes[k] + " " + t.starts, (cy) -> {
