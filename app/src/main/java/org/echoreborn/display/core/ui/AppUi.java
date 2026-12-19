@@ -60,6 +60,7 @@ public final class AppUi {
         default void recipeChanged(Recipe r,int index) {}
         default void readRecipe(String text,String language) {}
         default void stopRecipeSpeech() {}
+        default void releaseRecipeSpeech() { stopRecipeSpeech(); }
     }
 
     public interface TextCallback { void onText(String text); }
@@ -171,7 +172,7 @@ public final class AppUi {
     public void setTimeZone(TimeZone tz) { this.timeZone = tz; }
 
     public void show(Screen s) {
-        if (s != Screen.RECIPE) { host.stopRecipeSpeech(); if(screen==Screen.RECIPE)voice.stop(); }
+        if (s != Screen.RECIPE && screen==Screen.RECIPE) { host.releaseRecipeSpeech(); voice.stop(); }
         if (s != Screen.MUSIC) { lyricsMode = false; music.setLyricsVisible(false); }
         screen = s;
         if (s == Screen.LIGHTS) lights.refresh();
@@ -265,7 +266,7 @@ public final class AppUi {
         boolean secondsVisible = timers.anyRunning()
                 && (screen == Screen.HOME || screen == Screen.TIMERS);
         if (screen == Screen.LIGHTS && lights.configured()) delay = Math.min(delay, 5000);
-        if (screen == Screen.MUSIC && music.track().playing) delay = Math.min(delay, 500);
+        if (screen == Screen.MUSIC && music.track().playing) delay = Math.min(delay, lyricsMode ? 500 : 1000);
         if (secondsVisible) delay = Math.min(delay, 1000 - (now % 1000) + 10);
         long next = timers.nextEnd();
         if (next > 0) delay = Math.min(delay, Math.max(10, next - now + 10));
@@ -1139,7 +1140,7 @@ public final class AppUi {
         for(int i=0;i<4;i++)pill(p,c,PAD+i*ctl+4,377,PAD+(i+1)*ctl-4,438,labels[i],null,i==3?PillStyle.FILLED:PillStyle.OUTLINE,c.accent,actions[i]);
         // Independent voice session stays on this screen.
         pill(p,c,W/2-92,14,W/2+92,76,voiceActive()?(es?"Parar voz":"Stop voice"):(es?"Hablar":"Talk"),Icons.Icon.MIC,PillStyle.OUTLINE,c.accent,()->{
-            host.stopRecipeSpeech();
+            host.releaseRecipeSpeech();
             if(voiceActive())voice.stop();
             else if(voice.configured())voice.start();
             else talk();

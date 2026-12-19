@@ -46,6 +46,8 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     private HomeAssistantLights lights;
     private TextToSpeech recipeSpeech;
     private boolean recipeSpeechReady;
+    private int recipeSpeechGeneration;
+    private String pendingRecipeText, pendingRecipeLanguage;
     private RecipeReceiver receiver;
     private AlertDialog receiveDialog;
     private SharedPreferences recipePrefs;
@@ -70,7 +72,6 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         recipePrefs=getSharedPreferences("cook_recipe",MODE_PRIVATE);
         try{ui.restoreRecipe(Recipe.parse(recipePrefs.getString("recipe","")),recipePrefs.getInt("step",0));}
         catch(IllegalArgumentException ignored){}
-        recipeSpeech=new TextToSpeech(this,status->recipeSpeechReady=status==TextToSpeech.SUCCESS);
         view = new DisplayView(this);
         view.bind(ui, this);
         music = new SpotifyMusic(this, this::requestRedraw);
@@ -114,7 +115,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     protected void onPause() {
         // Never leave the microphone streaming when the display is not in front.
         voice.stop();
-        stopRecipeSpeech();
+        releaseRecipeSpeech();
         closeReceiver();
         music.stop();
         view.setActive(false);
@@ -125,7 +126,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     }
 
     @Override protected void onDestroy() {
-        if(recipeSpeech!=null)recipeSpeech.shutdown();
+        releaseRecipeSpeech();
         music.destroy();
         lights.close();
         super.onDestroy();
@@ -211,13 +212,47 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     @Override public void recipeChanged(Recipe r,int index) {
         if(r!=null)recipePrefs.edit().putString("recipe",r.source).putInt("step",index).apply();
     }
-    @Override public void stopRecipeSpeech(){if(recipeSpeech!=null&&recipeSpeechReady)recipeSpeech.stop();}
+    @Override public void stopRecipeSpeech(){
+        pendingRecipeText=null;
+        pendingRecipeLanguage=null;
+        if(recipeSpeech!=null&&recipeSpeechReady)recipeSpeech.stop();
+    }
+    @Override public void releaseRecipeSpeech(){
+        stopRecipeSpeech();
+        recipeSpeechGeneration++;
+        TextToSpeech engine=recipeSpeech;
+        recipeSpeech=null;recipeSpeechReady=false;
+        if(engine!=null)engine.shutdown();
+    }
     @Override public void readRecipe(String text,String language){
-        boolean es=language.equals("es");
-        if(recipeSpeechReady&&recipeSpeech!=null){
-            int result=recipeSpeech.setLanguage(es?new Locale("es","ES"):Locale.UK);
-            if(result>=0&&recipeSpeech.speak(text,TextToSpeech.QUEUE_FLUSH,null,"cook-step")==TextToSpeech.SUCCESS)return;
-        }
+        if(recipeSpeechReady&&recipeSpeech!=null){speakRecipe(text,language);return;}
+        pendingRecipeText=text;pendingRecipeLanguage=language;
+        if(recipeSpeech!=null)return; // retain only the most recent request while starting
+        final int generation=++recipeSpeechGeneration;
+        // Do not start the OS TTS engine at clock launch. It can be a separate
+        // process with substantial RAM; construct only when the user taps Read.
+        recipeSpeech=new TextToSpeech(this,status->new android.os.Handler(android.os.Looper.getMainLooper()).post(()->{
+            if(generation!=recipeSpeechGeneration||recipeSpeech==null)return;
+            String desired=pendingRecipeText,lang=pendingRecipeLanguage;
+            pendingRecipeText=null;pendingRecipeLanguage=null;
+            if(status==TextToSpeech.SUCCESS){
+                recipeSpeechReady=true;
+                if(desired!=null)speakRecipe(desired,lang);
+            }else{
+                releaseRecipeSpeech();
+                if(desired!=null)showRecipeSpeechUnavailable(lang);
+            }
+        }));
+    }
+    private void speakRecipe(String text,String language){
+        boolean es="es".equals(language);
+        int result=recipeSpeech.setLanguage(es?new Locale("es","ES"):Locale.UK);
+        if(result>=0&&recipeSpeech.speak(text,TextToSpeech.QUEUE_FLUSH,null,"cook-step")==TextToSpeech.SUCCESS)return;
+        releaseRecipeSpeech();
+        showRecipeSpeechUnavailable(language);
+    }
+    private void showRecipeSpeechUnavailable(String language){
+        boolean es="es".equals(language);
         new AlertDialog.Builder(this).setMessage(es?"No hay una voz española disponible. Instala la voz de texto a voz o usa Gemini.":"No English text-to-speech voice is available. Install a TTS voice or use Gemini.").setPositiveButton("OK",null).show();
     }
     private void handleRecipeShare(Intent intent){

@@ -33,3 +33,17 @@ Decisions that need the household:
 Music and light control are P0, not phase 3. Spotify Free remains the test provider; the household may choose Premium later. Build a provider-independent display against observed player state now, then evaluate Music Assistant with Spotify Premium for fully integrated playback. Do not create or pay for an account. Tapo and Smart Life (Tuya) are confirmed ecosystem inputs. Home Assistant is the intended host; confirm host, exact devices and room groups with the owner. See docs/SETUP-LIGHTS.md.
 
 0.3.1 implements the initial Spotify session and LRCLIB display, and the first HA touch light controls. Voice lighting, automatic exact-song play, album artwork, hardware wake word, shared list and weather remain gates for a later build.
+
+## 19 Dec 2026: second phone feedback and superseding decision
+
+See [day-one acceptance criteria](DAY-ONE-ACCEPTANCE.md), the authoritative
+P0 contract. The previous Spotify Free search hand-off and temporary recipe
+receive window are proofs of concept, **not acceptable final experiences**.
+Do not add more user-visible shortcuts. Use the official Spotify Android SDK
++ Web API first (pending Premium/developer authorization and measured Echo
+RAM); keep the player hidden in ordinary use, fill the real account library,
+and require end-to-end tests. Evaluate a permanent authenticated companion
+pairing with local discovery and optional cloud relay, not another temporary
+IP/PIN. Google Home Android APIs are the preferred next investigation for
+Tapo/Smart Life lights without an always-on host, conditional on Google
+services/ROM support; keep HA as an option, not an assumption.

@@ -324,7 +324,8 @@ public class AppUiTest {
         m.observed=new TrackState("Observed song","Observed artist","Album",180000,2000,true,false);
         ui.setMusic(m);ui.show(AppUi.Screen.MUSIC);draw();
         assertTrue(p.has("Observed song"));assertFalse(p.has("Requested title"));
-        tapText("Lyrics");assertTrue(m.lyricsVisible);
+        assertEquals(1000L,ui.nextRedrawDelay());
+        tapText("Lyrics");assertTrue(m.lyricsVisible);assertEquals(500L,ui.nextRedrawDelay());
         assertTrue(p.has("A demonstration line"));
         host.now+=120000;draw();assertEquals(AppUi.Screen.MUSIC,ui.screen());
         m.observed=new TrackState("Next song","Next artist","Album",160000,1000,true,false);

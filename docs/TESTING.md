@@ -53,3 +53,13 @@ Run: `gradle :app:testDebugUnitTest`. CI publishes the HTML report as the
 - Behaviour on the Echo Show 5 itself (display, touch, speaker, brightness).
 - Real resource numbers on 1 GB hardware (targets: <20 MB APK, <100 MB idle
   RAM, <2% idle CPU).
+
+
+## 19 Dec 2026: release gates for 1 GB hardware
+Follow [day-one acceptance criteria](DAY-ONE-ACCEPTANCE.md). Previous broad
+memory targets are replaced by the scenario-specific budgets there. Capture
+read-only ADB memory (display **and** Spotify), system memory/swap, CPU and
+frame snapshots with tools/perf/echo_perf.py, and use real-device repeated
+interaction/soak tests for latency and stability. Run the parser fixture tests
+with: cd tools/perf && python -m unittest -v. Missing data cannot pass a gate.
+No physical hardware results exist for this update.

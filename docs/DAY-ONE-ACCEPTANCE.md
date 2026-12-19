@@ -1,0 +1,64 @@
+# Echo Reborn: day-one acceptance criteria
+Owner feedback: 19 December 2026. Supersedes the temporary-per-transfer and Spotify-search handoff architecture. This is a product contract, not a claim that these features already pass.
+
+## A. Pair once, send recipes
+- A1. One-time setup on each household Android phone: discover/select Kitchen, authorize a pairing on the display, store a revocable credential securely on each side. Pairing has a short expiration only during initial setup. Subsequent delivery has no PIN/IP entry or manual receiver mode.
+- A2. In ChatGPT/browser/notes, Android Share -> Echo Reborn -> Kitchen (remember last destination). Confirm only the recipe; if it is valid, send it. Device acknowledges the accepted recipe with a message identifier; do not say delivered before acknowledgement.
+- A3. Use Android NSD/mDNS for discovery on the private network. Device identity is independent of IP. Discovery is not authentication; use authenticated encrypted transport with mutual trust established during one-time pairing (e.g. compare/scan pinned key fingerprint plus explicit approval). Never reuse the current plain HTTP PIN endpoint for permanent delivery. No router port forwarding. Pairing and revocation must work independently for two phones.
+- A4. The saved pairing survives app restart, device reboot, IP changes and properly signed upgrades. If the target is offline, show pending/failed clearly, retry only with a bounded policy, and do not duplicate imports. If a recipe is active, queue or show an incoming notification instead of silently replacing the step.
+- A5. Local large-text step, ingredients, read/repeat/previous/next, EN/ES and named timers. Current step is not dismissed by idle return or a completed alarm. No cloud account necessary for cooking already delivered. Keep direct sharing separate from optional authenticated off-LAN relay (e.g. Firebase); relay must not be required for same-network use.
+- A6. Test two phones, two recipes, reboot, router IP change, expired/revoked credential, invalid/oversized recipe, interrupted transfer, duplicate request, active cook-along, network unavailable. Verify no repeated setup except deliberate revocation/reinstall.
+
+## B. Music remains in Echo Reborn
+- B1. First connect Spotify once, using an authorized personal developer app/account. Do not store a client secret in the APK; use Spotify OAuth Authorization Code + PKCE where applicable and protect refresh tokens with Android Keystore. Automatically refresh, except revoked/expired authorization.
+- B2. Evaluate official Spotify Android App Remote for in-app commands and player state; Spotify runs in the background as the audio engine, not a visible second app during daily use. Connect only while interacting with music, disconnect when idle/no music control is needed. Do not keep Spotify alive indefinitely just because the display is powered.
+- B3. Use Web API GET /me/player/recently-played and /me/playlists to populate real account recents and playlists after login. Support search GET /search (currently max 10 per request for new development-mode integrations). Display just 3-4 playable recents and 2-3 playlists per page, plus a search affordance. Up to 30 recent unique track records and 20 playlist metadata entries cached locally; no stale/fake library represented as live. Avoid storing audio or duplicating Spotify's own cache. Respect provider rules on caching, attribution and images.
+- B4. Tap a recent song, choose a playlist, or request 'Play Toxic by Britney Spears' in our UI. Resolve the chosen URI and dispatch to the background player. Acknowledge command sent only until real playback state matches; title, artist, album, progress, pause/next/previous and optional lyrics update from actual player state. An external-app launch during ordinary playback fails. Explicitly surface unavailable track/device/auth instead of launching Spotify or silently choosing a different song.
+- B5. When searching, distinguish ambiguous results; return only actual provider data. Keep Spotify content out of Gemini inputs (provider restrictions on AI ingestion); interpret the user's request locally or pass only the original user request to the assistant; provider query and playback operate outside the model. No lyrics generated or invented; fetch only when asked and available under the relevant terms.
+- B6. Spotify Premium required for new developer access and exact playback via Web API. As of Dec 2026, personal Development Mode is capped (one client ID per developer, up to five authorized users). User plans Premium in January. No purchases/account changes by the agent. Do not claim this integration is verified until authorized end-to-end playback works on phone and Echo.
+- B7. If official Android Spotify app is too RAM-heavy or cannot reconnect silently on this ROM, stop and evaluate alternatives. Spotify Soloist is official headless playback for supported Linux/macOS/Windows, not officially Android; binaries expire after 90 days and require official updates. Music Assistant requires a host and is not a free cloud-hosted solution. Do not silently switch to unofficial/authentication-bypassing clients.
+- B8. Test cold start after reboot, play from recents, playlists, exact voice request, next/previous and title/lyrics update, Spotify process restart, network loss, token renewal, ambiguous search, Free account restrictions, and no foreground Spotify activity after initial setup.
+
+## C. Performance budget: actual 1 GB Echo Show 5
+These initial numeric targets are engineering goals; tune only with measured physical-device evidence and explicitly explain changes. They are not current measured values. Measure on the target ROM; 1 GB is total device RAM, not app heap. Reserved/OS memory and zRAM matter. Report PSS (proportional set size, KiB), swap PSS, available RAM, CPU, frame durations separately for display and Spotify. Include Google services/voice/TTS overhead in total system headroom. Do not sum RSS.
+
+| Metric | Initial target / gate |
+|---|---|
+| Debug APK storage budget | <= 5 MiB (CI gate; not a RAM measurement) |
+| Echo Reborn idle PSS | <= 60 MiB after 10 min at clock |
+| Echo Reborn active UI PSS | <= 100 MiB on music browsing, lyrics, cook or timer; measure Gemini separately |
+| Echo Reborn + Spotify total PSS | <= 250 MiB while playing; provisional feasibility gate, verify background app/ROM |
+| Available memory while playing + timers | >= 100 MiB sustained, no low-memory kill or swap growth trend |
+| Idle CPU of Echo Reborn | <= 2% (Android dumpsys cpuinfo sample, one-core convention) |
+| UI tap feedback | p95 <= 100 ms; warm local navigation p95 <= 300 ms (measure visible response, not network time) |
+| Frames during actual touch navigation | p95 <= 33.3 ms; report refresh rate and jank, no continuous render loop |
+| Cold launch to usable clock | <= 2 s target, measure separately from account/cloud responses |
+| Media artwork | Maximum 128x128 decoded cover; max 12 small bitmaps (about 768 KiB RGBA pixels), no full-resolution caching |
+| Network and background | No periodic catalog fetch at clock; refresh on music entry if stale; events for player; only visible progress tick; bounded retry/backoff |
+| Stability | 8-hour real-device soak: no crash, low-memory kill, or sustained unexplained memory creep; no lost timers or cooking progress |
+
+Command on Windows/Linux/macOS, from the repo, with connected target and its screen in selected scenario:
+
+    python tools/perf/echo_perf.py --adb adb --scenario idle-home --samples 5 --interval 10 --out idle-home.json
+    python tools/perf/echo_perf.py --adb adb --scenario music-playing --samples 5 --interval 10 --out music-playing.json
+
+Use --serial only if multiple devices are connected; it is not stored in the report. The tool is read-only and gathers bounded snapshots. It does not press buttons, force-stop an app, delete data, or prove end-to-end latency. For local UI latency and cold launch, use recorded visible interaction (at least 20 repeated taps per transition), and optionally Android startup profiling/adb am start -W with a controlled cold start. Do not erase user's app data. Use identical device/ROM, test conditions, brightness, and content when comparing versions; compare to stock Alexa only when measurements on the stock device are possible, not by inference.
+
+Physical scenarios: idle home after 10 minutes; music-browse; music-playing; lyrics; recipe; timer; voice; playing + recipe + running timer; soak start/end. Run offline/local controls and then realistic network. Phone and emulator reports are useful for regression but cannot pass physical hardware memory gates. Review actual Spotify background process output; a missing reading is unknown, not zero.
+
+## D. API and device feasibility references (checked 19 Dec 2026)
+- Spotify Android SDK: https://developer.spotify.com/personal/documentation/android
+- Playback example: https://developer.spotify.com/personal/documentation/android/tutorials/getting-started
+- SDK lifecycle: https://developer.spotify.com/personal/documentation/android/tutorials/application-lifecycle
+- PKCE: https://developer.spotify.com/personal/documentation/web-api/concepts/authorization-code-pkce-flow
+- Recently played: https://developer.spotify.com/personal/documentation/web-api/reference/get-recently-played
+- Playlists: https://developer.spotify.com/personal/documentation/web-api/reference/get-a-list-of-current-users-playlists
+- API changes: https://developer.spotify.com/personal/documentation/web-api/references/changes/february-2026
+- Developer access: https://developer.spotify.com/blog/2026-02-06-update-on-developer-access-and-platform-security
+- Soloist: https://developer.spotify.com/personal/documentation/soloist
+- Android NSD: https://developer.android.com/reference/android/net/nsd/NsdManager
+- Android Keystore: https://developer.android.com/privacy-and-security/keystore
+- Android memory diagnostics: https://developer.android.com/tools/dumpsys
+
+## E. Release evidence
+A successful Gradle build and unit tests mean compile/logic evidence only. No third-party service or actual Echo claim without the account/device test. Current v0.3.2 telephone feedback: browser IP + repeated code and Spotify activity handoff fail A1/A2 and B4; account recents absent. Do not release a 'complete' replacement until these failings are fixed. Stable app signing and update-data retention need resolving before a permanent household install.

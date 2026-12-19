@@ -100,3 +100,14 @@ Revisit if the app is ever distributed more widely.
 - The custom-drawn view is not yet exposed to TalkBack (accessibility nodes).
 - Text entry uses the system dialog and keyboard: functional, not yet styled.
 - Theme changes switch instantly; a gentle cross-fade is a phase 5 polish item.
+
+
+## 19 Dec 2026: product and memory guardrails
+The prior Spotify hand-off and ephemeral recipe receiver are experimental.
+See [day-one acceptance criteria](DAY-ONE-ACCEPTANCE.md) for one-time pairing,
+background playback and actual account library requirements. Native Java,
+single-drawn View and Android-free core remain mandatory; small official
+provider SDKs can be considered after documenting dependencies and actual
+process memory. Do not preload an engine on clock startup, and do not leave
+audio, voice or discovery work alive unnecessarily. Assess overall device RAM
+in addition to the display's own PSS; APK size is only a storage metric.

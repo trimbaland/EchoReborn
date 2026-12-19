@@ -19,12 +19,12 @@ It also runs on any Android 8+ phone in landscape for testing.
 | Night theme dims the real backlight | Implemented; needs device verification |
 | Bilingual typed commands (timers, shopping) routed locally | Implemented, unit-tested |
 | Gemini voice assistant (EN/ES, can set timers, edit the list, play songs) | Implemented, protocol unit-tested; needs a free API key and a phone test |
-| Song requests via Spotify Free | Implemented; needs a phone test |
-| Weather, lights, shared list | **Not connected** (phase 3); screens say so plainly |
+| Music | Temporary Spotify Free search hand-off, observed state and available lyrics; phone feedback failed seamless playback; real account browsing and hidden playback are P0 |
+| Recipe cook-along | Reader, TTS and temporary local transfer implemented; permanent pairing/direct share is P0, not complete |\n| Lights | Home Assistant touch control proof of concept; actual household connection, voice and Google Home without server not yet verified |\n| Weather, shared list | Not connected |
 
 See [CHANGELOG.md](CHANGELOG.md) for exactly what has been compiled and tested.
 
-## Screens
+## Current product contract\n\n[Day-one acceptance criteria](docs/DAY-ONE-ACCEPTANCE.md) define the one-time pairing, in-app music, physical 1 GB memory and latency requirements. Successful Android CI is not hardware validation. See [AGENTS.md](AGENTS.md) for persistent engineering instructions.\n\n## Screens
 
 | | |
 |---|---|
@@ -58,7 +58,7 @@ tools/preview/render.sh                             # JDK only: renders PNG prev
 ## Docs
 
 - [Set up Gemini and Spotify](docs/SETUP-GEMINI-AND-MUSIC.md)
-- [Architecture](docs/ARCHITECTURE.md)
+- [Day-one acceptance and performance budgets](docs/DAY-ONE-ACCEPTANCE.md)\n- [Architecture](docs/ARCHITECTURE.md)
 - [Testing and evidence](docs/TESTING.md)
 - [Hardware plan (Echo Show 5)](docs/HARDWARE.md)
 - [Integrations roadmap](docs/ROADMAP.md)
@@ -66,6 +66,5 @@ tools/preview/render.sh                             # JDK only: renders PNG prev
 
 ## Privacy
 
-Everything is stored on the device. The only network use is the optional
-Gemini assistant, and the microphone streams only while a conversation is open. Never commit API keys, household details, addresses or device
+Local timers, shopping data and recipe progress are stored on the device. Optional network features include Gemini voice, Spotify media/lyrics lookup, configured Home Assistant and explicitly opened recipe transfer. The microphone streams only while a conversation is open. The temporary recipe endpoint uses unencrypted local HTTP only during its explicit receiving window; permanent encrypted pairing is planned. Never commit API keys, household details, addresses or device
 serial numbers to this public repository.

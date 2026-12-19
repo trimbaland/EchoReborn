@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — performance and UX acceptance
+- Day-one requirements: one-time paired recipe sharing, real Spotify account library and in-app background playback; not yet implemented.
+- Lazy Android TTS initialization and teardown when leaving Cook; reduce now-playing progress redraw to 1 second, retain 500 ms for visible lyrics.
+- Add read-only ADB performance sampling and parser regression tests; CI guards debug APK size at 5 MiB. Actual 1 GB device metrics remain unverified.
+
 ## 0.3.2 — recipe reader POC
 - Cook navigation; large step text, ingredients, touch and Gemini recipe tools. Current recipe and progress kept locally.
 - Temporary same-network browser recipe drop with PIN and explicit receive window; native shared-text import. No cloud project required.
