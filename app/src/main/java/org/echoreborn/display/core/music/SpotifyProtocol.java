@@ -38,10 +38,10 @@ public final class SpotifyProtocol {
         return new Item(uri,title,artist,playlist);
     }
     public static List<Item> items(Object response,String type,int limit){
-        Object rows=type.equals("search")?Json.path(response,"tracks","items"):Json.path(response,"items");
+        Object rows=type.equals("search")?Json.path(response,"tracks","items"):type.equals("playlist_search")?Json.path(response,"playlists","items"):Json.path(response,"items");
         List<Object> a=Json.arr(rows);List<Item> out=new ArrayList<>();Set<String> seen=new HashSet<>();
         if(a!=null)for(Object row:a){
-            Item item=item(type.equals("recent")?Json.path(row,"track"):row,type.equals("playlist"));
+            Item item=item(type.equals("recent")?Json.path(row,"track"):row,type.equals("playlist")||type.equals("playlist_search"));
             if(item!=null&&seen.add(item.uri))out.add(item);
             if(out.size()>=limit)break;
         }
@@ -54,6 +54,23 @@ public final class SpotifyProtocol {
         // When an artist was not specified, don't silently choose between artists.
         if(artist.isEmpty())for(Item i:matches)if(!LyricsMatcher.same(i.artist,matches.get(0).artist))return null;
         return matches.get(0);
+    }
+    private static Set<String> words(String title){
+        String normalized=java.text.Normalizer.normalize(title,java.text.Normalizer.Form.NFD).replaceAll("\\p{M}+","").toLowerCase(Locale.ROOT);
+        Set<String> result=new HashSet<>(Arrays.asList(normalized.split("[^\\p{L}\\p{N}]+")));
+        result.removeAll(Arrays.asList("","music","musica","playlist","lista","the","a","de","para","for"));
+        return result;
+    }
+    /** Exact playlist names first; broad genre requests must match every meaningful query token. */
+    public static Item playlistMatch(List<Item> items,String query,boolean named){
+        for(Item i:items)if(i.playlist&&LyricsMatcher.same(i.title,query))return i;
+        Set<String> wanted=words(query);
+        if(wanted.isEmpty())return null;
+        for(Item i:items)if(i.playlist){
+            Set<String> actual=words(i.title);
+            if(named?actual.equals(wanted):actual.containsAll(wanted))return i;
+        }
+        return null;
     }
     public static final class Device{
         public final String id,name,type;

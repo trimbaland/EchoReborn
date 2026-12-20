@@ -255,6 +255,7 @@ final class SpotifyMusic implements MusicPort {
         }
         String query=artist.isEmpty()?title:title+" "+artist;
         android.os.Bundle extras=new android.os.Bundle();
+        extras.putString(MediaStore.EXTRA_MEDIA_FOCUS,"vnd.android.cursor.item/audio");
         extras.putString(MediaStore.EXTRA_MEDIA_TITLE,title);
         extras.putString(SearchManager.QUERY,query);
         if(!artist.isEmpty())extras.putString(MediaStore.EXTRA_MEDIA_ARTIST,artist);
@@ -265,6 +266,41 @@ final class SpotifyMusic implements MusicPort {
         requestDeadline=SystemClock.elapsedRealtime()+8000;
         requestStatus="Waiting for Spotify to confirm";
         main.removeCallbacks(requestTimeout);main.postDelayed(requestTimeout,8200);redraw.run();
+        return true;
+    }
+
+    @Override public boolean playMusic(String query,boolean namedPlaylist){
+        if(query==null || query.trim().isEmpty() || query.length()>150 || !available())return false;
+        query=query.trim();
+        if(!account.connected()){
+            // Android reports playback, but cannot attest to playlist identity.
+            // Do not open a search activity or assume the first track is a match.
+            if(!supportsSongRequest() || controller==null){
+                requestStatus="Spotify search unavailable";
+                redraw.run();
+                return false;
+            }
+            android.os.Bundle extras=new android.os.Bundle();
+            extras.putString(SearchManager.QUERY,query);
+            extras.putString(MediaStore.EXTRA_MEDIA_FOCUS,namedPlaylist
+                    ? "vnd.android.cursor.item/playlist" : "vnd.android.cursor.item/*");
+            if(namedPlaylist)extras.putString(MediaStore.EXTRA_MEDIA_PLAYLIST,query);
+            try { controller.getTransportControls().playFromSearch(query,extras); }
+            catch(RuntimeException ex){
+                requestStatus="Spotify rejected the search";
+                redraw.run();
+                return false;
+            }
+            lastRequest=query;
+            main.removeCallbacks(requestTimeout);
+            requestDeadline=0;
+            requestStatus="Search sent · Check what Spotify plays";
+            redraw.run();
+            return true;
+        }
+        if(!account.playMusic(query,namedPlaylist))return false;
+        requestDeadline=0;main.removeCallbacks(requestTimeout);requestStatus="";
+        lastRequest=query;
         return true;
     }
 

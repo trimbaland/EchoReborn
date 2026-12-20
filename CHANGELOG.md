@@ -1,4 +1,9 @@
 ## 0.4.1
+## 0.4.2
+- Voice playlists, genre and mood playback; library search includes playlists.
+- Quick Controls: local media volume and persistent automatic/manual brightness; bilingual voice tools.
+- Light-sensor feedback when reported, schedule fallback otherwise; no new runtime dependencies.
+
 - Add named bilingual farewells and explicit stop-listening commands without matching stop-music/timer requests. Preserve working wake model and warm rearm; test natural greetings containing Pepe in the field.
 - Spotify official Web API PKCE onboarding, encrypted per-install tokens, selected Connect player, real recent tracks and playlists, search, exact requests and background API playback/control. Local media session remains source of Now Playing/lyrics. Premium, developer authorization, official player and actual playback on Echo still unverified.
 - Lights device compatibility check for Google Play services/Home/browser, plus confirmed named-light voice actions in the optional existing Home Assistant adapter. Direct Google Home SDK remains blocked on Echo GMS and OAuth/SDK setup; no extra host is required by this release.

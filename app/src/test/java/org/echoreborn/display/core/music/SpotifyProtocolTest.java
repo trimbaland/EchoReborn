@@ -29,4 +29,19 @@ public class SpotifyProtocolTest {
         assertEquals("spotify:playlist:AAAAAAAAAAAAAAAAAAAAAA",Json.path(Json.parse(SpotifyProtocol.playBody(p.get(0))),"context_uri"));
         assertEquals(1,SpotifyProtocol.devices(Json.o("devices",Json.a(Json.o("id","a","name","Echo","type","Speaker"),Json.o("id","b","name","Other","is_restricted",true)))).size());
     }
+    @Test public void genrePlaylistResolution(){
+        Object result=Json.o("playlists",Json.o("items",Json.a(null,
+          Json.o("uri","spotify:playlist:AAAAAAAAAAAAAAAAAAAAAA","name","Chill House Mix"),
+          Json.o("uri","spotify:playlist:BBBBBBBBBBBBBBBBBBBBBB","name","Spanish Guitar Music for Dinner"),
+          Json.o("uri","spotify:playlist:CCCCCCCCCCCCCCCCCCCCCC","name","Christmas Music"),
+          Json.o("uri","spotify:playlist:DDDDDDDDDDDDDDDDDDDDDD","name","Guitarra española"))));
+        List<SpotifyProtocol.Item> hits=SpotifyProtocol.items(result,"playlist_search",10);
+        assertEquals(4,hits.size());
+        assertEquals("Chill House Mix",SpotifyProtocol.playlistMatch(hits,"chill house",false).title);
+        assertEquals("Spanish Guitar Music for Dinner",SpotifyProtocol.playlistMatch(hits,"Spanish guitar music",false).title);
+        assertEquals("Christmas Music",SpotifyProtocol.playlistMatch(hits,"Christmas",false).title);
+        assertEquals("Guitarra española",SpotifyProtocol.playlistMatch(hits,"guitarra espanola",false).title);
+        assertNull(SpotifyProtocol.playlistMatch(hits,"chill jazz",false));
+        assertNull(SpotifyProtocol.playlistMatch(hits,"chill house",true));
+    }
 }

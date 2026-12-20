@@ -11,6 +11,7 @@
     <!-- Gemini voice assistant (only used while a conversation is open). -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
     <!-- Android 11 package visibility: detect Spotify and hand it song requests. -->
     <queries>

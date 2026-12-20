@@ -185,7 +185,9 @@ final class SpotifyAccount {
         if(query==null||query.trim().isEmpty()||query.length()>150)return false;
         if(!busy)search=Collections.emptyList();
         return start("Searching Spotify…",()->{
-            List<SpotifyProtocol.Item> results=SpotifyProtocol.items(api("GET","/search?type=track&limit=10&q="+SpotifyProtocol.enc(query),null),"search",10);
+            Object result=api("GET","/search?type=track,playlist&limit=10&q="+SpotifyProtocol.enc(query),null);
+            List<SpotifyProtocol.Item> results=new java.util.ArrayList<>(SpotifyProtocol.items(result,"search",10));
+            results.addAll(SpotifyProtocol.items(result,"playlist_search",10));
             return ()->search=results;
         },"");
     }
@@ -199,6 +201,22 @@ final class SpotifyAccount {
             api("PUT","/me/player/play?device_id="+SpotifyProtocol.enc(deviceId),SpotifyProtocol.playBody(item));
             return null;
         },"Request sent — waiting for player");
+    }
+    boolean playMusic(String query,boolean named){
+        if(query==null||query.trim().isEmpty()||query.length()>150)return false;
+        if(!selected()){setStatus("Choose a Spotify player first");return false;}
+        final String q=query.trim();
+        final List<SpotifyProtocol.Item> saved=playlists;
+        return start("Finding a playlist…",()->{
+            SpotifyProtocol.Item hit=SpotifyProtocol.playlistMatch(saved,q,named);
+            if(hit==null){
+                List<SpotifyProtocol.Item> hits=SpotifyProtocol.items(api("GET","/search?type=playlist&limit=10&q="+SpotifyProtocol.enc(q),null),"playlist_search",10);
+                hit=SpotifyProtocol.playlistMatch(hits,q,named);
+                if(hit==null)return ()->{search=hits;status="No matching playlist. Try another name or browse results.";};
+            }
+            api("PUT","/me/player/play?device_id="+SpotifyProtocol.enc(deviceId),SpotifyProtocol.playBody(hit));
+            return null;
+        },"Playlist request sent — check Now playing");
     }
     boolean playItem(SpotifyProtocol.Item item){
         if(!selected()){setStatus("Choose a Spotify player first");return false;}

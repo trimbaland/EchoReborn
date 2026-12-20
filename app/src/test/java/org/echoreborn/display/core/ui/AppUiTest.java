@@ -55,6 +55,11 @@ public class AppUiTest {
         long now;
         int timerSaves, shoppingSaves, settingsSaves;
         String nextText;
+        int volume=40,brightness=70;
+        @Override public int volumePercent(){return volume;}
+        @Override public int brightnessPercent(){return brightness;}
+        @Override public java.util.Map<String,Object> volume(String action,int pc){volume+=action.equals("up")?10:-10;return org.echoreborn.display.core.util.Json.o("ok",true);}
+        @Override public java.util.Map<String,Object> brightness(String action,int pc){brightness+=action.equals("up")?10:-10;return org.echoreborn.display.core.util.Json.o("ok",true);}
         @Override public long now() { return now; }
         @Override public void timersChanged() { timerSaves++; }
         @Override public void shoppingChanged() { shoppingSaves++; }
@@ -467,5 +472,38 @@ public class AppUiTest {
         tapText("Off");assertFalse(ui.settings.displayCare);
         tapText("Blank");assertTrue(ui.settings.blankNight);
         assertTrue(host.settingsSaves>=2);
+    }
+    @Test public void pepeAndTouchUseMusicAndDeviceTools(){
+        String[] sent={""};
+        ui.setMusic(new FakeMusic(){
+            @Override public boolean playMusic(String query,boolean named){sent[0]=(named?"list:":"mix:")+query;return true;}
+            @Override public void openProviderSetup(){fail("External activity");}
+        });
+        ui.show(AppUi.Screen.MUSIC);draw();
+        for(String label:new String[]{"Spanish guitar","Chill house","Christmas"}){
+            tapText("Mixes & playlists");tapText(label);
+            assertEquals("mix:"+label,sent[0]);
+            assertEquals(AppUi.Screen.MUSIC,ui.screen());
+        }
+        tapText("Mixes & playlists");host.nextText="Kitchen";tapText("Named playlist");
+        assertEquals("list:Kitchen",sent[0]);
+        org.echoreborn.display.core.assistant.HouseholdTools tools=
+            new org.echoreborn.display.core.assistant.HouseholdTools(ui.household());
+        tools.execute("play_music",java.util.Map.of("query","Spanish guitar","kind","mix"));
+        assertEquals("mix:Spanish guitar",sent[0]);
+        tools.execute("set_volume",java.util.Map.of("action","up"));
+        assertEquals(50,host.volume);
+        tools.execute("set_brightness",java.util.Map.of("action","down"));
+        assertEquals(60,host.brightness);
+        assertEquals(false,tools.execute("set_volume",java.util.Map.of("action","set")).get("ok"));
+        assertEquals(50,host.volume);
+    }
+
+    @Test public void quickControlsReachableAndWork(){
+        tapText("Controls");assertEquals(AppUi.Screen.CONTROLS,ui.screen());
+        draw();assertTrue(p.has("40%"));assertTrue(p.has("70%"));assertTrue(p.has("Time of day"));
+        ui.tap(882,168);draw();assertTrue(p.has("50%"));
+        ui.tap(640,292);draw();assertTrue(p.has("60%"));
+        ui.onBack();draw();assertEquals(AppUi.Screen.HOME,ui.screen());
     }
 }

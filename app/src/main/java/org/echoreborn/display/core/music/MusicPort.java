@@ -37,6 +37,8 @@ public interface MusicPort {
     default void adjustVolume(boolean up) {}
     default boolean canSkip(boolean forward) { return canControl(); }
     default boolean canToggle(boolean playing) { return canControl(); }
+    default boolean playMusic(String query, boolean namedPlaylist){return false;}
+
     void play();
 
     void pause();
