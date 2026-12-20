@@ -11,6 +11,7 @@ public interface LightPort {
         public boolean on() { return "on".equals(state); }
         public boolean available() { return "on".equals(state) || "off".equals(state); }
     }
+    default String provider(){return "Home Assistant";}
     default boolean configured() { return false; }
     default boolean busy() { return false; }
     default String error() { return ""; }

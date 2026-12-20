@@ -70,6 +70,7 @@ public final class AppUi {
         default void refreshWeather(boolean force){}
         default void configureWake() {}
         default void checkHomeCompatibility() {}
+        default void setupSmartLife() {}
         default int volumePercent(){return -1;}
         default int brightnessPercent(){return 60;}
         default boolean ambientBrightness(){return false;}
@@ -1219,17 +1220,18 @@ public final class AppUi {
         if (!lights.configured()) {
             Icons.draw(p,Icons.Icon.BULB,W/2,169,52,2f,c.accent);
             p.text(t.spanish?"Conecta tu hogar":"Connect your home",W/2,248,32,Painter.Weight.LIGHT,c.text,Painter.CENTER,0);
-            p.text(t.spanish?"Control directo de Smart Life y Tapo pendiente":"Smart Life and Tapo are not connected",
+            p.text(t.spanish?"Enlaza tu proyecto de Tuya para controlar las luces":"Link your Tuya project to control Smart Life bulbs",
                     W/2,285,23,Painter.Weight.REGULAR,c.muted,Painter.CENTER,0);
-            pill(p,c,W/2-220,310,W/2+220,373,t.spanish?"Comprobar Google Home":"Check Google Home",
-                    null,PillStyle.FILLED,c.accent,host::checkHomeCompatibility);
-            pill(p,c,W/2-220,390,W/2+220,452,t.spanish?"Home Assistant (opcional)":"Home Assistant (optional)",
+            pill(p,c,W/2-220,310,W/2+220,373,t.spanish?"Conectar Smart Life":"Connect Smart Life",
+                    null,PillStyle.FILLED,c.accent,host::setupSmartLife);
+            pill(p,c,PAD,390,W/2-8,452,"Google Home · "+(t.spanish?"Comprobar":"Check"),null,PillStyle.OUTLINE,c.accent,host::checkHomeCompatibility);
+              pill(p,c,W/2+8,390,W-PAD,452,"Home Assistant",
                     null,PillStyle.OUTLINE,c.accent,lights::configure);
             return;
         }
         String status=lights.busy()?(t.spanish?"Actualizando…":"Updating…"):
                 !lights.error().isEmpty()?(t.spanish?"Comprueba la conexión y el estado":lights.error()):
-                (t.spanish?"Home Assistant · estado real":"Home Assistant · live state");
+                lights.provider()+(t.spanish?" · Última lectura":" · Last reported state");
         p.text(Draw.fit(p,status,22,Painter.Weight.REGULAR,0,W-2*PAD-230),
                 PAD,126,22,Painter.Weight.REGULAR,c.muted,Painter.LEFT,0);
         pill(p,c,W-PAD-160,96,W-PAD,160,t.spanish?"Configurar":"Configure",null,PillStyle.OUTLINE,c.accent,lights::configure);
@@ -1237,7 +1239,7 @@ public final class AppUi {
         if(ls.isEmpty()){
             p.text(lights.busy()?(t.spanish?"Buscando luces…":"Finding lights…"):(t.spanish?"No hay luces disponibles":"No lights available"),
                     W/2,255,30,Painter.Weight.LIGHT,c.text,Painter.CENTER,0);
-            p.text(t.spanish?"Añade luces o grupos en Home Assistant":"Add lights or room groups in Home Assistant",
+            p.text(t.spanish?"Comprueba las luces enlazadas en "+lights.provider():"Check linked lights in "+lights.provider(),
                     W/2,297,23,Painter.Weight.REGULAR,c.muted,Painter.CENTER,0);
             return;
         }

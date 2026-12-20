@@ -39,7 +39,7 @@ public final class HaProtocol {
         }
         return found;
     }
-    private static String normalize(String value){
+    static String normalize(String value){
         if(value==null)return "";
         return java.text.Normalizer.normalize(value,java.text.Normalizer.Form.NFD)
             .replaceAll("\\p{M}+","").toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]+"," ").trim();

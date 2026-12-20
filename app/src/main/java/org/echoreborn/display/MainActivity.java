@@ -72,6 +72,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     private WeatherController weather;
     private SpotifyMusic music;
     private HomeAssistantLights lights;
+    private SmartLifeController smartLife;
     private TextToSpeech recipeSpeech;
     private boolean recipeSpeechReady;
     private int recipeSpeechGeneration;
@@ -108,7 +109,8 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         music = new SpotifyMusic(this, this::requestRedraw,this::configureSpotify,this::chooseSpotifyPlayer);
         ui.setMusic(music);
         lights = new HomeAssistantLights(this, this::requestRedraw, this::configureLights);
-        ui.setLights(lights);
+        smartLife=new SmartLifeController(this,this::requestRedraw,this::setupSmartLife);
+        ui.setLights(smartLife.configured()?smartLife:lights);
         org.echoreborn.display.core.weather.LocalInfo localInfo=new org.echoreborn.display.core.weather.LocalInfo(store.homePreset);
         weather=new WeatherController(localInfo,this::requestRedraw);
         voice = new VoiceController(this, store, ui, this, this::requestRedraw,localInfo);
@@ -174,6 +176,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         releaseRecipeSpeech();
         music.destroy();
         lights.close();
+        smartLife.close();
         wake.close();
         weather.close();
         super.onDestroy();
@@ -480,6 +483,45 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         AlertDialog d=receiveDialog;receiveDialog=null;if(d!=null)d.dismiss();
     }
 
+    @Override public void setupSmartLife(){
+        boolean es=ui.i18n().spanish;
+        if(smartLife.busy()){
+            android.widget.Toast.makeText(this,es?"Espera un momento":"Please wait for Smart Life",android.widget.Toast.LENGTH_SHORT).show();
+            return;
+        }
+        AlertDialog.Builder b=new AlertDialog.Builder(this).setTitle("Smart Life · Tuya")
+            .setMessage(es?"En Tuya Developer, enlaza Smart Life con el código QR del proyecto. Necesitas el centro de datos, ID, UID y secreto del proyecto. No uses tu contraseña."
+                :"Link Smart Life by scanning your project's QR code on Tuya Developer. Have the data centre, Access ID, linked UID and Access Secret ready. Do not enter your Smart Life password.")
+            .setNegativeButton(es?"Cancelar":"Cancel",null)
+            .setPositiveButton(es?"Centro de datos":"Choose region",(di,w)->chooseRegion(es));
+        if(smartLife.configured())b.setNeutralButton(es?"Desconectar":"Disconnect",(di,w)->
+            new AlertDialog.Builder(this).setTitle(es?"¿Desconectar Smart Life?":"Disconnect Smart Life?")
+                .setMessage(es?"Se borrará la conexión local. Revoca el acceso al proyecto en Tuya.":"Remove credentials from this display? Revoke project access separately in Tuya.")
+                .setNegativeButton(es?"Cancelar":"Cancel",null)
+                .setPositiveButton(es?"Desconectar":"Disconnect",(d,i)->{
+                    smartLife.forget();if(!smartLife.configured()){ui.setLights(lights);lights.refresh();requestRedraw();}
+                }).show());
+        b.show();
+    }
+    private void chooseRegion(boolean es){
+        new AlertDialog.Builder(this).setTitle(es?"Centro de datos del proyecto":"Project data centre")
+            .setItems(new String[]{"Central Europe","Western Europe"},(d,i)->{
+                String region=i==0?org.echoreborn.display.core.home.TuyaCloud.CENTRAL:org.echoreborn.display.core.home.TuyaCloud.WEST;
+                int type=InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
+                showTextDialog("Tuya · Access ID","Client ID","",type,id->
+                    showTextDialog("Smart Life · UID",es?"UID de la cuenta enlazada":"Linked account UID","",type,uid->
+                        showTextDialog("Tuya · Access Secret","Client Secret","",type|InputType.TYPE_TEXT_VARIATION_PASSWORD,secret->{
+                            android.widget.Toast.makeText(this,es?"Verificando…":"Checking Smart Life…",android.widget.Toast.LENGTH_SHORT).show();
+                            smartLife.link(region,id,secret,uid,ok->{
+                                if(ok){ui.setLights(smartLife);requestRedraw();}
+                                else new AlertDialog.Builder(this).setTitle("Smart Life")
+                                    .setMessage(es?"No se pudo verificar. Revisa la región, UID, claves y permisos de Tuya.":"Could not verify the connection. Check the region, linked UID, project keys, network and Tuya API permissions.")
+                                    .setPositiveButton("OK",null).show();
+                            });
+                        })));
+            }).show();
+    }
+
     private void configureLights() {
         boolean es=ui.i18n().spanish;
         showTextDialog(es?"Dirección de Home Assistant":"Home Assistant address",
@@ -550,6 +592,11 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
             }
             return false;
         });
+        if ((inputType & InputType.TYPE_MASK_VARIATION)==InputType.TYPE_TEXT_VARIATION_PASSWORD && d.getWindow()!=null) {
+            d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            input.setSaveEnabled(false);
+            input.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+        }
         d.setOnShowListener(di -> {
             input.requestFocus();
             if (d.getWindow() != null) {
