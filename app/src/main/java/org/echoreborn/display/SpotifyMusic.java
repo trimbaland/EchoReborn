@@ -225,6 +225,15 @@ final class SpotifyMusic implements MusicPort {
         return true;
     }
 
+    @Override public boolean playMusic(String query,boolean namedPlaylist){
+        // A playlist request cannot be confirmed by a track title. Use the authorized Connect path.
+        if(query==null||query.trim().isEmpty()||!available()||!account.connected())return false;
+        if(!account.playMusic(query,namedPlaylist))return false;
+        requestDeadline=0;main.removeCallbacks(requestTimeout);requestStatus="";
+        lastRequest=query;
+        return true;
+    }
+
     private MediaController.TransportControls transport() {
         return controller == null ? null : controller.getTransportControls();
     }

@@ -36,6 +36,8 @@ public final class RenderPreviews {
 
     static final class FakeHost implements AppUi.Host {
         long now;
+        @Override public int volumePercent(){return 47;}
+        @Override public int brightnessPercent(){return 70;}
         boolean spanish;
         WeatherSnapshot forecast;
         @Override public WeatherSnapshot weather(){return forecast;}
@@ -156,6 +158,10 @@ public final class RenderPreviews {
         AppUi compatibility=ui(new FakeHost(at(13,5)),false);
         compatibility.show(AppUi.Screen.LIGHTS);
         render("17-home-compatibility",compatibility,W,H);
+
+        AppUi controls=ui(new FakeHost(at(13,5)),false);
+        controls.show(AppUi.Screen.CONTROLS);
+        render("18-quick-controls",controls,W,H);
 
         // Home in each automatic theme, at times inside each schedule band.
         int[][] times = {{7, 42}, {13, 5}, {19, 30}, {23, 48}};

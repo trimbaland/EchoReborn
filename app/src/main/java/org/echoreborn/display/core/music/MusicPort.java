@@ -31,6 +31,8 @@ public interface MusicPort {
      */
     boolean playSong(String title, String artist);
 
+    default boolean playMusic(String query, boolean namedPlaylist){return false;}
+
     void play();
 
     void pause();

@@ -1,6 +1,14 @@
 package org.echoreborn.display;
 
 import android.app.Activity;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
+import android.media.AudioManager;
+import org.echoreborn.display.core.theme.DeviceControls;
+import org.echoreborn.display.core.util.Json;
+import java.util.Map;
 import android.speech.tts.TextToSpeech;
 import org.echoreborn.display.core.recipe.Recipe;
 import android.content.SharedPreferences;
@@ -40,9 +48,24 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     private AppUi ui;
     private DisplayView view;
     private float appliedBrightness = Float.NaN;
-    private float systemBrightnessHint=0.5f;
+    private SensorManager sensors;
+    private Sensor lightSensor;
+    private boolean sensorRegistered;
+    private float ambientLux=Float.NaN;
+    private int lastAudibleStep=1;
+    private String controlError="";
+    private final SensorEventListener ambientListener=new SensorEventListener(){
+        @Override public void onAccuracyChanged(Sensor sensor,int accuracy){}
+        @Override public void onSensorChanged(SensorEvent e){
+            if(e.values.length==0||!Float.isFinite(e.values[0])||e.values[0]<0)return;
+            int before=brightnessPercent();
+            boolean first=!Float.isFinite(ambientLux);
+            ambientLux=Float.isNaN(ambientLux)?e.values[0]:ambientLux*.6f+e.values[0]*.4f;
+            if(first||Math.abs(before-brightnessPercent())>=5||Float.isNaN(appliedBrightness))requestRedraw();
+        }
+    };
     private int appliedBackground;
-    private org.echoreborn.display.core.theme.DisplayCare.Mode appliedCareMode;
+
     private AlertDialog dialog;
     private VoiceController voice;
     private WakeController wake;
@@ -73,6 +96,9 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
                 | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
 
         store = Store.get(this);
+        sensors=(SensorManager)getSystemService(SENSOR_SERVICE);
+        lightSensor=sensors==null?null:sensors.getDefaultSensor(Sensor.TYPE_LIGHT);
+        setVolumeControlStream(AudioManager.STREAM_MUSIC);
         ui = new AppUi(this, store.timers, store.shopping, store.settings);
         recipePrefs=getSharedPreferences("cook_recipe",MODE_PRIVATE);
         try{ui.restoreRecipe(Recipe.parse(recipePrefs.getString("recipe","")),recipePrefs.getInt("step",0));}
@@ -118,6 +144,8 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         ui.displayActivity();
         ui.onCancel();
         appliedBrightness=Float.NaN;
+        ambientLux=Float.NaN;
+        syncAmbientSensor();
         // Catch anything that finished while we were away, then re-sync alarms.
         store.completeDueAndSync();
         music.start();
@@ -128,6 +156,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
 
     @Override
     protected void onPause() {
+        stopAmbientSensor();
         // Never leave the microphone streaming when the display is not in front.
         voice.foreground(false);
         weather.foreground(false,store.settings.homeTown);
@@ -179,15 +208,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     public void onFrameDrawn() {
         Palette p = ui.palette();
         org.echoreborn.display.core.theme.DisplayCare.Mode mode=ui.displayMode();
-        // Read a system setting only on entry into dim mode, not once per clock/timer frame.
-        if(mode==org.echoreborn.display.core.theme.DisplayCare.Mode.DIM && (mode!=appliedCareMode || Float.isNaN(appliedBrightness))){
-            try{systemBrightnessHint=android.provider.Settings.System.getInt(getContentResolver(),
-                    android.provider.Settings.System.SCREEN_BRIGHTNESS,128)/255f;}
-            catch(RuntimeException ignored){systemBrightnessHint=0.5f;}
-        }
-        float target=org.echoreborn.display.core.theme.DisplayCare.brightness(mode,p.id==Palette.NIGHT,
-                store.settings.nightBrightness,systemBrightnessHint,store.timers.anyRinging());
-        appliedCareMode=mode;
+        float target=DeviceControls.effective(mode,brightnessPercent(),store.timers.anyRinging());
         if (target != appliedBrightness) {
             WindowManager.LayoutParams lp = getWindow().getAttributes();
             lp.screenBrightness = target;
@@ -198,6 +219,60 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         if(appliedBackground!=background){
             getWindow().getDecorView().setBackgroundColor(background);appliedBackground=background;
         }
+    }
+
+    private void stopAmbientSensor(){
+        if(sensorRegistered){sensors.unregisterListener(ambientListener);sensorRegistered=false;}
+        ambientLux=Float.NaN;
+    }
+    private void syncAmbientSensor(){
+        if(!store.settings.brightnessAuto){stopAmbientSensor();return;}
+        if(lightSensor!=null&&!sensorRegistered){
+            try{sensorRegistered=sensors.registerListener(ambientListener,lightSensor,1_000_000);}
+            catch(RuntimeException ignored){sensorRegistered=false;}
+        }
+    }
+    @Override public int brightnessPercent(){
+        return store.settings.brightnessAuto?DeviceControls.adaptive(ui.palette().id,store.settings.nightBrightness,ambientLux):store.settings.manualBrightness;
+    }
+    @Override public boolean ambientBrightness(){return sensorRegistered&&Float.isFinite(ambientLux);}
+    private AudioManager audio(){return (AudioManager)getSystemService(AUDIO_SERVICE);}
+    @Override public int volumePercent(){
+        try{AudioManager a=audio();return DeviceControls.percent(a.getStreamVolume(AudioManager.STREAM_MUSIC),a.getStreamMaxVolume(AudioManager.STREAM_MUSIC));}
+        catch(RuntimeException e){return -1;}
+    }
+    @Override public Map<String,Object> volume(String action,int percent){
+        try{
+            AudioManager a=audio();int stream=AudioManager.STREAM_MUSIC,max=a.getStreamMaxVolume(stream),current=a.getStreamVolume(stream);
+            if(max<=0||a.isVolumeFixed())return controlsError("Media volume is fixed on this device.");
+            if(current>0)lastAudibleStep=current;
+            if(!action.equals("get")){
+                int wanted=DeviceControls.volumeStep(current,max,action,percent,lastAudibleStep);
+                a.setStreamVolume(stream,wanted,0);
+                current=a.getStreamVolume(stream);
+                if(current!=wanted)return controlsError("Device did not accept the requested volume.");
+            }
+            controlError="";requestRedraw();
+            return Json.o("ok",true,"percent",DeviceControls.percent(current,max),"stream","media");
+        }catch(RuntimeException e){return controlsError("Media volume unavailable on this device.");}
+    }
+    private Map<String,Object> controlsError(String message){
+        controlError=message;requestRedraw();return Json.o("ok",false,"error",message);
+    }
+    @Override public String controlsError(){return controlError;}
+    @Override public Map<String,Object> brightness(String action,int percent){
+        if(!action.equals("get")){
+            if(action.equals("auto")){store.settings.brightnessAuto=true;}
+            else {
+                store.settings.manualBrightness=DeviceControls.brightnessTarget(brightnessPercent(),action,percent);
+                store.settings.brightnessAuto=false;
+            }
+            store.saveSettings();syncAmbientSensor();appliedBrightness=Float.NaN;
+            ui.displayActivity();requestRedraw();
+        }
+        controlError="";
+        return Json.o("ok",true,"requested_percent",brightnessPercent(),"mode",store.settings.brightnessAuto?(ambientBrightness()?"ambient light":"time of day"):"manual",
+            "note","Window backlight request; hardware response may vary.");
     }
 
     // ------------------------------------------------------------ AppUi.Host

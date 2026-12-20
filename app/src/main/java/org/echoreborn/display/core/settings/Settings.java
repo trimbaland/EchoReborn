@@ -29,6 +29,8 @@ public final class Settings {
     public boolean displayCare=true;
     /** Opt-in blank night screen. The app remains in the foreground. */
     public boolean blankNight=false;
+    public boolean brightnessAuto=true;
+    public int manualBrightness=60;
 
     /**
      * Gemini Live models offered in Settings. The first is what Google's current
@@ -48,7 +50,7 @@ public final class Settings {
     public String encode() {
         return Codec.join("v1", clock.name(), language.name(), themeOverride,
                 themeStarts[0], themeStarts[1], themeStarts[2], themeStarts[3],
-                nightBrightness, idleReturnSeconds, assistantModel, homeTown, wakeSensitivity, displayCare, blankNight);
+                nightBrightness, idleReturnSeconds, assistantModel, homeTown, wakeSensitivity, displayCare, blankNight, brightnessAuto, manualBrightness);
     }
 
     public static Settings decode(String data) {
@@ -79,6 +81,8 @@ public final class Settings {
         if (f.size() >= 13) s.wakeSensitivity = Math.max(0,Math.min(2,Codec.parseInt(f.get(12),2)));
         if (f.size() >= 14 && "false".equals(f.get(13))) s.displayCare=false;
         if (f.size() >= 15 && "true".equals(f.get(14))) s.blankNight=true;
+        if(f.size()>=16 && "false".equals(f.get(15))) s.brightnessAuto=false;
+        if(f.size()>=17) s.manualBrightness=Math.max(3,Math.min(100,Codec.parseInt(f.get(16),60)));
         return s;
     }
 

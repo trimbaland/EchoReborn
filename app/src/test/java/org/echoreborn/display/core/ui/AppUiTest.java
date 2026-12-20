@@ -55,6 +55,11 @@ public class AppUiTest {
         long now;
         int timerSaves, shoppingSaves, settingsSaves;
         String nextText;
+        int volume=40,brightness=70;
+        @Override public int volumePercent(){return volume;}
+        @Override public int brightnessPercent(){return brightness;}
+        @Override public java.util.Map<String,Object> volume(String action,int pc){volume+=action.equals("up")?10:-10;return org.echoreborn.display.core.util.Json.o("ok",true);}
+        @Override public java.util.Map<String,Object> brightness(String action,int pc){brightness+=action.equals("up")?10:-10;return org.echoreborn.display.core.util.Json.o("ok",true);}
         @Override public long now() { return now; }
         @Override public void timersChanged() { timerSaves++; }
         @Override public void shoppingChanged() { shoppingSaves++; }
@@ -433,5 +438,12 @@ public class AppUiTest {
         tapText("Off");assertFalse(ui.settings.displayCare);
         tapText("Blank");assertTrue(ui.settings.blankNight);
         assertTrue(host.settingsSaves>=2);
+    }
+    @Test public void quickControlsReachableAndWork(){
+        tapText("Controls");assertEquals(AppUi.Screen.CONTROLS,ui.screen());
+        draw();assertTrue(p.has("40%"));assertTrue(p.has("70%"));assertTrue(p.has("Time of day"));
+        ui.tap(882,168);draw();assertTrue(p.has("50%"));
+        ui.tap(640,292);draw();assertTrue(p.has("60%"));
+        ui.onBack();draw();assertEquals(AppUi.Screen.HOME,ui.screen());
     }
 }

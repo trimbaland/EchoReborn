@@ -70,6 +70,12 @@ public final class AppUi {
         default void refreshWeather(boolean force){}
         default void configureWake() {}
         default void checkHomeCompatibility() {}
+        default int volumePercent(){return -1;}
+        default int brightnessPercent(){return 60;}
+        default boolean ambientBrightness(){return false;}
+        default String controlsError(){return "";}
+        default Map<String,Object> volume(String action,int percent){return Json.o("ok",false,"error","Unavailable");}
+        default Map<String,Object> brightness(String action,int percent){return Json.o("ok",false,"error","Unavailable");}
         default void receiveRecipe() {}
         default void recipeChanged(Recipe r,int index) {}
         default void readRecipe(String text,String language) {}
@@ -79,7 +85,7 @@ public final class AppUi {
 
     public interface TextCallback { void onText(String text); }
 
-    public enum Screen { HOME, TIMERS, NEW_TIMER, SHOPPING, SETTINGS, MUSIC, LIGHTS, VOICE, RECIPE, WEATHER }
+    public enum Screen { HOME, TIMERS, NEW_TIMER, SHOPPING, SETTINGS, MUSIC, LIGHTS, VOICE, RECIPE, WEATHER, CONTROLS }
 
     // ------------------------------------------------------------------ state
 
@@ -189,6 +195,8 @@ public final class AppUi {
             @Override public ShoppingList shopping() { return shopping; }
             @Override public MusicPort music() { return music; }
             @Override public LightPort lights(){return lights;}
+            @Override public Map<String,Object> volume(String action,int percent){return host.volume(action,percent);}
+            @Override public Map<String,Object> brightness(String action,int percent){return host.brightness(action,percent);}
             @Override public Map<String,Object> showWeather(){show(Screen.WEATHER);return Json.o("ok",true);}
             @Override public Map<String,Object> recipeAction(String action) { return AppUi.this.recipeAction(action); }
             @Override public long now() { return host.now(); }
@@ -473,6 +481,7 @@ public final class AppUi {
                 case VOICE: drawVoice(p, c); break;
                 case RECIPE: drawRecipe(p,c); break;
                 case WEATHER: drawWeather(p,c); break;
+                case CONTROLS: drawControls(p,c); break;
             }
             if (overlayVisible || voiceActive()) drawPepe(p);
         }
@@ -633,6 +642,8 @@ public final class AppUi {
         long now = host.now();
         I18n t = i18n();
 
+        // Two distinct shortcuts; no Android notification shade required.
+        pill(p,c,W-238,25,W-88,75,t.spanish?"Controles":"Controls",null,PillStyle.OUTLINE,c.hairline,()->show(Screen.CONTROLS));
         // Settings, discreet top-right.
         iconButton(p, c, W - 50, 50, Icons.Icon.SLIDERS, 28, c.muted, false, () -> show(Screen.SETTINGS));
 
@@ -1052,6 +1063,31 @@ public final class AppUi {
         });
     }
 
+    // ---- local media and display controls
+    private void drawControls(Painter p,Palette c){
+        boolean es=i18n().spanish;
+        header(p,c,es?"Controles":"Controls",null,Screen.HOME);
+        float r=W-PAD;
+        int v=host.volumePercent(),b=host.brightnessPercent();
+        p.text(es?"Volumen":"Volume",PAD,156,30,Painter.Weight.REGULAR,c.text,Painter.LEFT,0);
+        p.text(es?"Altavoz multimedia":"Media speaker",PAD,189,20,Painter.Weight.REGULAR,c.muted,Painter.LEFT,0);
+        controlRow(p,c,r,168,v,()->host.volume("down",-1),()->host.volume("up",-1));
+        p.line(PAD,224,r,224,1,c.hairline);
+        p.text(es?"Brillo":"Brightness",PAD,285,30,Painter.Weight.REGULAR,c.text,Painter.LEFT,0);
+        String mode=settings.brightnessAuto?(host.ambientBrightness()?(es?"Luz ambiental":"Ambient light"):(es?"Según la hora":"Time of day")):(es?"Manual":"Manual");
+        p.text(mode,PAD,320,20,Painter.Weight.REGULAR,c.muted,Painter.LEFT,0);
+        controlRow(p,c,r,292,b,()->host.brightness("down",-1),()->host.brightness("up",-1));
+        segmented(p,c,r,398,new String[]{es?"Automático":"Auto",es?"Manual":"Manual"},settings.brightnessAuto?0:1,
+                i->host.brightness(i==0?"auto":"set",host.brightnessPercent()));
+        String error=host.controlsError();
+        if(!error.isEmpty())p.text(Draw.fit(p,error,18,Painter.Weight.REGULAR,0,W-2*PAD),PAD,455,18,Painter.Weight.REGULAR,c.terracotta,Painter.LEFT,0);
+    }
+    private void controlRow(Painter p,Palette c,float r,float cy,int value,Runnable down,Runnable up){
+        iconButton(p,c,r-272,cy,Icons.Icon.MINUS,26,c.text,true,down);
+        p.text(value<0?"—":value+"%",r-145,cy+12,34,Painter.Weight.LIGHT,c.text,Painter.CENTER,0);
+        iconButton(p,c,r-30,cy,Icons.Icon.PLUS,26,c.text,true,up);
+    }
+
     // ---- settings
 
     private void drawSettings(Painter p, Palette c) {
@@ -1406,7 +1442,7 @@ public final class AppUi {
         pill(p,c,PAD,88,PAD+166,144,es?"Recientes":"Recent",null,libraryTab==0?PillStyle.FILLED:PillStyle.OUTLINE,c.accent,()->{libraryTab=0;libraryPage=0;});
         pill(p,c,PAD+178,88,PAD+350,144,es?"Listas":"Playlists",null,libraryTab==1?PillStyle.FILLED:PillStyle.OUTLINE,c.accent,()->{libraryTab=1;libraryPage=0;});
         pill(p,c,PAD+362,88,PAD+530,144,es?"Buscar":"Search",null,libraryTab==2?PillStyle.FILLED:PillStyle.OUTLINE,c.accent,()->{
-            libraryTab=2;libraryPage=0;host.requestText(es?"Buscar canción":"Search Spotify",es?"Canción o artista":"Song or artist","",v->{music.searchLibrary(v);host.requestRedraw();});
+            libraryTab=2;libraryPage=0;host.requestText(es?"Buscar en Spotify":"Search Spotify",es?"Canción, artista o lista":"Song, artist or playlist","",v->{music.searchLibrary(v);host.requestRedraw();});
         });
         pill(p,c,r-108,88,r,144,es?"Cuenta":"Account",null,PillStyle.OUTLINE,c.accent,music::connectAccount);
         String device=music.playerName();
