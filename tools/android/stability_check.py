@@ -298,6 +298,8 @@ def songs(minutes):
         mark(); start(f"--es screen MUSIC --es player http://127.0.0.1:8124/stand_in_player.js --es youtube clip_{kind}{'_' * (6 - len(kind))}"); on, took = wait("state 1", 30, "EchoRebornYouTube"); time.sleep(8)
         a = picture(f"music-{kind}"); time.sleep(1.2); b = picture("again"); f = frames(); sound = [l for l in sh("dumpsys audio").splitlines() if "state:started" in l and "USAGE_MEDIA" in l]
         box = (40, 96, 520, 366); moving = a and b and a.crop(box).tobytes() != b.crop(box).tobytes()
+        corners = [colours(a, c) for c in ((44, 100, 84, 140), (476, 100, 516, 140), (44, 322, 84, 362), (476, 322, 516, 362))]
+        check(f"{kind}: the picture fills its frame", all(n > 5 for n in corners), f"colours in the corners {corners}")
         check(f"{kind}: the clip plays, is seen and moves", on and colours(a, box) > 200 and moving, f"starts in {took:.1f} s, {colours(a, box)} colours, {f}")
         check(f"{kind}: its sound is playing", sound and "muted false" in f["last"], (sound or ["none"])[0].strip()[:120])
         print(f"INFO  {kind}: available {available()} MB, app {numbers()['pss_mb']} MB", flush=True)

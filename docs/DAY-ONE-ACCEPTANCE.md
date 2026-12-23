@@ -121,6 +121,7 @@ A successful Gradle build and unit tests mean compile/logic evidence only. No th
 - O4: Home. Pause music from the clock; weather still opens; shopping list and recipe reached through Kitchen and back.
 
 ## P. 0.6.0 YouTube (all open until done on the Echo)
+- P-1, before installing anything: in the Echo's own browser play a music video on youtube.com for three minutes. It normally uses the same video engine as the app. Note stutter and sound.
 - P0: Check this Echo must show a video engine of 90 or later. Then, before any setup, Music → Try a video first. Let it play for two minutes with sound, then open a recipe and set a timer. Note stutter, and the free memory shown in Check this Echo while it plays.
 - P1: Plays at all. Note the "Video engine" version from Devices → Other options → Check this Echo. Ask for five songs, two of them Spanish. Each must be the right song and recording, with sound, within about 8 seconds.
 - P2: Memory. With a video playing, open a recipe and a timer and talk to Pepe. The clock must not restart and the video must not vanish. Record app and WebView memory with tools/perf/echo_perf.py; the 1 GB device may be short.

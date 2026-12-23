@@ -22,7 +22,7 @@
 - Once a night, around four, an idle display starts afresh to give memory back. Never while a timer, music or conversation is running.
 - Weather refreshes every 15 minutes instead of 30, and again on opening the forecast. A temperature more than three hours old is not shown on the clock.
 
-**Checked by** the unit tests, 90,000 random interface steps, damaged input, and a rough-treatment run of the real app on an Android 11 emulator with a stand-in for Gemini. Not on the Echo. See docs/TESTING.md.
+**Checked by** a real video stream with sound played through the app's own player with the Echo's memory (YouTube itself refuses build machines), the unit tests, 90,000 random interface steps, damaged input, and a rough-treatment run of the real app on an Android 11 emulator with a stand-in for Gemini. Not on the Echo. See docs/TESTING.md.
 
 ## 0.6.0 — free music from YouTube (unreleased)
 - **Music now uses YouTube's own player** inside Echo Reborn. No account, subscription or second app. "Hey Pepe, play Toxic by Britney Spears" finds the studio recording, or says it could not find the song; it never substitutes a different one. Styles, moods and named playlists work too. When a song ends, more by the same artist follows.

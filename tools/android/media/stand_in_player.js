@@ -6,7 +6,7 @@
   var base = document.currentScript.src.replace(/[^/]*$/, '');
   function Player(id, o) {
     var self = this, box = document.getElementById(id), v = document.createElement('video'), state = -1, stalls = 0;
-    v.id = id; v.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;background:#000'; v.setAttribute('playsinline', ''); v.loop = true;
+    v.id = id; v.style.background = '#000'; // the page's own rules for #p size it, as they do YouTube's frame v.setAttribute('playsinline', ''); v.loop = true;
     box.parentNode.replaceChild(v, box);
     function say(s) { if (s === state) return; state = s; o.events.onStateChange({ data: s, target: self }); }
     function load(name, at) {
