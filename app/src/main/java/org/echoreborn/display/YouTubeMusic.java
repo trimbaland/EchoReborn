@@ -70,7 +70,9 @@ final class YouTubeMusic implements MusicPort {
     void destroy() { closed = true; main.removeCallbacks(idle); session.dispose(); lyrics.close(); io.shutdownNow(); pictures.shutdownNow(); art.clear(); }
     void keyChanged() { session.setKeyed(!store.youTubeKey().isEmpty()); }
     /** Emulator check of the real player without a search key; debug builds only. */
-    void playForTest(String id) { android.webkit.WebView.setWebContentsDebuggingEnabled(true); if (YouTube.videoId(id)) session.playItem(new YouTube.Song(id, "Player test", "YouTube", "Player test", "YouTube", 0, false)); }
+    void playForTest(String id) { android.webkit.WebView.setWebContentsDebuggingEnabled(true); if (YouTube.videoId(id)) session.playTest(id, "Player test"); }
+    /** Blender's own upload of Big Buck Bunny: free to embed, with music, ten minutes long. */
+    void test(boolean es) { session.playTest("aqz-KE-bpKQ", es ? "Vídeo de prueba" : "Test video"); }
 
     private void changed() { if (closed) return; lyrics.follow(track()); redraw.run(); }
 

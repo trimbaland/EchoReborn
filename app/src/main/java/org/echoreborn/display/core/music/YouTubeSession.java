@@ -145,6 +145,9 @@ public final class YouTubeSession {
     /** Plays one from a list the person can see, then more by the same artist. */
     public void playItem(YouTube.Song s) { if (s == null || disposed) return; ++work; lastRequest = s.title; begin(Collections.singletonList(s), 0, Collections.emptyList(), s.artist); }
 
+    /** Shows whether this device can play YouTube at all, before anyone sets up a key. Not kept in the history. */
+    public void playTest(String id, String title) { if (disposed) return; ++work; begin(Collections.singletonList(new YouTube.Song(id, title, "", title, "", 0, false)), 0, Collections.emptyList(), ""); testing = id; }
+    private String testing = "";
     private boolean ready() { if (disposed) return false; if (keyed) return true; fail(Problem.NO_KEY); return false; }
     private int start() { problem = Problem.SEARCHING; changed.run(); return ++work; }
     /** The source was switched or the app closed: nothing still on its way may start a player again. */
@@ -306,6 +309,7 @@ public final class YouTubeSession {
     public void onPlayerGone() { if (closed) return; settle(); resumeAt = position; closed = true; want = false; fail(Problem.STUCK); }
 
     private void remember(YouTube.Song s) {
+        if (s.id.equals(testing)) return;
         if (!recent.isEmpty() && recent.get(0).id.equals(s.id)) return;
         recent.removeIf(x -> x.id.equals(s.id) || LyricsMatcher.same(x.title, s.title) && LyricsMatcher.same(x.artist, s.artist));
         recent.add(0, s); playedAt.put(s.id, clock.getAsLong());

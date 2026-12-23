@@ -372,6 +372,16 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         else d.setNegativeButton(es?"Cancelar":"Cancel",null);
         d.show();
     }
+    @Override public void testVideo(){
+        if(youtube==null)return;
+        ui.show(AppUi.Screen.MUSIC);youtube.test(ui.i18n().spanish);requestRedraw();
+    }
+    /** Read while a video plays, this says whether the Echo has room for it. */
+    private String memory(){
+        android.app.ActivityManager.MemoryInfo m=new android.app.ActivityManager.MemoryInfo();
+        try{((android.app.ActivityManager)getSystemService(ACTIVITY_SERVICE)).getMemoryInfo(m);}catch(RuntimeException e){return "unknown";}
+        return m.availMem/1048576+" MB free of "+m.totalMem/1048576+" MB"+(m.lowMemory?" (running low)":"");
+    }
     private void receiveYouTubeKey(){
         boolean es=ui.i18n().spanish;
         closeReceiver();
@@ -438,8 +448,9 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     private void checkHomeCompatibility(){
         boolean services=installed("com.google.android.gms"),store=installed("com.android.vending"),home=installed("com.google.android.apps.chromecast.app");
         boolean browser=new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://accounts.google.com/")).resolveActivity(getPackageManager())!=null;
-        String msg="Android "+android.os.Build.VERSION.RELEASE+" (API "+android.os.Build.VERSION.SDK_INT+")\nGoogle Play services: "+(services?"installed":"not detected")+"\nGoogle Play Store: "+(store?"installed":"not detected")+"\nGoogle Home: "+(home?"installed":"not detected")+"\nBrowser: "+(browser?"available":"not detected")+"\nSpotify: "+(installed(SpotifyMusic.PACKAGE)?"installed":"not detected")+"\nVideo engine: "+YouTubePlayerView.engine(this)+"\nEcho Reborn "+appVersion()+"\nLast problem: "+(Recovery.last(this).isEmpty()?"none":Recovery.last(this))+"\n\n"+(services?"Google services are present; Google Home authorization and supported lights must still be tested.":"Direct Google Home SDK needs working Google Play services. Simply installing the Google Home APK is not enough.");
-        dialogs().setTitle("Echo compatibility").setMessage(msg).setPositiveButton("OK",null).show();
+        String msg="Android "+android.os.Build.VERSION.RELEASE+" (API "+android.os.Build.VERSION.SDK_INT+")\nGoogle Play services: "+(services?"installed":"not detected")+"\nGoogle Play Store: "+(store?"installed":"not detected")+"\nGoogle Home: "+(home?"installed":"not detected")+"\nBrowser: "+(browser?"available":"not detected")+"\nSpotify: "+(installed(SpotifyMusic.PACKAGE)?"installed":"not detected")+"\nVideo engine: "+YouTubePlayerView.engine(this)+"\nMemory: "+memory()+"\nEcho Reborn "+appVersion()+"\nLast problem: "+(Recovery.last(this).isEmpty()?"none":Recovery.last(this))+"\n\n"+(services?"Google services are present; Google Home authorization and supported lights must still be tested.":"Direct Google Home SDK needs working Google Play services. Simply installing the Google Home APK is not enough.");
+        dialogs().setTitle("Echo compatibility").setMessage(msg).setPositiveButton("OK",null)
+            .setNeutralButton(ui.i18n().spanish?"Vídeo de prueba":"Test video",(d,w)->testVideo()).show();
     }
 
     @Override public String geminiKeyStatus() { return store.geminiKeyHint(); }

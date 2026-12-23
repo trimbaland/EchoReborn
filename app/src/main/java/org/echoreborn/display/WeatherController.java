@@ -15,7 +15,7 @@ final class WeatherController {
     private static final long REFRESH=15*60_000L, LOOKING=5*60_000L, RETRY=5*60_000L;
     private int failures;
     /** Sooner at first, since after a power cut the display is usually up before the Wi-Fi. */
-    private long wait(){return error.isEmpty()?REFRESH:Math.min(RETRY,20_000L<<Math.min(failures,5));}
+    private long nextIn(){return error.isEmpty()?REFRESH:Math.min(RETRY,20_000L<<Math.min(failures,5));}
     private final LocalInfo service;
     private final Runnable redraw;
     private final Handler main=new Handler(Looper.getMainLooper());
@@ -45,7 +45,7 @@ final class WeatherController {
     void look(){refresh(lastAttempt<0||SystemClock.elapsedRealtime()-lastAttempt>=LOOKING);}
     void refresh(boolean force){
         if(!active||closed||loading||town.isEmpty())return;
-        long elapsed=SystemClock.elapsedRealtime(),interval=wait();
+        long elapsed=SystemClock.elapsedRealtime(),interval=nextIn();
         if(!force&&lastAttempt>=0&&elapsed-lastAttempt<interval){
             main.removeCallbacks(scheduled);main.postDelayed(scheduled,interval-(elapsed-lastAttempt));return;
         }
@@ -62,7 +62,7 @@ final class WeatherController {
                 if(next!=null){snapshot=next;error="";failures=0;}
                 else{error="Weather unavailable";failures++;}
                 redraw.run();
-                if(active){main.removeCallbacks(scheduled);main.postDelayed(scheduled,wait());}
+                if(active){main.removeCallbacks(scheduled);main.postDelayed(scheduled,nextIn());}
             });
         });
     }

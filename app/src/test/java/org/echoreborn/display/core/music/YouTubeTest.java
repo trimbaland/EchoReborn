@@ -207,4 +207,9 @@ public class YouTubeTest {
         yt.playSong("First", "A"); yt.dispose(); slow.forEach(Runnable::run); assertFalse(yt.playSong("First", "A")); yt.play(); yt.playItem(named("Second", "B - Topic"));
         assertTrue(commands.toString(), commands.isEmpty()); assertFalse(yt.alive());
     }
+    @Test public void theTestVideoNeedsNoKeyAndLeavesNoTrace() {
+        yt.setKeyed(false); yt.playTest("aqz-KE-bpKQ", "Test video"); assertEquals("load aqz-KE-bpKQ", last()); yt.onState(1);
+        assertTrue(yt.playing()); assertTrue(yt.recent().isEmpty()); assertEquals("", saved == null ? "" : saved);
+        yt.onState(0); assertFalse("it does not lead on to other videos", yt.wanted()); assertEquals(0, searches());
+    }
 }

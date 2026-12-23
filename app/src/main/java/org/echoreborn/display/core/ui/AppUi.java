@@ -74,6 +74,8 @@ public final class AppUi {
         default void setupSmartLife() {}
         default void setupTapo() {}
         default void setupYouTube() {}
+        /** Plays a known video without a key, to see how this device copes. */
+        default void testVideo() {}
         /** Where the visible YouTube player sits, in logical pixels; all zero hides it. Nothing is ever drawn over it. */
         default void placePlayer(float l,float t,float r,float b) {}
         /** Installed version, so a field test always names the build it ran on. */
@@ -1707,7 +1709,8 @@ public final class AppUi {
             centred(p, es ? "Pide cualquier canción, gratis" : "Any song you ask for, free", W / 2, 236, 32, Painter.Weight.LIGHT, c.text, Painter.CENTER, 0);
             centred(p, es ? "Sin cuenta ni suscripción. Solo hay que añadir una clave de búsqueda gratuita." : "No account or subscription. It just needs a free search key, once.",
                     W / 2, 274, 22, Painter.Weight.REGULAR, c.muted, Painter.CENTER, 0);
-            pill(p, c, W / 2 - 140, 308, W / 2 + 140, 374, es ? "Configurar" : "Set up", null, PillStyle.FILLED, c.accent, host::setupYouTube);
+            pill(p, c, W / 2 - 252, 308, W / 2 - 12, 374, es ? "Probar un vídeo" : "Try a video first", null, PillStyle.OUTLINE, c.accent, host::testVideo);
+            pill(p, c, W / 2 + 12, 308, W / 2 + 252, 374, es ? "Configurar" : "Set up", null, PillStyle.FILLED, c.accent, host::setupYouTube);
             return;
         }
         if (browse || !y.alive()) drawFindMusic(p, c, y); else drawVideo(p, c, y);
