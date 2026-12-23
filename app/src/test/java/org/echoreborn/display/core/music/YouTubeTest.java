@@ -165,6 +165,7 @@ public class YouTubeTest {
         failure = null; found = Collections.singletonList(video("x", "Song", "Artist - Topic", "PT3M")); yt.playSong("Song", ""); assertEquals(Problem.NONE, yt.problem());
         now += YouTubeSession.STUCK_MS; yt.tick(); assertEquals(Problem.STUCK, yt.problem()); yt.onState(1); assertEquals(Problem.NONE, yt.problem());
         yt.onError(150); assertEquals("nothing else to try", Problem.BLOCKED, yt.problem()); assertFalse(yt.wanted());
+        yt.onAutoplayBlocked(); assertEquals("a refusal is not mistaken for a missing tap", Problem.BLOCKED, yt.problem());
     }
     @Test public void playerLostToLowMemoryCanBeRestarted() {
         playing(); yt.onPlayerGone(); assertFalse(yt.alive()); assertEquals(Problem.STUCK, yt.problem()); yt.play(); assertEquals("load toxic@30", last());

@@ -10,16 +10,22 @@
     box.parentNode.replaceChild(v, box);
     function say(s) { if (s === state) return; state = s; o.events.onStateChange({ data: s, target: self }); }
     function load(name, at) {
-      var vp9 = name.indexOf('h264') < 0, type = vp9 ? 'video/webm; codecs="vp09.00.30.08, opus"' : 'video/mp4; codecs="avc1.64001e, mp4a.40.2"';
-      console.log('STANDIN load ' + name + ' supported ' + MediaSource.isTypeSupported(type));
+      var vp9 = name.indexOf('h264') < 0;
+      // Picture and sound arrive separately, as YouTube sends them.
+      var parts = vp9 ? [['clip-vp9-video.webm', 'video/webm; codecs="vp09.00.30.08"'], ['clip-opus.webm', 'audio/webm; codecs="opus"']]
+                      : [['clip-h264-video.mp4', 'video/mp4; codecs="avc1.64001e"'], ['clip-aac.mp4', 'audio/mp4; codecs="mp4a.40.2"']];
+      console.log('STANDIN load ' + name + ' supported ' + parts.map(function (x) { return MediaSource.isTypeSupported(x[1]); }));
       say(-1); say(3);
-      fetch(base + (vp9 ? 'clip-vp9.webm' : 'clip-h264.mp4')).then(function (r) { return r.arrayBuffer(); }).then(function (data) {
-        var ms = new MediaSource(), n = 0, piece = 65536;
+      Promise.all(parts.map(function (x) { return fetch(base + x[0]).then(function (r) { return r.arrayBuffer(); }); })).then(function (files) {
+        var ms = new MediaSource(), left = parts.length;
         v.src = URL.createObjectURL(ms);
         ms.addEventListener('sourceopen', function () {
-          var sb = ms.addSourceBuffer(type);
-          function more() { if (n >= data.byteLength) { ms.endOfStream(); return; } sb.appendBuffer(data.slice(n, n + piece)); n += piece; }
-          sb.addEventListener('updateend', more); more();
+          var buffers = parts.map(function (x) { return ms.addSourceBuffer(x[1]); });
+          buffers.forEach(function (sb, k) {
+            var n = 0, piece = 65536, data = files[k];
+            function more() { if (n >= data.byteLength) { if (n < 1e12 && --left === 0) ms.endOfStream(); n = 1e12; return; } var from = n; n += piece; sb.appendBuffer(data.slice(from, from + piece)); }
+            sb.addEventListener('updateend', function () { if (n < 1e12) more(); }); more();
+          });
           v.currentTime = at || 0;
           var p = v.play(); if (p) p.catch(function (e) { console.log('STANDIN refused ' + e.name); if (o.events.onAutoplayBlocked) o.events.onAutoplayBlocked({}); });
         });

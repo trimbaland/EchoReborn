@@ -32,7 +32,7 @@ def check(name, ok, detail=""):
     results.append((name, bool(ok), detail))
     print(("PASS  " if ok else "FAIL  ") + name + (f"   [{detail}]" if detail else ""), flush=True)
     if not ok:
-        wanted = re.compile("EchoReborn|AndroidRuntime|ANR in|am_|Force finishing|has died|Killing .*echoreborn|Start proc .*echoreborn")
+        wanted = re.compile("EchoReborn|AndroidRuntime|ANR in| am_|STANDIN|Force finishing|has died|Killing .*echoreborn|Start proc .*echoreborn")
         for l in [l for l in recent() if wanted.search(l)][-25:]: print("      ", l[:260], flush=True)
 
 
@@ -170,7 +170,7 @@ class Gemini(threading.Thread):
 
 def prepare():
     adb("root"); time.sleep(3); adb("wait-for-device")
-    sh("wm size 480x960; wm density 160; settings put secure immersive_mode_confirmations confirmed; settings put global auto_time 0; settings put global window_animation_scale 0")
+    sh("wm size 480x960; wm density 195; settings put secure immersive_mode_confirmations confirmed; settings put global auto_time 0; settings put global window_animation_scale 0")
     sh(f"pm grant {APP} android.permission.RECORD_AUDIO")
     adb("logcat", "-G", "8M"); mark()
 
@@ -276,12 +276,15 @@ def colours(im, box): return len(set(im.crop(box).resize((64, 36)).getdata())) i
 
 def songs(minutes):
     """A real stream with sound through the app's own player, with the Echo's memory to spare and no more."""
-    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "pillow"], check=False)
+    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--break-system-packages", "pillow"], check=False)
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 8124), Clips); threading.Thread(target=server.serve_forever, daemon=True).start()
     adb("reverse", "tcp:8124", "tcp:8124"); sh("am force-stop " + APP); start("--ez reset true --es screen HOME"); time.sleep(4)
     # Owners of this Echo report about 405 MB free with a browser-based display running, so leave that much before the video starts.
     sh("mkdir -p /data/local/tmp/ballast; mount -t tmpfs -o size=95% tmpfs /data/local/tmp/ballast"); free = available(); take = max(0, free - 405)
-    sh(f"dd if=/dev/urandom of=/data/local/tmp/ballast/fill bs=1048576 count={take}", timeout=240); time.sleep(3); print(f"INFO  memory available {free} MB, after ballast {available()} MB", flush=True)
+    for n in range(6):
+        if take < 15: break
+        sh(f"dd if=/dev/urandom of=/data/local/tmp/ballast/fill{n} bs=1048576 count={take}", timeout=240); time.sleep(3); take = available() - 405
+    print(f"INFO  memory available {free} MB, after ballast {available()} MB", flush=True)
     app = pid()
     for kind in ("vp9", "h264"):
         mark(); start(f"--es screen MUSIC --es player http://127.0.0.1:8124/stand_in_player.js --es youtube clip_{kind}{'_' * (6 - len(kind))}"); on, took = wait("state 1", 30, "EchoRebornYouTube"); time.sleep(8)
@@ -302,7 +305,19 @@ def songs(minutes):
     while time.time() - begun < minutes * 60: time.sleep(10); lows.append(available())
     f = frames(); died = log("EchoRebornRecovery") + [l for l in recent() if re.search("Renderer gone|lowmemorykiller.*(echoreborn|webview)|lmkd.*(echoreborn|webview)", l)]
     check(f"{minutes} minutes without a break", pid() == app and not died and "paused false" in f["last"], f"{f['frames'] / max(1, f['seconds']):.0f} frames a second shown, {f['dropped']} dropped, {f['stalls']} stalls, least memory {min(lows)} MB" + (f"; {died[0][:120]}" if died else ""))
-    sh("rm -f /data/local/tmp/ballast/fill; umount /data/local/tmp/ballast"); sh("am force-stop " + APP); start("--ez reset true --es screen HOME"); time.sleep(2)
+    if LONG or minutes == 3: squeeze(app)
+    sh("rm -f /data/local/tmp/ballast/*; umount /data/local/tmp/ballast"); sh("am force-stop " + APP); start("--ez reset true --es screen HOME"); time.sleep(2)
+
+
+def squeeze(app):
+    """Takes memory away while a song plays, to learn where the player gives out and that the clock does not."""
+    mark(); least = available(); gone = None
+    for n in range(12):
+        sh(f"dd if=/dev/urandom of=/data/local/tmp/ballast/more{n} bs=1048576 count=40", timeout=120); time.sleep(12); least = min(least, available())
+        gone = next((l for l in recent() if "Renderer gone" in l), None)
+        if gone or pid() != app: break
+    f = frames(); print(f"INFO  memory squeezed to {least} MB: player {'lost' if gone else 'still playing' if 'paused false' in f['last'] else 'stopped'}, {f['frames'] / max(1, f['seconds']):.0f} frames a second, {f['dropped']} dropped, {f['stalls']} stalls", flush=True)
+    check("the clock outlives the player when memory runs out", pid() == app, now_state()[:60])
 
 
 def video():
@@ -375,7 +390,7 @@ def main():
     prepare(); opening(); time.sleep(3); base = numbers(); print("INFO  at start", base, flush=True)
     only = sys.argv[2] if len(sys.argv) > 2 else ""
     if only == "songs": steps = (lambda: songs(3),)
-    else: steps = (alarms, away, recovery, clock, video, lambda: talking(server), offline, lambda: coming_and_going(base), lambda: random_touches(0), lambda: random_touches(1), lambda: songs(15 if LONG else 1), overnight)
+    else: steps = (alarms, away, recovery, clock, video, lambda: talking(server), offline, lambda: coming_and_going(base), lambda: songs(15 if LONG else 1), lambda: random_touches(0), lambda: random_touches(1), overnight)
     for step in steps:
         try: print("INFO  seed", SEED) if step is overnight else None; step()
         except Exception as e: check(getattr(step, "__name__", "step"), False, f"the check itself failed: {e!r}")
@@ -390,7 +405,7 @@ def main():
 
 def small():
     """Small pictures in the log, for reviewers who cannot download build files."""
-    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "pillow"], check=False)
+    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--break-system-packages", "pillow"], check=False)
     try: from PIL import Image
     except ImportError: return
     import io

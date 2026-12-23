@@ -305,7 +305,7 @@ public final class YouTubeSession {
         if (index + 1 < queue.size()) { load(index + 1, 0); return; }
         want = false; pausedAt = clock.getAsLong(); fail(Problem.BLOCKED);
     }
-    public void onAutoplayBlocked() { if (!closed && !playing) fail(Problem.TAP_PLAY); }
+    public void onAutoplayBlocked() { if (!closed && !playing && want) fail(Problem.TAP_PLAY); }
     /** The browser component stopped, usually because the device ran short of memory. */
     public void onPlayerGone() { if (closed) return; settle(); resumeAt = position; closed = true; want = false; fail(Problem.STUCK); }
 

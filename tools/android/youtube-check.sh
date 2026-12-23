@@ -7,10 +7,10 @@ set -uo pipefail
 APP=org.echoreborn.display
 HERE="$(cd "$(dirname "$0")" && pwd)"
 OUT=youtube-check; mkdir -p "$OUT"
-python3 -m pip install -q pillow websocket-client 2>&1 | tail -1
+python3 -m pip install -q --break-system-packages pillow websocket-client 2>&1 | tail -1
 
 # The emulator's own screen is 320x640 and allows twice that, so the long side is given as height.
-adb shell wm size 480x960; adb shell wm density 160
+adb shell wm size 480x960; adb shell wm density 195
 adb shell pm grant $APP android.permission.RECORD_AUDIO || true
 adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell dumpsys webviewupdate | grep -i 'current webview' || true
