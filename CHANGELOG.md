@@ -10,7 +10,7 @@
 - **Wake word:** retrained from scratch, and now wakes on "Oye Pepe", "Hey Pepe" or "Hola Pepe" rather than "Pepe" alone. On held-out synthetic voices across a simulated kitchen it was heard 92% (English) and 97% (Spanish) of the time, up from 43% and 54%; false wakes fell from over 300 to about 3 per hour of non-stop speech. No real household or Echo-microphone recording has been tested. Details in tools/wake/README.md.
 - **Home:** five destinations (Music, Devices, Ask, Timers, Kitchen) instead of nine buttons. What is playing appears on the clock with pause and skip; weather stays one tap away. The shopping list and recipe share Kitchen. Volume, brightness and settings sit behind one icon.
 - Settings shows the installed version; it had said 0.3.7 since that release.
-- Build: optional permanent signing through repository secrets, and publishing on version tags only. Both inactive until the owner sets them up.
+- Build: optional permanent signing through one repository secret, and publishing only from a `release/v…` branch. Both inactive until the owner adds the secret.
 ## 0.4.1 and 0.4.2
 - Voice playlists, genre and mood playback; library search includes playlists.
 - Quick Controls: local media volume and persistent automatic/manual brightness; bilingual voice tools.

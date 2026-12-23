@@ -37,16 +37,17 @@ android {
         targetCompatibility JavaVersion.VERSION_11
     }
 
-    // The key itself lives only in the repository's encrypted secrets.
+    // The key file itself is the secret and lives only in the repository's
+    // encrypted settings, so its password adds nothing and is not one.
     def householdKey = System.getenv('ECHO_KEYSTORE')
     signingConfigs {
         household {
             if (householdKey) {
                 storeFile file(householdKey)
                 storeType 'pkcs12'
-                storePassword System.getenv('ECHO_KEYSTORE_PASSWORD')
+                storePassword 'echo-reborn'
                 keyAlias 'echo-reborn'
-                keyPassword System.getenv('ECHO_KEYSTORE_PASSWORD')
+                keyPassword 'echo-reborn'
             }
         }
     }
