@@ -71,6 +71,8 @@ The Echo's own microphone and speaker, a few centimetres apart, are the real tes
 
 ## Radio, with real broadcasters
 
+On 23 December 2026 all eighteen buttons played, on Android 11 and Android 15.
+
 Radio is the one kind of music the build machine can truly play. Each emulator
 run looks up eighteen well-known stations in the real directory and plays them, and
 says which address the sound came from. Broadcasters come and go, so this is

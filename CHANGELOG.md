@@ -15,7 +15,11 @@
 - Settings are in four tabs.
 - The one-recipe-only, unencrypted phone page of earlier versions is gone.
 
-**Checked by** 267 unit tests including 90,000 random interface steps, a real browser against the phone page, a barcode reader against every size of code, and the app itself on an Android 11 emulator. The alarm chime was tested against the wake word with synthetic voices only. Not on the Echo. See docs/TESTING.md.
+**Checked by** 267 unit tests including 90,000 random interface steps, a real browser against the phone page, a barcode reader against every size of code, and the app itself on an Android 11 emulator. The alarm chime was tested against the wake word with synthetic voices only. All eighteen station buttons played from the real broadcasters there. Not on the Echo. See docs/TESTING.md.
+
+**Known**
+- COPE took 40 seconds to start the first time, because the directory lists dead addresses before a working one. The address that works is remembered.
+- On Android 15, thirty station changes in quick succession left two old connections open. This does not happen on Android 11, which the Echo uses.
 
 ## 0.6.1 — stability (unreleased)
 **Fixed**
