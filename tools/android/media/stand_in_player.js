@@ -6,7 +6,7 @@
   var base = document.currentScript.src.replace(/[^/]*$/, '');
   function Player(id, o) {
     var self = this, box = document.getElementById(id), v = document.createElement('video'), state = -1, stalls = 0;
-    v.id = id; v.style.background = '#000'; // the page's own rules for #p size it, as they do YouTube's frame v.setAttribute('playsinline', ''); v.loop = true;
+    v.id = id; v.style.background = '#000'; // the page's own rules for #p size it, as they do YouTube's frame v.setAttribute('playsinline', '');
     box.parentNode.replaceChild(v, box);
     function say(s) { if (s === state) return; state = s; o.events.onStateChange({ data: s, target: self }); }
     function load(name, at) {
@@ -32,7 +32,9 @@
       }).catch(function (e) { console.log('STANDIN failed ' + e); o.events.onError({ data: 5 }); });
     }
     v.addEventListener('playing', function () { say(1); });
-    v.addEventListener('pause', function () { say(2); });
+    // Starts over at the end without a word, so one short clip can play for as long as the check needs.
+    v.addEventListener('ended', function () { v.currentTime = 0; v.play(); });
+    v.addEventListener('pause', function () { if (!v.ended) say(2); });
     v.addEventListener('waiting', function () { stalls++; say(3); });
     v.addEventListener('error', function () { console.log('STANDIN media error ' + (v.error && v.error.message)); o.events.onError({ data: 5 }); });
     this.playVideo = function () { v.play(); }; this.pauseVideo = function () { v.pause(); };

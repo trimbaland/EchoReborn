@@ -215,9 +215,19 @@ public class YouTubeTest {
     }
     @Test public void aVideoThatBuffersOnAndOffForEverIsReported() {
         found = Collections.singletonList(video("toxic", "Toxic", "Britney Spears - Topic", "PT3M19S")); yt.playSong("Toxic", "Britney Spears");
-        for (int i = 0; i < 6; i++) { yt.onState(3); now += 4000; yt.tick(); yt.onState(-1); now += 1000; yt.tick(); }
+        for (int i = 0; i < 12; i++) { yt.onState(3); now += 4000; yt.tick(); yt.onState(-1); now += 1000; yt.tick(); }
+        assertEquals("a minute of adverts is not a fault", Problem.NONE, yt.problem());
+        for (int i = 0; i < 7; i++) { yt.onState(3); now += 4000; yt.tick(); yt.onState(-1); now += 1000; yt.tick(); }
         assertEquals(Problem.STUCK, yt.problem());
         yt.play(); yt.onState(1); assertEquals(Problem.NONE, yt.problem()); now += 60_000; yt.onState(3); now += 20_000; yt.tick();
         assertEquals("a pause for breath mid-song is given time", Problem.NONE, yt.problem());
+    }
+    @Test public void theNextSongFollowsEvenWhenThePlayerSaysPausedBeforeEnded() {
+        playlist = Arrays.asList(video("a", "A - One", "A", "PT4M"), video("b", "B - Two", "B", "PT5M"), video("c", "C - Three", "C", "PT5M"), video("d", "D - Four", "D", "PT5M"), video("e", "E - Five", "E", "PT5M"));
+        yt.playMix("chill house", false); yt.onState(1); int before = commands.size();
+        yt.onState(2); now += 40; yt.onState(0); assertEquals("moves on", before + 1, commands.size()); assertTrue(last().startsWith("load ")); assertTrue(yt.wanted());
+        yt.onState(1); before = commands.size(); yt.pause(); yt.onState(2); now += 40; yt.onState(0);
+        assertEquals("a song paused on purpose does not", before + 1, commands.size()); assertEquals("pause", last());
+        yt.play(); yt.onState(1); yt.onState(2); now += 60_000; before = commands.size(); yt.onState(0); assertEquals("nor one paused on the video itself a while ago", before, commands.size());
     }
 }

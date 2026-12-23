@@ -42,7 +42,7 @@ public final class YouTubeSession {
 
     public enum Problem { NONE, NO_KEY, SEARCHING, NOT_FOUND, LIMIT, OFFLINE, KEY, BLOCKED, STUCK, TAP_PLAY }
 
-    static final long PAUSED_KEEP_MS = 10 * 60_000, STUCK_MS = 25_000;
+    static final long PAUSED_KEEP_MS = 10 * 60_000, STUCK_MS = 25_000, ADVERT_MS = 90_000, END_MS = 3_000;
     private static final int RECENT = 24;
     private static final long SEARCH_CACHE_MS = 12 * 3600_000L;
 
@@ -64,6 +64,10 @@ public final class YouTubeSession {
     private int index = -1, failures, work;
     private String more = "", resultsFor = "", lastRequest = "";
     private boolean want, playing, keyed, extending, ducked, disposed;
+    /** The player has said something since the last load, so a long wait is more likely adverts than a hang. */
+    private boolean heard;
+    /** When the player, rather than this app, last said it had paused. */
+    private long playerPausedAt = -1;
     private long heldAt, pausedAt, loadedAt = -1, positionAt, durationMs;
     private double position;
     private Problem problem = Problem.NONE;
@@ -191,7 +195,7 @@ public final class YouTubeSession {
     }
     private void load(int i, double at) {
         if (disposed) return;
-        index = i; want = true; playing = false; closed = false; position = at; positionAt = loadedAt = clock.getAsLong(); durationMs = 0; resumeAt = at;
+        index = i; want = true; playing = false; closed = false; heard = false; playerPausedAt = -1; position = at; positionAt = loadedAt = clock.getAsLong(); durationMs = 0; resumeAt = at;
         if (problem != Problem.SEARCHING) problem = Problem.NONE;
         // The player starts once the interface has given it a visible place.
         if (holds.isEmpty()) { player.load(queue.get(i).id, at); if (ducked) player.volume(15); }
@@ -206,7 +210,7 @@ public final class YouTubeSession {
     }
     public void pause() {
         if (closed) return;
-        want = false; pausedAt = clock.getAsLong(); settle(); player.pause(); changed.run();
+        want = false; pausedAt = clock.getAsLong(); playerPausedAt = -1; settle(); player.pause(); changed.run();
     }
     private void settle() { if (playing) { position += (clock.getAsLong() - positionAt) / 1000.0; positionAt = clock.getAsLong(); } playing = false; }
     public void next() {
@@ -265,7 +269,7 @@ public final class YouTubeSession {
         if (closed) return;
         long now = clock.getAsLong();
         if (!want && now - pausedAt >= PAUSED_KEEP_MS || !holds.isEmpty() && now - heldAt >= PAUSED_KEEP_MS) release();
-        else if (want && !playing && holds.isEmpty() && problem == Problem.NONE && now - loadedAt >= STUCK_MS) fail(Problem.STUCK);
+        else if (want && !playing && holds.isEmpty() && problem == Problem.NONE && now - loadedAt >= (heard ? ADVERT_MS : STUCK_MS)) fail(Problem.STUCK);
     }
     /** Closes the player but remembers the song and place. */
     public void release() { if (closed) return; settle(); resumeAt = position; closed = true; want = false; player.close(); changed.run(); }
@@ -276,6 +280,7 @@ public final class YouTubeSession {
     public void onState(int state) {
         if (closed || current() == null) return;
         long now = clock.getAsLong();
+        heard = true;
         // A video that was still starting when the alarm rang.
         if (state == 1 && !holds.isEmpty()) { player.pause(); return; }
         if (state == 1) {
@@ -283,8 +288,12 @@ public final class YouTubeSession {
             want = true; playing = true; positionAt = now; loadedAt = now; failures = 0;
             if (problem == Problem.STUCK || problem == Problem.TAP_PLAY) problem = Problem.NONE;
             remember(current());
-        } else if (state == 0) { settle(); if (want) next(); }
-        else if (state == 2) { settle(); if (holds.isEmpty() && want) { want = false; pausedAt = now; } }
+        } else if (state == 0) {
+            settle();
+            // At the end of a song the player can say "paused" a moment before "ended". Nobody pressed pause.
+            if (want || playerPausedAt >= 0 && now - playerPausedAt <= END_MS) next();
+        }
+        else if (state == 2) { settle(); if (holds.isEmpty() && want) { want = false; pausedAt = playerPausedAt = now; } }
         // Only a song that was really playing earns fresh patience; one that never starts can buffer on and off for ever.
         else if (state == 3) { if (playing) loadedAt = now; settle(); }
         changed.run();
