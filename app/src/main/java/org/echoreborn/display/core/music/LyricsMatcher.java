@@ -37,4 +37,15 @@ public final class LyricsMatcher {
         }
         return ambiguous?null:best;
     }
+    /** Words without timing for the same song and artist when only another edit is listed. */
+    public static String wordsOnly(TrackState track,List<Object> results){
+        if(results==null||!track.hasTrack())return null;
+        for(int i=0;i<Math.min(20,results.size());i++){
+            Map<String,Object> item=Json.obj(results.get(i));
+            if(item==null||!same(track.title,Json.str(item.get("trackName")))||!same(track.artist,Json.str(item.get("artistName"))))continue;
+            String plain=Json.str(item.get("plainLyrics"));
+            if(plain!=null&&!plain.trim().isEmpty()&&!Boolean.TRUE.equals(item.get("instrumental")))return plain;
+        }
+        return null;
+    }
 }

@@ -34,7 +34,7 @@ import java.util.TimeZone;
  */
 public final class RenderPreviews {
 
-    static final class FakeHost implements AppUi.Host {
+    static class FakeHost implements AppUi.Host {
         long now;
         @Override public int volumePercent(){return 47;}
         @Override public int brightnessPercent(){return 70;}
@@ -117,6 +117,83 @@ public final class RenderPreviews {
         AppUi ui = new AppUi(host, t, s, new Settings());
         ui.setTimeZone(TimeZone.getTimeZone("Europe/London"));
         return ui;
+    }
+
+    // ---- free music. The video is YouTube's own player on the device; here a labelled stand-in marks its place.
+
+    static final class VideoHost extends FakeHost {
+        float[] player=new float[4];
+        VideoHost(long now){super(now);}
+        @Override public void placePlayer(float l,float t,float r,float b){player=new float[]{l,t,r,b};}
+    }
+    static final class FakeTube implements MusicPort {
+        final org.echoreborn.display.core.music.YouTubeSession session;
+        String plain="";
+        FakeTube(FakeHost host,String recent){
+            session=new org.echoreborn.display.core.music.YouTubeSession(new org.echoreborn.display.core.music.YouTubeSession.Player(){
+                @Override public void load(String id,double at){}
+                @Override public void play(){}
+                @Override public void pause(){}
+                @Override public void volume(int v){}
+                @Override public void close(){}
+            },url->{throw new java.io.IOException("offline");},Runnable::run,Runnable::run,()->host.now,()->{},recent,x->{});
+            session.setKeyed(true);
+        }
+        static org.echoreborn.display.core.music.YouTube.Song song(String id,String title,String artist,int seconds){
+            return new org.echoreborn.display.core.music.YouTube.Song(id,title,artist,title,artist,seconds*1000L,true);
+        }
+        void playing(String title,String artist){session.playItem(song("aaaaaaaaaaa",title,artist,221));session.onState(1);session.onTime(47,221);}
+        @Override public org.echoreborn.display.core.music.YouTubeSession youtube(){return session;}
+        @Override public boolean available(){return session.keyed();}
+        @Override public String appName(){return "YouTube";}
+        @Override public boolean playSong(String t,String a){return session.playSong(t,a);}
+        @Override public void play(){session.play();}
+        @Override public void pause(){session.pause();}
+        @Override public void next(){}
+        @Override public void previous(){}
+        @Override public String lastRequest(){return "";}
+        @Override public TrackState track(){return session.track();}
+        @Override public String plainLyrics(){return plain;}
+        @Override public org.echoreborn.display.core.music.Lrc lyrics(){
+            return plain.isEmpty()?org.echoreborn.display.core.music.Lrc.parse("[00:40]An earlier example line\n[00:46]This is the line being sung right now\n[00:52]The next example line follows\n[00:58]Then one more after that\n[01:04]And another short one\n[01:10]Words written for this preview"):org.echoreborn.display.core.music.Lrc.EMPTY;
+        }
+    }
+    void video(String name,AppUi ui,VideoHost host)throws Exception{
+        BufferedImage img=new BufferedImage(960,480,BufferedImage.TYPE_INT_RGB);Graphics2D g=img.createGraphics();
+        ui.tick();ui.draw(new AwtPainter(g,fontDir),960,480);
+        float[] v=host.player;
+        if(v[2]>v[0]){
+            g.setPaint(new java.awt.GradientPaint(v[0],v[1],new java.awt.Color(0x35506b),v[2],v[3],new java.awt.Color(0xb0714a)));
+            g.fillRect(Math.round(v[0]),Math.round(v[1]),Math.round(v[2]-v[0]),Math.round(v[3]-v[1]));
+            g.setColor(java.awt.Color.WHITE);g.drawString("YouTube video",v[0]+12,v[3]-12);
+        }
+        g.dispose();ImageIO.write(img,"png",new File(outDir,name+".png"));System.out.println("wrote "+name+".png");
+    }
+    void youTube()throws Exception{
+        VideoHost h=new VideoHost(at(13,5));h.forecast=example(h.now);
+        AppUi u=ui(h,false);FakeTube m=new FakeTube(h,"");u.setMusic(m);
+        m.session.setKeyed(false);u.show(AppUi.Screen.MUSIC);video("21-youtube-setup-day",u,h);
+        m.session.setKeyed(true);video("21-youtube-empty-day",u,h);
+        String[][] songs={{"Evening Light","Demo artist"},{"Morning instrumental","Example quartet"},{"Kitchen playlist song with a rather long name that goes on","Another example artist"},{"Slow Sunday","Demo artist"}};
+        for(int i=0;i<songs.length;i++){m.session.playItem(FakeTube.song("aaaaaaaaaa"+i,songs[i][0],songs[i][1],180+i*17));m.session.onState(1);}
+        m.session.release();u.show(AppUi.Screen.MUSIC);video("21-youtube-find-day",u,h);
+        m.playing("Evening Light","Demo artist");u.show(AppUi.Screen.MUSIC);u.tick();
+        video("21-youtube-playing-day",u,h);
+        u.show(AppUi.Screen.HOME);video("21-youtube-home-day",u,h);
+        u.timers.start("Pasta",12*60_000L,h.now-90_000L);u.timers.start("Garlic bread",20*60_000L,h.now-90_000L);
+        video("21-youtube-home-timers-day",u,h);
+        u.settings.clock=Settings.Clock.H12;video("21-youtube-home-timers-12h-day",u,h);u.settings.clock=Settings.Clock.SYSTEM;
+        for(AppUi.Screen s:new AppUi.Screen[]{AppUi.Screen.TIMERS,AppUi.Screen.NEW_TIMER,AppUi.Screen.KITCHEN,AppUi.Screen.SHOPPING,AppUi.Screen.LIGHTS,AppUi.Screen.WEATHER,AppUi.Screen.SETTINGS,AppUi.Screen.CONTROLS}){
+            u.show(s);video("22-docked-"+s.name().toLowerCase().replace('_','-'),u,h);}
+        u.importRecipe(org.echoreborn.display.core.recipe.Recipe.parse("ECHO RECIPE 1\nTitle: Lemon pasta\nLanguage: en\nServes: 3\nIngredients:\n- 250 g pasta\n- 1 lemon\n- 2 tbsp olive oil\nSteps:\n1. Bring a large pan of salted water to a boil. Add the pasta and cook until al dente.\n2. Drain the pasta and toss with lemon and olive oil."));
+        video("22-docked-recipe",u,h);
+        u.recipeAction("ingredients");video("22-docked-ingredients",u,h);
+        u.show(AppUi.Screen.HOME);FakeVoice fv=new FakeVoice();fv.state=LiveSession.State.SPEAKING;fv.user="What goes with salmon?";fv.reply="A sharp green salad with lemon, or tenderstem broccoli with garlic.";u.setVoice(fv);
+        video("22-docked-pepe",u,h);
+        VideoHost e=new VideoHost(at(19,30));e.spanish=true;e.forecast=example(e.now);AppUi es=ui(e,false);FakeTube em=new FakeTube(e,"");es.setMusic(em);
+        em.playing("Una canción de ejemplo con un título bastante largo para probar","Artista de ejemplo");em.plain="Letra de ejemplo escrita para esta imagen\nsin tiempos, solo palabras\n\nOtra estrofa de ejemplo\ncon una frase algo más larga que ocupa dos líneas\ny una más\n\nY el final";
+        es.show(AppUi.Screen.MUSIC);es.tick();video("23-youtube-playing-spanish",es,e);
+        em.session.onError(-1);es.show(AppUi.Screen.MUSIC);video("23-youtube-offline-spanish",es,e);
     }
 
     static WeatherSnapshot example(long now){
@@ -312,6 +389,8 @@ public final class RenderPreviews {
         AppUi h12 = ui(new FakeHost(at(19, 30)), false);
         h12.settings.clock = Settings.Clock.H12;
         render("12-home-12h-evening", h12, W, H);
+
+        youTube();
 
         // Phone aspect ratio (e.g. 2340x1080 landscape) for testing on a phone.
         AppUi phone = ui(new FakeHost(at(18, 25)), true);

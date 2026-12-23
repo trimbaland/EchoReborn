@@ -31,6 +31,8 @@ public final class Settings {
     public boolean blankNight=false;
     public boolean brightnessAuto=true;
     public int manualBrightness=60;
+    /** 0 YouTube (free, no account), 1 Spotify. */
+    public int musicSource=0;
 
     /**
      * Gemini Live models offered in Settings. The first is what Google's current
@@ -50,7 +52,7 @@ public final class Settings {
     public String encode() {
         return Codec.join("v1", clock.name(), language.name(), themeOverride,
                 themeStarts[0], themeStarts[1], themeStarts[2], themeStarts[3],
-                nightBrightness, idleReturnSeconds, assistantModel, homeTown, wakeSensitivity, displayCare, blankNight, brightnessAuto, manualBrightness);
+                nightBrightness, idleReturnSeconds, assistantModel, homeTown, wakeSensitivity, displayCare, blankNight, brightnessAuto, manualBrightness, musicSource);
     }
 
     public static Settings decode(String data) {
@@ -83,6 +85,7 @@ public final class Settings {
         if (f.size() >= 15 && "true".equals(f.get(14))) s.blankNight=true;
         if(f.size()>=16 && "false".equals(f.get(15))) s.brightnessAuto=false;
         if(f.size()>=17) s.manualBrightness=Math.max(3,Math.min(100,Codec.parseInt(f.get(16),60)));
+        if(f.size()>=18) s.musicSource="1".equals(f.get(17))?1:0;
         return s;
     }
 

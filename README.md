@@ -19,7 +19,7 @@ It also runs on any Android 8+ phone in landscape for testing.
 | Night theme dims the real backlight | Implemented; needs device verification |
 | Bilingual typed commands (timers, shopping) routed locally | Implemented, unit-tested |
 | Gemini voice assistant (EN/ES, can set timers, edit the list, play songs) | Implemented, protocol unit-tested; needs a free API key and a phone test |
-| Music | Temporary Spotify Free search hand-off, observed state and available lyrics; phone feedback failed seamless playback; real account browsing and hidden playback are P0 |
+| Music | Any song by voice or search through YouTube's official player, with synchronised lyrics; free, needs one search key ([setup](docs/SETUP-GEMINI-AND-MUSIC.md)). Unit-tested; needs the real Echo. Spotify optional |
 | Recipe cook-along | Reader, TTS and temporary local transfer implemented; permanent pairing/direct share is P0, not complete |
 | Lights and plugs | Smart Life and Tapo in one list, by touch and voice, no hub; protocol-tested, needs real devices ([setup](docs/SETUP-LIGHTS.md)) |
 | Weather, shared list | Not connected |
@@ -35,13 +35,14 @@ See [CHANGELOG.md](CHANGELOG.md) for exactly what has been compiled and tested.
 | | |
 |---|---|
 | ![](docs/screenshots/01-home-morning.png) | ![](docs/screenshots/01-home-night.png) |
-| ![](docs/screenshots/19-home-music-day.png) | ![](docs/screenshots/11-devices-demo-day.png) |
+| ![](docs/screenshots/21-youtube-home-day.png) | ![](docs/screenshots/11-devices-demo-day.png) |
+| ![](docs/screenshots/21-youtube-playing-day.png) | ![](docs/screenshots/22-docked-recipe.png) |
 | ![](docs/screenshots/03-timers-evening.png) | ![](docs/screenshots/05-new-timer-day.png) |
 | ![](docs/screenshots/06-shopping-morning.png) | ![](docs/screenshots/10-ringing-two-timers-night.png) |
 
 These images are rendered at 960×480 by the app's **own drawing code** on the
 JVM (`tools/preview`), with the same bundled font. They are design previews,
-not emulator captures. Real emulator screenshots come from the
+not emulator captures; the coloured block marks where YouTube's player sits. Real emulator screenshots come from the
 *Emulator screenshots* workflow.
 
 ## Install on a phone
@@ -64,7 +65,7 @@ tools/preview/render.sh                             # JDK only: renders PNG prev
 
 ## Docs
 
-- [Set up Gemini and Spotify](docs/SETUP-GEMINI-AND-MUSIC.md)
+- [Set up Gemini and music](docs/SETUP-GEMINI-AND-MUSIC.md)
 - [Connect lights and plugs](docs/SETUP-LIGHTS.md)
 - [Day-one acceptance and performance budgets](docs/DAY-ONE-ACCEPTANCE.md)
 - [Architecture](docs/ARCHITECTURE.md)
@@ -75,5 +76,5 @@ tools/preview/render.sh                             # JDK only: renders PNG prev
 
 ## Privacy
 
-Local timers, shopping data and recipe progress are stored on the device. Optional network features include Gemini voice, Spotify media/lyrics lookup, configured Home Assistant and explicitly opened recipe transfer. The microphone streams only while a conversation is open. The temporary recipe endpoint uses unencrypted local HTTP only during its explicit receiving window; permanent encrypted pairing is planned. Never commit API keys, household details, addresses or device
+Local timers, shopping data and recipe progress are stored on the device. Optional network features include Gemini voice, YouTube search and playback, lyrics lookup (LRCLIB), Spotify if chosen, configured Home Assistant and explicitly opened recipe transfer. The microphone streams only while a conversation is open. The temporary recipe endpoint uses unencrypted local HTTP only during its explicit receiving window; permanent encrypted pairing is planned. Never commit API keys, household details, addresses or device
 serial numbers to this public repository.

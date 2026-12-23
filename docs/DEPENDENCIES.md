@@ -12,7 +12,8 @@ External services (runtime, opt-in, configured on the device):
 | Service | Use | Terms |
 |---|---|---|
 | Google Gemini API (Live) | Voice assistant | Google's Gemini API terms; free tier may use data to improve Google products |
-| Spotify app (free account) | Music, via Android's play-from-search request | Spotify's terms; ads and on-demand limits apply |
+| YouTube IFrame player and Data API v3 | Default music source, loaded from YouTube in the system WebView | YouTube API Services Terms: adverts, visible player, 100 searches a day; nothing bundled |
+| Spotify app (optional) | Music, via Android's play-from-search request | Spotify's terms; ads and on-demand limits apply |
 | LRCLIB API | On-demand lyric lookup after selecting Lyrics; title, artist, album and duration only | Public API; identify app, observe rate limits and Retry-After; lyrics availability/rights vary |
 | Home Assistant REST API | Read lights and explicitly turn a light on/off | User-configured instance; no third-party account credentials in repo |
 

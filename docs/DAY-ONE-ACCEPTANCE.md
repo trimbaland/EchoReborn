@@ -119,3 +119,12 @@ A successful Gradle build and unit tests mean compile/logic evidence only. No th
 - O2: Dismissal. "Thanks", "gracias", "that's all", "ya está" close it; "thanks, and set a timer" does not. Two people talking in the follow-up window should end it, not start a conversation. A finished timer or light command closes by itself.
 - O3: Devices. Connect Tapo and Smart Life; both appear together. Switch one bulb and one plug from each by touch and voice in both languages; change one in its own app and see it update. Unplug one and see "Offline" without losing the rest.
 - O4: Home. Pause music from the clock; weather still opens; shopping list and recipe reached through Kitchen and back.
+
+## P. 0.6.0 YouTube (all open until done on the Echo)
+- P1: Plays at all. Note the "Video engine" version from Devices → Other options → Check this Echo. Ask for five songs, two of them Spanish. Each must be the right song and recording, with sound, within about 8 seconds.
+- P2: Memory. With a video playing, open a recipe and a timer and talk to Pepe. The clock must not restart and the video must not vanish. Record app and WebView memory with tools/perf/echo_perf.py; the 1 GB device may be short.
+- P3: Smoothness. Watch for stutter while lyrics scroll. If the video struggles, note whether sound also breaks up.
+- P4: A timer rings during a song: music stops, the alarm is clear, the video is hidden; dismiss it and the song carries on. Also during an advert.
+- P5: Wake word while a song plays at normal volume, ten tries.
+- P6: Pause for more than ten minutes, then "Carry on"; Wi-Fi off and on; key removed; the daily search limit message.
+- P7: Adverts are left alone and can be skipped by touch at each size.

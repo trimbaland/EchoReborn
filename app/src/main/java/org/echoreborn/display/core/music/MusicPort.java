@@ -6,6 +6,12 @@ package org.echoreborn.display.core.music;
  * must fail openly and never cause an external activity handoff.
  */
 public interface MusicPort {
+    /** The visible YouTube player and its library, or null for a source that plays elsewhere. */
+    default YouTubeSession youtube(){return null;}
+    /** What the assistant says when nothing can play yet. */
+    default String setupHint(){return "Install "+appName()+" on the display and connect it in Music first.";}
+    /** A video's own thumbnail, unaltered. False while it loads. */
+    default boolean drawPicture(org.echoreborn.display.core.ui.Painter p,String id,float x,float y,float w,float h){return false;}
     default boolean accountConnected(){return false;}
     default boolean accountBusy(){return false;}
     default String accountStatus(){return "";}

@@ -9,18 +9,29 @@ import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
-/** Temporary, explicitly opened, private-LAN-only recipe drop. No other commands are accepted. */
+/** Temporary, explicitly opened, private-LAN-only drop from a phone: one recipe, or one search key. No other commands are accepted. */
 final class RecipeReceiver implements AutoCloseable {
     private final ServerSocket server;
     private volatile Socket client;
     private final AtomicBoolean closed=new AtomicBoolean(false);
     private final String pin=String.format(Locale.ROOT,"%08d",new SecureRandom().nextInt(100000000));
     private final long deadline=android.os.SystemClock.elapsedRealtime()+300000;
-    private final Consumer<Recipe> received;
+    /** Checks the text, or throws IllegalArgumentException with a message for the phone; returns what to do once the phone has its answer. */
+    interface Drop{Runnable accept(String text);}
+    private final Drop drop;
+    private final String form,thanks;
     private final Runnable ended;
     private int failures=0;
     RecipeReceiver(InetAddress address,Consumer<Recipe> received,Runnable ended)throws IOException{
-        this.received=received;this.ended=ended;
+        this(address,text->{
+            Recipe r;try{r=Recipe.parse(text);}catch(IllegalArgumentException e){throw new IllegalArgumentException("Recipe format not recognised. Go back and check the template.");}
+            return ()->received.accept(r);
+        },recipeForm(),"Recipe delivered",ended);
+    }
+    /** For the YouTube search key: a key that can only search, sent once over the home Wi-Fi. */
+    static RecipeReceiver forKey(InetAddress address,Drop drop,Runnable ended)throws IOException{return new RecipeReceiver(address,drop,keyForm(),"Key delivered",ended);}
+    private RecipeReceiver(InetAddress address,Drop drop,String form,String thanks,Runnable ended)throws IOException{
+        this.drop=drop;this.form=form;this.thanks=thanks;this.ended=ended;
         server=new ServerSocket();
         server.bind(new InetSocketAddress(address,0));server.setSoTimeout(1000);
     }
@@ -76,7 +87,7 @@ final class RecipeReceiver implements AutoCloseable {
             if(key.equals("transfer-encoding"))transferEncoding=true;
         }
         if(!parts[1].equals("/")||transferEncoding){reply(out,404,"Not found");return;}
-        if(parts[0].equals("GET")){reply(out,200,formPage());return;}
+        if(parts[0].equals("GET")){reply(out,200,form);return;}
         if(!parts[0].equals("POST")||!form||length<1||length>180000){reply(out,400,"Invalid request");return;}
         byte[] body=new byte[length];int at=0;
         while(at<length){if(android.os.SystemClock.elapsedRealtime()>=deadline)return;int n=in.read(body,at,length-at);if(n<0)return;at+=n;}
@@ -89,11 +100,11 @@ final class RecipeReceiver implements AutoCloseable {
         }catch(IllegalArgumentException e){reply(out,400,"Invalid form");return;}
         if(closed.get()||android.os.SystemClock.elapsedRealtime()>=deadline)return;
         if(!pin.equals(fields.get("pin"))){failures++;reply(out,403,"Wrong code. Go back and check the display.");return;}
-        Recipe recipe;
-        try{recipe=Recipe.parse(fields.get("recipe"));}
-        catch(IllegalArgumentException e){reply(out,400,"Recipe format not recognised. Go back and check the template.");return;}
-        reply(out,200,"<h1>Recipe delivered</h1><p>Look at your kitchen display.</p>");
-        received.accept(recipe);close();
+        Runnable then;
+        try{then=drop.accept(fields.getOrDefault("text",""));}
+        catch(IllegalArgumentException e){reply(out,400,e.getMessage());return;}
+        reply(out,200,"<h1>"+thanks+"</h1><p>Look at your kitchen display.</p>");
+        then.run();close();
     }
     private String line(InputStream in,int limit)throws IOException{
         ByteArrayOutputStream buf=new ByteArrayOutputStream();
@@ -105,11 +116,17 @@ final class RecipeReceiver implements AutoCloseable {
         }
         throw new IOException("Header too long");
     }
-    private static String formPage(){
+    private static String recipeForm(){
         return "<h1>Send to Echo Reborn</h1><p>Paste a formatted recipe and enter the code on the display.</p>"
              +"<form method='post' action='/'><label>One-time code<input name='pin' inputmode='numeric' maxlength='8' required></label>"
-             +"<label>Recipe<textarea name='recipe' rows='13' maxlength='24000' required placeholder='ECHO RECIPE 1'></textarea></label>"
+             +"<label>Recipe<textarea name='text' rows='13' maxlength='24000' required placeholder='ECHO RECIPE 1'></textarea></label>"
              +"<button>Send recipe</button></form><p>This temporary connection is unencrypted. Use only your trusted home Wi-Fi.</p>";
+    }
+    private static String keyForm(){
+        return "<h1>YouTube search key</h1><p>Paste the key and enter the code on the display.</p>"
+             +"<form method='post' action='/'><label>One-time code<input name='pin' inputmode='numeric' maxlength='8' required></label>"
+             +"<label>Key<input name='text' maxlength='140' required placeholder='AIza…' autocapitalize='off' autocorrect='off' autocomplete='off' spellcheck='false'></label>"
+             +"<button>Send key</button></form><p>This temporary connection is unencrypted. Use only your trusted home Wi-Fi, and a key limited to YouTube Data API v3.</p>";
     }
     private static void reply(OutputStream out,int code,String body)throws IOException{
         String html="<!doctype html><html lang='en'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Echo Reborn</title>"

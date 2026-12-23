@@ -71,7 +71,11 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     private VoiceController voice;
     private WakeController wake;
     private WeatherController weather;
+    private FrameLayout root;
+    private YouTubeMusic youtube;
+    /** Only created when chosen in Settings; otherwise it costs nothing. */
     private SpotifyMusic music;
+    private boolean resumed;
     private HomeAssistantLights lights;
     private SmartLifeController smartLife;
     private TapoController tapo;
@@ -109,8 +113,9 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         catch(IllegalArgumentException ignored){}
         view = new DisplayView(this);
         view.bind(ui, this);
-        music = new SpotifyMusic(this, this::requestRedraw,this::configureSpotify,this::chooseSpotifyPlayer);
-        ui.setMusic(music);
+        root = new FrameLayout(this);
+        root.addView(view, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        applyMusicSource();
         lights = new HomeAssistantLights(this, this::requestRedraw, this::configureLights);
         smartLife=new SmartLifeController(this,this::requestRedraw,this::setupSmartLife);
         tapo=new TapoController(this,this::requestRedraw);
@@ -124,10 +129,10 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         store.migrateWake();
         wake=new WakeController(this,ui::talk,this::requestRedraw);
         voice.attachWake(wake);
-        setContentView(view, new FrameLayout.LayoutParams(
+        setContentView(root, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         handleDebugExtras(getIntent());
-        if(!music.account.callback(getIntent().getData()))handleRecipeShare(getIntent());
+        if(music==null||!music.account.callback(getIntent().getData()))handleRecipeShare(getIntent());
     }
 
     @Override
@@ -135,7 +140,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         super.onNewIntent(intent);
         setIntent(intent);
         handleDebugExtras(intent);
-        if(!music.account.callback(intent.getData()))handleRecipeShare(intent);
+        if(music==null||!music.account.callback(intent.getData()))handleRecipeShare(intent);
     }
 
     @Override
@@ -156,7 +161,9 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         syncAmbientSensor();
         // Catch anything that finished while we were away, then re-sync alarms.
         store.completeDueAndSync();
-        music.start();
+        resumed=true;
+        if(youtube!=null)youtube.start();
+        if(music!=null)music.start();
         view.setActive(true);
         voice.foreground(true);
         weather.foreground(true,store.settings.homeTown);
@@ -170,7 +177,9 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         weather.foreground(false,store.settings.homeTown);
         releaseRecipeSpeech();
         closeReceiver();
-        music.stop();
+        resumed=false;
+        if(youtube!=null)youtube.stop();
+        if(music!=null)music.stop();
         view.setActive(false);
         store.removeListener(this);
         unregisterReceiver(clockChanges);
@@ -180,7 +189,8 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
 
     @Override protected void onDestroy() {
         releaseRecipeSpeech();
-        music.destroy();
+        if(youtube!=null)youtube.destroy();
+        if(music!=null)music.destroy();
         lights.close();
         smartLife.close();
         tapo.close();
@@ -208,6 +218,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
 
     @Override
     public void onBackPressed() {
+        if (youtube != null && youtube.exitFullscreen()) return;
         if (!ui.onBack()) super.onBackPressed();
     }
 
@@ -296,6 +307,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
 
     @Override public void settingsChanged() {
         store.saveSettings();
+        applyMusicSource();
         if(weather!=null)weather.setTown(store.settings.homeTown);
         voice.refreshWake();
         appliedBrightness = Float.NaN;
@@ -313,6 +325,67 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     @Override
     public void requestText(String title, String hint, String initial, AppUi.TextCallback cb) {
         showTextDialog(title, hint, initial, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, cb);
+    }
+
+    /** One source at a time, so the other uses no memory. */
+    private void applyMusicSource(){
+        boolean spotify=store.settings.musicSource==1;
+        if(spotify&&music==null){
+            if(youtube!=null){youtube.destroy();youtube=null;}
+            music=new SpotifyMusic(this,this::requestRedraw,this::configureSpotify,this::chooseSpotifyPlayer);
+            ui.setMusic(music);if(resumed)music.start();
+        }else if(!spotify&&youtube==null){
+            if(music!=null){music.destroy();music=null;}
+            youtube=new YouTubeMusic(this,root,store,this::requestRedraw);
+            ui.setMusic(youtube);if(resumed)youtube.start();
+        }
+    }
+    @Override public void placePlayer(float l,float t,float r,float b){
+        if(youtube==null)return;
+        float u=view.getHeight()/480f;
+        youtube.place(Math.round(l*u),Math.round(t*u),Math.round((r-l)*u),Math.round((b-t)*u));
+    }
+    @Override public void setupYouTube(){
+        boolean es=ui.i18n().spanish,set=!store.youTubeKey().isEmpty();
+        AlertDialog.Builder d=new AlertDialog.Builder(this).setTitle(es?"Música gratis con YouTube":"Free music from YouTube")
+            .setMessage(es?"Para buscar canciones hace falta una clave gratuita de Google (100 búsquedas al día, sin tarjeta).\n\nEn el móvil o el ordenador, abre console.cloud.google.com:\n1. Biblioteca → YouTube Data API v3 → Habilitar\n2. Credenciales → Crear credenciales → Clave de API\n3. Limítala a YouTube Data API v3\n\nDespués envíala aquí."
+                :"Finding songs needs a free Google key (100 searches a day, no card).\n\nOn your phone or computer, open console.cloud.google.com:\n1. Library → YouTube Data API v3 → Enable\n2. Credentials → Create credentials → API key\n3. Restrict it to YouTube Data API v3\n\nThen send it here.")
+            .setPositiveButton(es?"Enviar desde el móvil":"Send from phone",(x,w)->receiveYouTubeKey())
+            .setNeutralButton(es?"Escribirla aquí":"Type it here",(x,w)->showTextDialog(es?"Clave de YouTube":"YouTube key","AIza…","",
+                InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,this::tryYouTubeKey));
+        if(set)d.setNegativeButton(es?"Quitar la clave":"Remove key",(x,w)->{store.setYouTubeKey("");if(youtube!=null)youtube.keyChanged();requestRedraw();});
+        else d.setNegativeButton(es?"Cancelar":"Cancel",null);
+        d.show();
+    }
+    private void receiveYouTubeKey(){
+        boolean es=ui.i18n().spanish;
+        closeReceiver();
+        try{
+            InetAddress ip=RecipeReceiver.localAddress();
+            if(ip==null)throw new IllegalStateException();
+            final RecipeReceiver[] ref=new RecipeReceiver[1];
+            RecipeReceiver r=RecipeReceiver.forKey(ip,text->{
+                String key=text.trim();
+                if(!org.echoreborn.display.core.music.YouTube.plausibleKey(key))throw new IllegalArgumentException("That does not look like a key. Copy the whole key and try again.");
+                return ()->runOnUiThread(()->{if(receiver==ref[0])closeReceiver();tryYouTubeKey(key);});
+            },()->runOnUiThread(()->{if(receiver==ref[0])closeReceiver();}));
+            showReceiver(r,ref,es?"Enviar la clave":"Send the key",es);
+        }catch(Exception e){closeReceiver();new AlertDialog.Builder(this).setMessage(es?"Conecta primero el Echo a tu Wi-Fi.":"Connect this Echo to your home Wi-Fi first.").setPositiveButton("OK",null).show();}
+    }
+    private void tryYouTubeKey(String text){
+        boolean es=ui.i18n().spanish;String key=text.trim();
+        if(youtube==null)return;
+        if(!org.echoreborn.display.core.music.YouTube.plausibleKey(key)){new AlertDialog.Builder(this).setMessage(es?"No parece una clave. Cópiala entera.":"That does not look like a key. Copy the whole key.").setPositiveButton("OK",null).show();return;}
+        android.widget.Toast.makeText(this,es?"Comprobando la clave…":"Checking the key…",android.widget.Toast.LENGTH_SHORT).show();
+        youtube.checkKey(key,problem->{
+            if(isFinishing()||isDestroyed()||youtube==null)return;
+            if(problem.isEmpty()){store.setYouTubeKey(key);youtube.keyChanged();requestRedraw();return;}
+            String why=problem.equals("offline")?(es?"No hay conexión con Google. Inténtalo otra vez.":"Could not reach Google. Try again.")
+                :problem.contains("accessNotConfigured")||problem.contains("SERVICE_DISABLED")?(es?"La clave es válida, pero falta habilitar YouTube Data API v3 en ese proyecto. Tarda unos minutos en activarse.":"The key is real, but YouTube Data API v3 is not enabled for its project yet. It can take a few minutes after enabling.")
+                :problem.contains("BLOCKED")?(es?"La clave está limitada a otro servicio. Permite YouTube Data API v3 en sus restricciones.":"The key is limited to something else. Allow YouTube Data API v3 in its restrictions.")
+                :(es?"Google no aceptó la clave.":"Google did not accept the key.")+"\n\n"+problem;
+            new AlertDialog.Builder(this).setTitle("YouTube").setMessage(why).setPositiveButton("OK",null).show();
+        });
     }
 
     private void configureSpotify(){
@@ -350,7 +423,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     private void checkHomeCompatibility(){
         boolean services=installed("com.google.android.gms"),store=installed("com.android.vending"),home=installed("com.google.android.apps.chromecast.app");
         boolean browser=new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://accounts.google.com/")).resolveActivity(getPackageManager())!=null;
-        String msg="Android "+android.os.Build.VERSION.RELEASE+" (API "+android.os.Build.VERSION.SDK_INT+")\nGoogle Play services: "+(services?"installed":"not detected")+"\nGoogle Play Store: "+(store?"installed":"not detected")+"\nGoogle Home: "+(home?"installed":"not detected")+"\nBrowser: "+(browser?"available":"not detected")+"\nSpotify: "+(music.available()?"installed":"not detected")+"\n\n"+(services?"Google services are present; Google Home authorization and supported lights must still be tested.":"Direct Google Home SDK needs working Google Play services. Simply installing the Google Home APK is not enough.");
+        String msg="Android "+android.os.Build.VERSION.RELEASE+" (API "+android.os.Build.VERSION.SDK_INT+")\nGoogle Play services: "+(services?"installed":"not detected")+"\nGoogle Play Store: "+(store?"installed":"not detected")+"\nGoogle Home: "+(home?"installed":"not detected")+"\nBrowser: "+(browser?"available":"not detected")+"\nSpotify: "+(installed(SpotifyMusic.PACKAGE)?"installed":"not detected")+"\nVideo engine: "+YouTubePlayerView.engine(this)+"\n\n"+(services?"Google services are present; Google Home authorization and supported lights must still be tested.":"Direct Google Home SDK needs working Google Play services. Simply installing the Google Home APK is not enough.");
         new AlertDialog.Builder(this).setTitle("Echo compatibility").setMessage(msg).setPositiveButton("OK",null).show();
     }
 
@@ -478,16 +551,18 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
             RecipeReceiver r=new RecipeReceiver(ip,recipe->runOnUiThread(()->{
                 if(receiver==ref[0]){closeReceiver();ui.importRecipe(recipe);}
             }),()->runOnUiThread(()->{if(receiver==ref[0])closeReceiver();}));
-            ref[0]=r;receiver=r;
-            boolean es=ui.i18n().spanish;
-            AlertDialog d=new AlertDialog.Builder(this).setTitle(es?"Recibir receta":"Receive recipe")
-                  .setMessage((es?"Abre en tu móvil:":"Open on your phone:")+"\n"+r.address()+"\n\n"+(es?"Código: ":"One-time code: ")+r.pin()
-                    +"\n\n"+(es?"Solo Wi-Fi privado. Caduca en 5 minutos.":"Trusted home Wi-Fi only. Expires in 5 minutes."))
-                  .setNegativeButton(es?"Cancelar":"Cancel",null).create();
-            receiveDialog=d;d.setOnDismissListener(di->{if(receiver==r)closeReceiver();});d.show();
-            r.start();
-            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(()->{if(receiver==r)closeReceiver();},300000);
+            showReceiver(r,ref,ui.i18n().spanish?"Recibir receta":"Receive recipe",ui.i18n().spanish);
         }catch(Exception e){closeReceiver();new AlertDialog.Builder(this).setMessage("Unable to open recipe transfer. Check your Wi-Fi.").setPositiveButton("OK",null).show();}
+    }
+    private void showReceiver(RecipeReceiver r,RecipeReceiver[] ref,String title,boolean es){
+        ref[0]=r;receiver=r;
+        AlertDialog d=new AlertDialog.Builder(this).setTitle(title)
+              .setMessage((es?"Abre en tu móvil:":"Open on your phone:")+"\n"+r.address()+"\n\n"+(es?"Código: ":"One-time code: ")+r.pin()
+                +"\n\n"+(es?"Solo Wi-Fi privado. Caduca en 5 minutos.":"Trusted home Wi-Fi only. Expires in 5 minutes."))
+              .setNegativeButton(es?"Cancelar":"Cancel",null).create();
+        receiveDialog=d;d.setOnDismissListener(di->{if(receiver==r)closeReceiver();});d.show();
+        r.start();
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(()->{if(receiver==r)closeReceiver();},300000);
     }
     private void closeReceiver(){
         RecipeReceiver r=receiver;receiver=null;if(r!=null)r.close();
@@ -721,6 +796,8 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
                 settingsChanged();
             } catch (IllegalArgumentException ignored) { }
         }
+        String video = intent.getStringExtra("youtube");
+        if (video != null && youtube != null) youtube.playForTest(video);
         String command = intent.getStringExtra("command");
         if (command != null) ui.runCommand(command);
         String screen = intent.getStringExtra("screen");

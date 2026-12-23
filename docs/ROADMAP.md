@@ -10,8 +10,8 @@ implemented yet, and none of it is claimed as working.
 | Shared shopping list | Home Assistant shopping list (to-do entity) | Who hosts Home Assistant; phone access for both household members. Google Keep has no supported public API for this, so it is not planned. |
 | Lights by room | Home Assistant as the integration layer | Which bulbs/hubs are used now; what can be migrated from Alexa routines; HA hosting (not on the Echo itself). |
 | Bilingual assistant | **Chosen: Gemini Live API, called directly from the app** (client built, see below) | Wake word (on-device, later); microphone and echo cancellation on cronos; free-tier reliability and privacy. The Gemini app itself needs Google Play Services, which custom ROMs lack. |
-| Music | **Chosen: Spotify Free via Android "play from search"** (hand-off built) | The household has no paid music account. YouTube Music in Music Assistant needs Premium plus fragile workarounds; the free community provider breaks YouTube's terms. Spotify Free allows picking specific songs on mobile with ads and a daily limit. Spotify's Web API now needs Premium, so it is not used. |
-| Lyrics | LRCLIB (free, synced lyrics) | Needs the currently playing track; Spotify's now-playing info requires notification access. |
+| Music | **Chosen: YouTube's official embedded player plus its free search API** (built in 0.6.0) | The household has no paid music account and does not want to rely on Spotify. Needs a check on the real Echo for WebView version, memory and smoothness. Spotify stays as an option. |
+| Lyrics | LRCLIB (free, synced lyrics) | Matched on artist, title and length; unsynchronised words as a fallback. |
 
 ## Status of the voice and music work
 

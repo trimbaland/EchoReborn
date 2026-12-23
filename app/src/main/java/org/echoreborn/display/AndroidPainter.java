@@ -25,6 +25,11 @@ final class AndroidPainter implements Painter {
         canvas.drawBitmap(bitmap, null, rect, coverPaint);
     }
 
+    void picture(android.graphics.Bitmap bitmap, float x, float y, float w, float h) {
+        rect.set(x, y, x + w, y + h);
+        canvas.drawBitmap(bitmap, null, rect, coverPaint);
+    }
+
     AndroidPainter(AssetManager assets) {
         light = load(assets, "fonts/jost-300.ttf");
         regular = load(assets, "fonts/jost-400.ttf");

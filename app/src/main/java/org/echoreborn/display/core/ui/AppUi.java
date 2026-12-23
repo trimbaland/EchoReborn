@@ -7,6 +7,8 @@ import org.echoreborn.display.core.music.MusicPort;
 import org.echoreborn.display.core.music.TrackState;
 import org.echoreborn.display.core.music.SpotifyProtocol;
 import org.echoreborn.display.core.music.Lrc;
+import org.echoreborn.display.core.music.YouTube;
+import org.echoreborn.display.core.music.YouTubeSession;
 import org.echoreborn.display.core.home.LightPort;
 import org.echoreborn.display.core.recipe.Recipe;
 import org.echoreborn.display.core.recipe.CookSession;
@@ -71,6 +73,9 @@ public final class AppUi {
         default void configureWake() {}
         default void setupSmartLife() {}
         default void setupTapo() {}
+        default void setupYouTube() {}
+        /** Where the visible YouTube player sits, in logical pixels; all zero hides it. Nothing is ever drawn over it. */
+        default void placePlayer(float l,float t,float r,float b) {}
         /** Installed version, so a field test always names the build it ran on. */
         default String appVersion(){return "";}
         default int volumePercent(){return -1;}
@@ -134,6 +139,9 @@ public final class AppUi {
     /** Keeps a paused song on the clock for a while, then gives the space back to the weather. */
     private static final long PAUSED_ON_HOME_MS=10*60_000;
     private long lastPlayingAt=-1;
+    /** Width kept free on the right of other screens while a video is loaded; the player itself is 200 square. */
+    static final float DOCK=224;
+    private boolean browse, docked, hadVideo, ducked;
 
     static final float PAD = 56;
     static final float HEADER = 100;
@@ -155,9 +163,11 @@ public final class AppUi {
     /** Foreground resume and real interactions restart the care countdown. */
     public void displayActivity(){lastDisplayActivity=host.elapsed();}
     public DisplayCare.Mode displayMode(){return displayMode;}
+    /** A YouTube video is loaded and must stay visible. */
+    private boolean video(){YouTubeSession y=music.youtube();return y!=null&&y.alive();}
     private long displayIdle(){return Math.max(0,host.elapsed()-lastDisplayActivity);}
     private boolean careEligible(){
-        if(screen!=Screen.HOME || overlayVisible || voiceActive() || timers.anyRinging() || gestureActive) return false;
+        if(screen!=Screen.HOME || overlayVisible || voiceActive() || timers.anyRinging() || gestureActive || video()) return false;
         // Preserve every running or paused cooking timer; finished acknowledged timers do not block care.
         for(NamedTimer t:timers.all()) if(t.state!=NamedTimer.State.DONE)return false;
         return true;
@@ -233,7 +243,8 @@ public final class AppUi {
     public void show(Screen s) {
         if (s != Screen.RECIPE && screen==Screen.RECIPE) { host.releaseRecipeSpeech(); voice.stop(); }
         mixMenu=false; musicSetup=false;
-        if (s != Screen.MUSIC) { lyricsMode = false; libraryMode=false; music.setLyricsVisible(false); }
+        if (music.youtube() != null) { browse = !video(); music.setLyricsVisible(s == Screen.MUSIC); }
+        else if (s != Screen.MUSIC) { lyricsMode = false; libraryMode=false; music.setLyricsVisible(false); }
         if(s==Screen.MUSIC&&music.accountConnected()){libraryMode=!music.track().hasTrack();music.refreshLibrary(false);}
         screen = s;
         if (s == Screen.LIGHTS) lights.refresh();
@@ -307,6 +318,14 @@ public final class AppUi {
         long now = host.now();
         if (!timers.completeDue(now).isEmpty()) host.timersChanged();
         if (music.track().playing) lastPlayingAt = now;
+        YouTubeSession yt = music.youtube();
+        if (yt != null) {
+            yt.tick();
+            yt.hold("alarm", timers.anyRinging());
+            if (voiceActive() != ducked) { ducked = !ducked; yt.duck(ducked); }
+            // A song asked for from the list opens beside its lyrics; later songs leave the screen alone.
+            if (yt.alive() != hadVideo) { hadVideo = yt.alive(); browse = !hadVideo; }
+        }
         if (timers.anyRinging() && (overlayVisible || voiceActive())) {
             voice.stop(); overlayVisible = false;
         }
@@ -323,7 +342,7 @@ public final class AppUi {
         if (screen != Screen.HOME && !timers.anyRinging()) {
             boolean persistent = (screen == Screen.TIMERS && timers.anyRunning())
                     || overlayVisible
-                    || (screen == Screen.MUSIC && music.track().playing) || screen == Screen.RECIPE;
+                    || (screen == Screen.MUSIC && music.track().playing && !(browse && video())) || screen == Screen.RECIPE;
             if (!persistent && now - lastInteraction >= settings.idleReturnSeconds * 1000L) {
                 show(Screen.HOME);
             }
@@ -342,7 +361,8 @@ public final class AppUi {
         boolean secondsVisible = timers.anyRunning()
                 && (screen == Screen.HOME || screen == Screen.TIMERS);
         if (screen == Screen.LIGHTS && lights.configured()) delay = Math.min(delay, 5000);
-        if (screen == Screen.MUSIC && music.track().playing) delay = Math.min(delay, lyricsMode ? 500 : 1000);
+        if (screen == Screen.MUSIC && music.track().playing) delay = Math.min(delay, music.youtube() != null
+                ? (browse || music.lyrics().lines.isEmpty() ? 5000 : 500) : lyricsMode ? 500 : 1000);
         if (secondsVisible) delay = Math.min(delay, 1000 - (now % 1000) + 10);
         long next = timers.nextEnd();
         if (next > 0) delay = Math.min(delay, Math.max(10, next - now + 10));
@@ -453,6 +473,7 @@ public final class AppUi {
         if (timers.anyRinging()) return true;
         if(displayMode==DisplayCare.Mode.BLANK){host.requestRedraw();return true;}
         if (overlayVisible || voiceActive()) { voice.stop(); overlayVisible = false; host.requestRedraw(); return true; }
+        if (screen == Screen.MUSIC && browse && video()) { browse = false; host.requestRedraw(); return true; }
         if (screen == Screen.MUSIC && (musicSetup || mixMenu)) { mixMenu=false; musicSetup=false; host.requestRedraw(); return true; }
         if (screen == Screen.NEW_TIMER) { show(Screen.TIMERS); return true; }
         if (screen == Screen.SHOPPING || screen == Screen.RECIPE) { if(screen==Screen.RECIPE) voice.stop(); show(Screen.KITCHEN); return true; }
@@ -471,10 +492,16 @@ public final class AppUi {
         displayMode=DisplayCare.mode(careEligible(),settings.displayCare,settings.blankNight,c.id==Palette.NIGHT,displayIdle());
         // Opaque black; no active hit targets while hidden. Do not suspend Android or the mic.
         p.fillRect(0, 0, W, H, displayMode==DisplayCare.Mode.BLANK ? 0xff000000 : c.background);
-        if(displayMode==DisplayCare.Mode.BLANK)return;
+        docked=false;
+        if(displayMode==DisplayCare.Mode.BLANK){host.placePlayer(0,0,0,0);return;}
         if (timers.anyRinging()) {
+            host.placePlayer(0,0,0,0);
             drawRinging(p, c);
         } else {
+            boolean overlay=overlayVisible||voiceActive();
+            docked=video()&&(overlay||!(screen==Screen.HOME||screen==Screen.MUSIC&&!browse));
+            if(docked)W=width-DOCK;
+            else if(!video())host.placePlayer(0,0,0,0);
             switch (screen) {
                 case HOME:
                     // Freeze the displacement throughout a touch gesture. Translate both paint and hit targets.
@@ -494,7 +521,9 @@ public final class AppUi {
                 case CONTROLS: drawControls(p,c); break;
                 case KITCHEN: drawKitchen(p,c); break;
             }
-            if (overlayVisible || voiceActive()) drawPepe(p);
+            if (overlay) drawPepe(p);
+            W=width;
+            if(docked)drawDock(p,c,!overlay);
         }
     }
 
@@ -659,22 +688,30 @@ public final class AppUi {
         // One discreet shortcut: volume and brightness, with all settings behind it.
         iconButton(p, c, W - 50, 50, Icons.Icon.SLIDERS, 28, c.muted, false, () -> show(Screen.CONTROLS));
 
-        // Date and clock, left.
-        p.text(dateText(now), PAD + 4, 108, 27, Painter.Weight.REGULAR, c.accent, Painter.LEFT, 0.02f);
+        // Date and clock, left. A video beside them moves the timers underneath.
+        List<NamedTimer> active = new ArrayList<>();
+        for (NamedTimer tm : timers.sorted(now)) if (tm.state != NamedTimer.State.DONE) active.add(tm);
+        boolean video = video(), below = video && !active.isEmpty();
+        p.text(dateText(now), PAD + 4, below ? 96 : 108, 27, Painter.Weight.REGULAR, c.accent, Painter.LEFT, 0.02f);
         String[] tp = timeParts(now);
-        float maxClockW = W * 0.53f;
-        float size = Draw.shrinkToFit(p, tp[0], 212, Painter.Weight.LIGHT, -0.01f, maxClockW, 120);
-        float clockBaseline = 296;
+        float maxClockW = W * (docked ? 0.72f : 0.53f);
+        float size = Draw.shrinkToFit(p, tp[0], below ? 158 : 212, Painter.Weight.LIGHT, -0.01f, maxClockW, 100);
+        float clockBaseline = below ? 232 : 296;
         p.text(tp[0], PAD - size * 0.04f, clockBaseline, size, Painter.Weight.LIGHT, c.text, Painter.LEFT, -0.01f);
         if (!tp[1].isEmpty()) {
             float cw = p.measure(tp[0], size, Painter.Weight.LIGHT, -0.01f);
             p.text(tp[1], PAD + cw + 8, clockBaseline, 34, Painter.Weight.REGULAR, c.muted, Painter.LEFT, 0.02f);
         }
         hitPlain(0, 120, W * 0.6f, 320, () -> { /* tapping the clock just wakes */ });
+        if (video) {
+            if (below) drawTimersBelow(p, c, active, now);
+            if (!docked) drawHomeVideo(p, c);
+            drawSmallWeather(p, c);
+            drawNav(p, c);
+            return;
+        }
 
         // Right column, most urgent first: timers, then what is playing, then the weather.
-        List<NamedTimer> active = new ArrayList<>();
-        for (NamedTimer tm : timers.sorted(now)) if (tm.state != NamedTimer.State.DONE) active.add(tm);
         boolean song = songOnHome(now);
         if (!active.isEmpty()) {
             float x = W * 0.66f, y = 150;
@@ -727,6 +764,45 @@ public final class AppUi {
             final Screen d = dest[i];
             hitPlain(l, 346, r, 468, mic ? this::talk : () -> show(d));
         }
+    }
+
+    /** At least 200 pixels each way, as YouTube requires, with the song named underneath. */
+    private void drawHomeVideo(Painter p, Palette c) {
+        TrackState track = music.track();
+        float r = W - PAD + 8, l = r - 312, t = 104, b = 306;
+        host.placePlayer(l + hitOffsetX, t + hitOffsetY, r + hitOffsetX, b + hitOffsetY);
+        p.fillRect(l, t, r, b, 0xff000000);
+        String line = track.artist.isEmpty() ? track.title : track.title + "  ·  " + track.artist;
+        p.text(Draw.fit(p, line, 20, Painter.Weight.REGULAR, 0, r - l), l, 332, 20, Painter.Weight.REGULAR, c.text, Painter.LEFT, 0);
+        hitPlain(l, 308, r, 345, () -> show(Screen.MUSIC));
+    }
+    private void drawTimersBelow(Painter p, Palette c, List<NamedTimer> active, long now) {
+        float x = PAD + 4, step = 224;
+        int shown = Math.min(2, active.size());
+        for (int i = 0; i < shown; i++, x += step) {
+            NamedTimer tm = active.get(i);
+            boolean paused = tm.state == NamedTimer.State.PAUSED;
+            p.text(Draw.fit(p, tm.name, 21, Painter.Weight.REGULAR, 0, step - 24), x, 276, 21, Painter.Weight.REGULAR, c.muted, Painter.LEFT, 0);
+            Draw.tabular(p, Durations.clock(tm.remainingSeconds(now)), x - 2, 324, 46, Painter.Weight.LIGHT, paused ? c.muted : c.text, Painter.LEFT);
+        }
+        if (active.size() > shown) p.text("+" + (active.size() - shown), x - 10, 322, 23, Painter.Weight.MEDIUM, c.accent, Painter.LEFT, 0);
+        hitPlain(PAD - 20, 250, W * 0.6f, 340, () -> show(Screen.TIMERS));
+    }
+    /** The player beside any other screen, so music carries on through a recipe or a timer. */
+    private void drawDock(Painter p, Palette c, boolean touch) {
+        TrackState track = music.track();
+        YouTubeSession y = music.youtube();
+        float l = W - DOCK + 8, r = l + 202, mid = (l + r) / 2;
+        host.placePlayer(l, 104, r, 306);
+        p.fillRect(l, 104, r, 306, 0xff000000);
+        p.text(Draw.fit(p, track.title, 21, Painter.Weight.REGULAR, 0, r - l), l, 338, 21, Painter.Weight.REGULAR, c.text, Painter.LEFT, 0);
+        p.text(Draw.fit(p, track.artist, 18, Painter.Weight.REGULAR, 0, r - l), l, 363, 18, Painter.Weight.REGULAR, c.muted, Painter.LEFT, 0);
+        boolean on = y.wanted();
+        int before = hits.size();
+        iconButton(p, c, mid - 44, 416, on ? Icons.Icon.PAUSE : Icons.Icon.PLAY, 25, c.text, true, on ? music::pause : music::play);
+        iconButton(p, c, mid + 44, 416, Icons.Icon.SKIP_NEXT, 23, c.text, true, music::next);
+        if (touch) hitPlain(l, 308, r, 378, () -> show(Screen.MUSIC));
+        else while (hits.size() > before) hits.remove(hits.size() - 1);
     }
 
     private boolean songOnHome(long now) {
@@ -921,7 +997,9 @@ public final class AppUi {
             for (int i = 0; i < n; i++) {
                 labels[i] = t.presetNames[i] + " · " + PRESET_MINUTES[i] + " min";
                 widths[i] = p.measure(labels[i], 22, Painter.Weight.MEDIUM, 0.02f) + 52;
-                total += widths[i] + (i > 0 ? gap : 0);
+                float grown = total + widths[i] + (i > 0 ? gap : 0);
+                if (grown > W - 2 * PAD + 8) { n = i; break; }
+                total = grown;
             }
             float x = W / 2 - total / 2;
             for (int i = 0; i < n; i++) {
@@ -1196,7 +1274,7 @@ public final class AppUi {
         int si = Screen.SETTINGS.ordinal();
         float top = HEADER + 4, rowH = 80;
         String[] themes = t.themeNames();
-        int rows = 16;
+        int rows = 18;
         maxScroll[si] = Math.max(0, rows * rowH + 40 - (H - top));
         scroll[si] = Math.min(scroll[si], maxScroll[si]);
         p.save();
@@ -1234,6 +1312,16 @@ public final class AppUi {
                     settings.themeOverride = i - 1;
                     host.settingsChanged();
                 }));
+        y = settingRow(p, c, y, rowH, top, t.music2, (cy) -> segmented(p, c, r, cy,
+                new String[]{"YouTube", "Spotify"}, settings.musicSource, i -> {
+                    settings.musicSource = i;
+                    host.settingsChanged();
+                }));
+        y = settingRow(p, c, y, rowH, top, t.spanish ? "Clave de YouTube" : "YouTube key", (cy) -> {
+            boolean set = music.youtube() != null && music.youtube().keyed();
+            float l = pillRight(p, c, r, cy, set ? t.changeKey : t.setKey, null, PillStyle.OUTLINE, set ? c.hairline : c.accent, host::setupYouTube);
+            p.text(set ? (t.spanish ? "Lista" : "Ready") : t.notSet, l - 20, cy + 8, 22, Painter.Weight.REGULAR, c.muted, Painter.RIGHT, 0.02f);
+        });
         y = settingRow(p, c, y, rowH, top, t.geminiModel, (cy) -> segmented(p, c, r, cy,
                 Settings.ASSISTANT_MODEL_LABELS, settings.assistantModel, i -> {
                     settings.assistantModel = i;
@@ -1564,8 +1652,154 @@ public final class AppUi {
         if(libraryPage<maxPage)pill(p,c,r-82,425,r,474,"›",null,PillStyle.OUTLINE,c.accent,()->{libraryPage++;});
     }
 
+    // ---- free music: YouTube's own player, with the words beside it
+
+    private static final String[] MIXES_EN = {"Spanish guitar", "Chill house", "Jazz", "80s hits"}, MIXES_ES = {"Guitarra española", "Chill house", "Jazz", "Éxitos de los 80"};
+
+    private String noMusic(I18n t) { return music.youtube() != null ? (t.spanish ? "Abre Música para configurarla" : "Open Music to set it up") : t.noMusicApp(); }
+    private String problemText(YouTubeSession.Problem problem) {
+        boolean es = i18n().spanish;
+        switch (problem) {
+            case SEARCHING: return es ? "Buscando…" : "Searching…";
+            case NOT_FOUND: return es ? "No he encontrado esa canción" : "Couldn't find that song";
+            case LIMIT: return es ? "Se han acabado las búsquedas gratuitas de hoy" : "Today's free searches are used up";
+            case OFFLINE: return es ? "Sin conexión con YouTube" : "Can't reach YouTube";
+            case KEY: return es ? "Google no aceptó la clave de YouTube" : "Google didn't accept the YouTube key";
+            case BLOCKED: return es ? "YouTube no permite este vídeo aquí" : "YouTube doesn't allow this video here";
+            case STUCK: return es ? "El reproductor no responde. Toca reproducir" : "The player stopped responding. Tap play";
+            case TAP_PLAY: return es ? "Toca reproducir en el vídeo" : "Tap play on the video";
+            default: return "";
+        }
+    }
+    private void drawYouTube(Painter p, Palette c, YouTubeSession y) {
+        I18n t = i18n(); boolean es = t.spanish;
+        if (!y.keyed() && !y.alive()) {
+            header(p, c, t.music2, "YouTube", Screen.HOME);
+            Icons.draw(p, Icons.Icon.MUSIC, W / 2, 160, 50, 2f, c.accent);
+            p.text(es ? "Pide cualquier canción, gratis" : "Any song you ask for, free", W / 2, 236, 32, Painter.Weight.LIGHT, c.text, Painter.CENTER, 0);
+            p.text(es ? "Sin cuenta ni suscripción. Solo hay que añadir una clave de búsqueda gratuita." : "No account or subscription. It just needs a free search key, once.",
+                    W / 2, 274, 22, Painter.Weight.REGULAR, c.muted, Painter.CENTER, 0);
+            pill(p, c, W / 2 - 140, 308, W / 2 + 140, 374, es ? "Configurar" : "Set up", null, PillStyle.FILLED, c.accent, host::setupYouTube);
+            return;
+        }
+        if (browse || !y.alive()) drawFindMusic(p, c, y); else drawVideo(p, c, y);
+    }
+    private void drawVideo(Painter p, Palette c, YouTubeSession y) {
+        I18n t = i18n(); boolean es = t.spanish;
+        TrackState track = music.track();
+        header(p, c, t.music2, "YouTube", Screen.HOME);
+        float l = 40, top = 96, r = l + 480, b = top + 270, x = r + 32, right = W - PAD + 8, w = right - x;
+        host.placePlayer(l, top, r, b);
+        p.fillRect(l, top, r, b, 0xff000000);
+        List<String> title = recipeWrap(p, track.title, 29, w);
+        float at = top + 24;
+        for (int i = 0; i < Math.min(2, title.size()); i++, at += 34)
+            p.text(i == 1 && title.size() > 2 ? Draw.fit(p, title.get(1) + "…", 29, Painter.Weight.REGULAR, 0, w) : title.get(i), x, at, 29, Painter.Weight.REGULAR, c.text, Painter.LEFT, 0);
+        p.text(Draw.fit(p, track.artist, 21, Painter.Weight.REGULAR, 0, w), x, at, 21, Painter.Weight.REGULAR, c.accent, Painter.LEFT, 0);
+        if (!lyricsTrack.equals(track.title + track.artist)) { lyricsTrack = track.title + track.artist; scroll[Screen.MUSIC.ordinal()] = 0; }
+        maxScroll[Screen.MUSIC.ordinal()] = 0;
+        String problem = problemText(y.problem());
+        float words = at + 24;
+        if (!problem.isEmpty()) paragraph(p, problem, x, words + 24, w, 23, 4, y.problem() == YouTubeSession.Problem.SEARCHING ? c.muted : c.terracotta);
+        else drawWords(p, c, track, x, words, w, b);
+
+        boolean on = y.wanted();
+        iconButton(p, c, l + 30, 420, Icons.Icon.SKIP_PREV, 23, c.text, true, music::previous);
+        iconButton(p, c, l + 112, 420, on ? Icons.Icon.PAUSE : Icons.Icon.PLAY, 26, c.text, true, on ? music::pause : music::play);
+        iconButton(p, c, l + 194, 420, Icons.Icon.SKIP_NEXT, 23, c.text, true, music::next);
+        int volume = host.volumePercent();
+        iconButton(p, c, l + 316, 420, Icons.Icon.MINUS, 22, c.muted, true, () -> music.adjustVolume(false));
+        p.text(volume < 0 ? "—" : volume + "%", l + 383, 429, 23, Painter.Weight.REGULAR, c.muted, Painter.CENTER, 0);
+        iconButton(p, c, l + 450, 420, Icons.Icon.PLUS, 22, c.muted, true, () -> music.adjustVolume(true));
+        pill(p, c, right - 220, 390, right, 450, es ? "Buscar música" : "Find music", null, PillStyle.OUTLINE, c.accent, () -> { browse = true; scroll[Screen.MUSIC.ordinal()] = 0; host.requestRedraw(); });
+    }
+    private float paragraph(Painter p, String text, float x, float y, float w, float size, int most, int color) {
+        List<String> lines = recipeWrap(p, text, size, w);
+        for (int i = 0; i < Math.min(most, lines.size()); i++, y += size * 1.3f) p.text(lines.get(i), x, y, size, Painter.Weight.REGULAR, color, Painter.LEFT, 0);
+        return y;
+    }
+    /** The line being sung and what follows, or the full words to scroll when only those exist. */
+    private void drawWords(Painter p, Palette c, TrackState track, float x, float top, float w, float bottom) {
+        boolean es = i18n().spanish;
+        Lrc lrc = music.lyrics();
+        p.save(); p.clip(x - 4, top - 6, x + w + 4, bottom + 4);
+        if (!lrc.lines.isEmpty()) {
+            int i = lrc.current(track.positionMs);
+            float y = top + 24;
+            String line = lrc.textAt(i);
+            if (i >= 0) y = paragraph(p, line.isEmpty() ? "♪" : line, x, y, w, 27, 3, c.text) + 6;
+            for (int k = Math.max(0, i + 1); k < lrc.lines.size() && y < bottom; k++)
+                if (!lrc.textAt(k).isEmpty()) y = paragraph(p, lrc.textAt(k), x, y, w, 21, 2, c.muted) + 5;
+        } else if (!music.plainLyrics().isEmpty()) {
+            int si = Screen.MUSIC.ordinal();
+            List<String> lines = new ArrayList<>();
+            for (String row : music.plainLyrics().split("\\R")) { if (row.trim().isEmpty()) lines.add(""); else lines.addAll(recipeWrap(p, row, 21, w)); if (lines.size() > 400) break; }
+            maxScroll[si] = Math.max(0, lines.size() * 28 - (bottom - top));
+            scroll[si] = Math.min(scroll[si], maxScroll[si]);
+            for (int k = 0; k < lines.size(); k++) {
+                float y = top + 20 + k * 28 - scroll[si];
+                if (y > top - 10 && y < bottom + 24) p.text(lines.get(k), x, y, 21, Painter.Weight.REGULAR, c.text, Painter.LEFT, 0);
+            }
+        } else p.text(music.lyricsLoading() ? (es ? "Buscando la letra…" : "Finding the lyrics…") : (es ? "Sin letra para esta canción" : "No lyrics for this one"),
+                x, top + 24, 21, Painter.Weight.REGULAR, c.muted, Painter.LEFT, 0);
+        p.restore();
+    }
+    private void drawFindMusic(Painter p, Palette c, YouTubeSession y) {
+        I18n t = i18n(); boolean es = t.spanish;
+        float right = header(p, c, t.music2, "YouTube", Screen.HOME), edge = W - PAD;
+        pillRight(p, c, right, 52, es ? "Buscar" : "Search", null, PillStyle.FILLED, c.accent, () -> host.requestText(es ? "Buscar en YouTube" : "Search YouTube",
+                es ? "Canción o artista" : "Song or artist", "", q -> { y.search(q); host.requestRedraw(); }));
+        float x = PAD;
+        for (String mix : es ? MIXES_ES : MIXES_EN) {
+            float w = p.measure(mix, 22, Painter.Weight.MEDIUM, 0.02f) + 44;
+            if (x + w > edge + 1) break;
+            pill(p, c, x, 104, x + w, 156, mix, null, PillStyle.OUTLINE, c.hairline, () -> { y.playMix(mix, false); host.requestRedraw(); });
+            x += w + 12;
+        }
+        boolean searched = !y.resultsFor().isEmpty();
+        List<YouTube.Song> songs = searched ? y.results() : y.recent();
+        String problem = problemText(y.problem());
+        String heading = !problem.isEmpty() ? problem : searched ? (es ? "Resultados de “" : "Results for “") + y.resultsFor() + "”" : songs.isEmpty() ? "" : es ? "Escuchado hace poco" : "Recently played";
+        boolean trouble = !problem.isEmpty() && y.problem() != YouTubeSession.Problem.SEARCHING;
+        p.text(Draw.fit(p, heading, 21, Painter.Weight.REGULAR, 0, edge - PAD - (searched ? 120 : 0)), PAD, 194, 21, Painter.Weight.REGULAR, trouble ? c.terracotta : c.muted, Painter.LEFT, 0);
+        if (!searched && !y.alive() && y.current() != null) pillRight(p, c, edge, 189, Draw.fit(p, (es ? "Seguir con " : "Carry on with ") + y.current().title, 22, Painter.Weight.MEDIUM, 0.02f, 400),
+                null, PillStyle.QUIET, c.accent, () -> { browse = false; y.play(); });
+        if (searched) pill(p, c, edge - 100, 166, edge, 212, es ? "Borrar" : "Clear", null, PillStyle.QUIET, c.hairline, () -> { scroll[Screen.MUSIC.ordinal()] = 0; y.clearResults(); });
+        int si = Screen.MUSIC.ordinal();
+        if (songs.isEmpty()) {
+            maxScroll[si] = 0;
+            if (problem.isEmpty()) {
+                p.text(es ? "Di “Oye Pepe, pon…” y una canción" : "Say “Hey Pepe, play…” and a song", W / 2, 292, 30, Painter.Weight.LIGHT, c.text, Painter.CENTER, 0);
+                p.text(es ? "o toca Buscar, o un estilo de arriba" : "or tap Search, or a style above", W / 2, 330, 22, Painter.Weight.REGULAR, c.muted, Painter.CENTER, 0);
+            }
+            return;
+        }
+        float top = 214, rowH = 76;
+        maxScroll[si] = Math.max(0, songs.size() * rowH + 6 - (H - top));
+        scroll[si] = Math.min(scroll[si], maxScroll[si]);
+        p.save(); p.clip(0, top, W, H);
+        for (int i = 0; i < songs.size(); i++) {
+            YouTube.Song song = songs.get(i);
+            float ry = top + i * rowH - scroll[si];
+            if (ry + rowH < top || ry >= H) continue;
+            if (isPressed(PAD - 8, Math.max(top, ry), edge + 8, Math.min(H, ry + rowH - 4))) p.fillRoundRect(PAD - 8, ry, edge + 8, ry + rowH - 4, 14, c.surface);
+            if (!music.drawPicture(p, song.id, PAD, ry + 4, 114, 64)) {
+                p.fillRect(PAD, ry + 4, PAD + 114, ry + 68, c.surface);
+                Icons.draw(p, Icons.Icon.MUSIC, PAD + 57, ry + 36, 26, 2, c.muted);
+            }
+            float tx = PAD + 132, tw = edge - tx - 70;
+            p.text(Draw.fit(p, song.title, 24, Painter.Weight.REGULAR, 0, tw), tx, ry + 33, 24, Painter.Weight.REGULAR, c.text, Painter.LEFT, 0);
+            p.text(Draw.fit(p, song.artist, 19, Painter.Weight.REGULAR, 0, tw), tx, ry + 59, 19, Painter.Weight.REGULAR, c.muted, Painter.LEFT, 0);
+            p.text(timeLabel(song.durationMs), edge, ry + 45, 18, Painter.Weight.REGULAR, c.muted, Painter.RIGHT, 0);
+            hitPlain(PAD - 8, Math.max(top, ry), edge + 8, Math.min(H, ry + rowH - 4), () -> { y.playItem(song); browse = false; host.requestRedraw(); });
+        }
+        p.restore();
+        drawScrollbar(p, c, si, top);
+    }
+
     private void drawMusic(Painter p, Palette c) {
         I18n t = i18n();
+        if(music.youtube()!=null){drawYouTube(p,c,music.youtube());return;}
         if(music.available()&&music.accountConnected()&&libraryMode){drawMusicLibrary(p,c);return;}
         header(p, c, t.music2, music.available() ? music.appName() : null, Screen.HOME);
         if (!music.available()) {
@@ -1826,17 +2060,17 @@ public final class AppUi {
             case PLAY_SONG: {
                 if (!music.available()) {
                     voiceOk = false;
-                    voiceResult = t.noMusicApp();
+                    voiceResult = noMusic(t);
                 } else {
                     voiceOk = music.playSong(cmd.name, cmd.artist);
-                    voiceResult = voiceOk ? t.playing(music.lastRequest()) : (t.spanish ? "Solicitud directa no disponible" : "Direct song request unavailable");
+                    voiceResult = voiceOk ? music.youtube() != null ? (t.spanish ? "Buscando " : "Looking for ") + music.lastRequest() : t.playing(music.lastRequest()) : (t.spanish ? "Solicitud directa no disponible" : "Direct song request unavailable");
                 }
                 break;
             }
             case MUSIC_CONTROL: {
                 if (!music.available()) {
                     voiceOk = false;
-                    voiceResult = t.noMusicApp();
+                    voiceResult = noMusic(t);
                     break;
                 }
                 if (!music.canControl()) { voiceOk = false; voiceResult = t.spanish ? "No hay sesión musical activa" : "No active music session"; break; }

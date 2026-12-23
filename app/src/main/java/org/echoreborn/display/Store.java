@@ -91,6 +91,12 @@ final class Store {
         notifyListeners();
     }
 
+    /** A search-only key for YouTube; kept with the other secrets and never shown. */
+    String youTubeKey() { return secrets.getString("youtube_key", ""); }
+    void setYouTubeKey(String key) { secrets.edit().putString("youtube_key", key == null ? "" : key.trim()).apply(); }
+    String youTubeRecent() { return prefs.getString("youtube_recent", ""); }
+    void saveYouTubeRecent(String value) { prefs.edit().putString("youtube_recent", value).apply(); }
+
     // Preserve the opt-in, but erase obsolete Jarvis voice templates on migration.
     boolean wakeEnabled(){return prefs.getBoolean("wake_enabled",false);}
     void setWakeEnabled(boolean value){prefs.edit().putBoolean("wake_enabled",value).apply();}

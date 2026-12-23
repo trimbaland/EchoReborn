@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.0 — free music from YouTube (unreleased)
+- **Music now uses YouTube's own player** inside Echo Reborn. No account, subscription or second app. "Hey Pepe, play Toxic by Britney Spears" finds the studio recording, or says it could not find the song; it never substitutes a different one. Styles, moods and named playlists work too. When a song ends, more by the same artist follows.
+- The Music screen shows the video or album cover, synchronised lyrics (LRCLIB), play, skip and volume. Find music lists search results and recently played songs with pictures.
+- YouTube requires its player to stay visible and uncovered, so it sits beside the clock on Home and in a column beside every other screen, including recipes, timers and Pepe. A test draws every screen and fails if anything covers it.
+- A ringing timer pauses the music and hides the video, then it carries on. Volume drops while Pepe listens. Leaving the app pauses it.
+- The player is created with the first song and freed after ten minutes paused, keeping the place in the song.
+- **Needs one free key**, sent from a phone or typed once: docs/SETUP-GEMINI-AND-MUSIC.md. Google allows 100 searches a day; repeats within 12 hours cost nothing.
+- Spotify remains as a choice in Settings and is not loaded unless chosen.
+- Lyrics fall back to unsynchronised words when no timed version exists.
+- No new dependency. Not yet tested on the Echo, where memory is the open question.
+
 ## 0.5.0 — simpler, one device list, polite exits (unreleased)
 - **Dismissal:** ordinary goodbyes close Pepe in English and Spanish ("thanks", "vale, gracias", "that's all", "déjalo"), after a 0.7 s pause so "thanks, and set a timer" is still heard. "Stop", "ok" and "no" count once Pepe has answered. Gemini can close the conversation itself with a new `end_conversation` tool, including when the speech it hears is not meant for it.
 - Finished commands (timers, devices, music, volume, brightness) close after the spoken confirmation instead of holding an 8-second microphone. Questions, lists, lookups and failed commands still get the follow-up window, now capped at 10 seconds.

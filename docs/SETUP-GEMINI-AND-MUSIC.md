@@ -1,6 +1,6 @@
-# Set up Gemini and Spotify
+# Set up Gemini and music
 
-Both are free. Nothing here is stored in this repository.
+All of it is free. Nothing here is stored in this repository.
 
 ## Gemini voice assistant
 
@@ -24,17 +24,39 @@ Both are free. Nothing here is stored in this repository.
 - The key is stored in the app's private storage on the device and excluded
   from backups. It is never shown in full.
 
-## Spotify (free account)
+## Music from YouTube
 
-1. Install Spotify and sign in with a free account.
-2. Ask: *"play Wonderwall by Oasis"* / *"pon Mediterráneo de Serrat"*, or use
-   **Music → Request a song**.
+Playing needs nothing. Finding a song by name uses Google's free search
+service, which needs its own key. A Gemini key does not work for this, because
+Google limits those to Gemini.
 
-Echo Reborn hands the request to Spotify using Android's standard
-"play from search" request. Spotify Free plays specific songs on mobile, with
-adverts and a daily on-demand allowance. Pause/next/previous are sent as
-media keys.
+1. On a phone or computer open **console.cloud.google.com** and create a
+   project (any name). No card or billing is needed.
+2. **APIs & Services → Library**, search for **YouTube Data API v3**, then
+   **Enable**.
+3. **APIs & Services → Credentials → Create credentials → API key**. When
+   asked, restrict it to **YouTube Data API v3**. Leave application
+   restrictions at *None*. Copy the key.
+4. On the Echo: **Music → Set up → Send from phone**. Open the address shown,
+   enter the one-time code and paste the key. It is checked before it is saved.
 
-**Not yet verified:** whether Spotify Free plays the exact song from this
-request or starts a radio based on it, and whether Spotify runs on the Echo's
-custom ROM.
+**Things to know**
+
+- 100 searches a day, reset at midnight Pacific time (08:00 in the UK).
+  Repeating a search within 12 hours is free, and so is anything under
+  Recently played.
+- YouTube shows adverts, as it does everywhere without Premium.
+- The video is always on screen while music plays. YouTube does not allow
+  sound without it, or anything drawn over it.
+- A few videos may not be played outside YouTube. Echo Reborn tries the next
+  recording of the same song.
+- The Echo needs a reasonably recent *Android System WebView*. **Devices →
+  Other options** (or **Manage**) **→ Check this Echo** shows the installed
+  version as "Video engine".
+- The key is stored in the app's private storage and excluded from backups.
+
+## Spotify instead
+
+**Settings → Music → Spotify** switches back to the older Spotify connection.
+Controlling it from the display needs a Premium account and Spotify's app on
+the same device. It is not loaded unless chosen.

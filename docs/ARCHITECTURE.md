@@ -23,7 +23,7 @@ app/src/main/java/org/echoreborn/display/
 │   ├── settings/              Settings: clock, language, theme override/schedule, brightness, idle
 │   ├── voice/                 CommandParser: offline EN/ES intents (timers, shopping, songs)
 │   ├── assistant/             Gemini Live: LiveSession protocol, HouseholdTools, prompt, VoicePort
-│   ├── music/                 MusicPort (implemented by SpotifyMusic on Android)
+│   ├── music/                 MusicPort; YouTube search rules and YouTubeSession playback logic
 │   ├── net/                   WebSocketClient: RFC 6455, TLS with hostname verification
 │   ├── ui/                    AppUi (screens, navigation, touch), Painter, Icons, I18n
 │   └── util/                  Codec: tab-separated record encoding for persistence
@@ -35,7 +35,10 @@ app/src/main/java/org/echoreborn/display/
 ├── TimerAlarmReceiver.java    Alarm, boot, package-replaced and clock-change broadcasts
 ├── TimerRingService.java      Foreground service: alarm sound + full-screen notification
 ├── VoiceController.java       Mic 16 kHz → Gemini → speaker 24 kHz; AEC, ducking, idle shut-off
-└── SpotifyMusic.java          Spotify "play from search" hand-off + media keys
+├── YouTubeMusic.java          Default music source: search, pictures, MusicPort
+├── YouTubePlayerView.java     YouTube's own player, the only WebView
+├── LyricsClient.java          LRCLIB lookup shared by both sources
+└── SpotifyMusic.java          Optional source, created only when chosen
 tools/preview/                 Java2D Painter + renderer for 960×480 PNG previews
 tools/emulator/capture.sh      Emulator screenshot + resource capture (CI)
 ```
@@ -72,7 +75,7 @@ tools/emulator/capture.sh      Emulator screenshot + resource capture (CI)
 mic ─16 kHz PCM─▶ LiveSession ─WebSocket (wss, API key)─▶ Gemini Live API
 speaker ◀─24 kHz PCM── LiveSession ◀─ audio, transcripts, tool calls ─┘
                           │
-                          └─ tool calls ─▶ HouseholdTools (main thread) ─▶ timers / list / Spotify
+                          └─ tool calls ─▶ HouseholdTools (main thread) ─▶ timers / list / music
 ```
 
 - No SDK: a small WebSocket client and JSON codec keep the APK dependency-free.

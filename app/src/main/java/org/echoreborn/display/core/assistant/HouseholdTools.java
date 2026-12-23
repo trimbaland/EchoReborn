@@ -257,21 +257,21 @@ public final class HouseholdTools {
 
     private Map<String, Object> playSong(Map<String, Object> a) {
         MusicPort m = h.music();
-        if (!m.available()) return error("No Spotify player is installed on the display. Install the official app first.");
+        if (!m.available()) return error(m.setupHint());
         String title = s(a, "title");
         if (title.isEmpty()) return error("title is required");
         boolean ok = m.playSong(title, s(a, "artist"));
         return ok ? Json.o("ok", true, "requested", m.lastRequest(),
                         "note", "The request was queued. Playback is not confirmed.")
-                  : error("Direct song requests are unavailable. Connect Spotify and select the Echo player in Music.");
+                  : error(m.appName()+" cannot take song requests right now. Check Music on the display.");
     }
 
     private Map<String,Object> playMusic(Map<String,Object> a){
         String q=s(a,"query"),kind=s(a,"kind");
         if(q.isEmpty()||q.length()>150||(!kind.equals("mix")&&!kind.equals("playlist")))return error("Specify the playlist or type of music.");
         MusicPort m=h.music();
-        if(!m.available())return error("Install Spotify on the display first.");
-        if(!m.playMusic(q,kind.equals("playlist")))return error("Spotify cannot handle this search right now. Check the playback session in Music.");
+        if(!m.available())return error(m.setupHint());
+        if(!m.playMusic(q,kind.equals("playlist")))return error(m.appName()+" cannot handle this search right now. Check Music on the display.");
         return Json.o("ok",true,"requested",q,"note","Playlist request queued. Actual playback not yet confirmed.");
     }
     private Map<String,Object> deviceControl(Map<String,Object> a,boolean volume){
@@ -286,12 +286,12 @@ public final class HouseholdTools {
     private Map<String, Object> controlMusic(Map<String, Object> a) {
         MusicPort m = h.music();
         if (!m.available()) return error("No music app is installed on the display.");
-        if (!m.canControl()) return error("No active music session; enable music access and start Spotify.");
+        if (!m.canControl()) return error("Nothing is playing. Ask for a song first.");
         switch (s(a, "action")) {
-            case "play": if(!m.canToggle(false)) return error("Spotify cannot resume now."); m.play(); break;
-            case "pause": if(!m.canToggle(true)) return error("Spotify cannot pause now."); m.pause(); break;
-            case "next": if(!m.canSkip(true)) return error("Spotify does not allow skipping forward now."); m.next(); break;
-            case "previous": if(!m.canSkip(false)) return error("Spotify does not allow skipping back now."); m.previous(); break;
+            case "play": if(!m.canToggle(false)) return error("Music cannot resume now."); m.play(); break;
+            case "pause": if(!m.canToggle(true)) return error("Music cannot pause now."); m.pause(); break;
+            case "next": if(!m.canSkip(true)) return error("Skipping forward is not available now."); m.next(); break;
+            case "previous": if(!m.canSkip(false)) return error("Skipping back is not available now."); m.previous(); break;
             default: return error("Unknown action.");
         }
         return Json.o("ok", true, "note", "Command sent; playback not yet confirmed.");
