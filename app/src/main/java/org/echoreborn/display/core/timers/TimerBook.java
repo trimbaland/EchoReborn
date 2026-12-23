@@ -248,7 +248,7 @@ public final class TimerBook {
     public static TimerBook decode(String data) {
         TimerBook book = new TimerBook();
         if (data == null || data.isEmpty()) return book;
-        String[] lines = data.split("\n");
+        String[] lines = data.split("\n", -1);
         if (!lines[0].startsWith("v1\t")) return book;
         int maxId = 0;
         for (int i = 1; i < lines.length; i++) {

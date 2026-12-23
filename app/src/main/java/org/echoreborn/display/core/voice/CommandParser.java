@@ -102,6 +102,11 @@ public final class CommandParser {
      * Returns -1 if none found.
      */
     static long parseDuration(String n) {
+        return Math.min(duration(n), org.echoreborn.display.core.timers.TimerBook.MAX_DURATION_MS);
+    }
+    /** However many digits were heard. */
+    private static long number(String digits) { return digits.length() > 9 ? 1_000_000_000L : Long.parseLong(digits); }
+    private static long duration(String n) {
         String p = (" " + n + " ")
              .replace(" half an hour ", " 30 minutes ")
              .replace(" half hour ", " 30 minutes ")
@@ -117,7 +122,7 @@ public final class CommandParser {
         long lastUnit = 0;
         int lastEnd = -1;
         while (m.find()) {
-            long v = Long.parseLong(m.group(1));
+            long v = number(m.group(1));
             long unit = unitMs(m.group(2));
             total += v * unit;
             if (m.group(3) != null) total += unit / 2;
@@ -129,7 +134,7 @@ public final class CommandParser {
             // "1 hour 30" -> trailing bare number after hours means minutes.
             String tail = t.substring(lastEnd);
             Matcher bare = Pattern.compile("^\\s*(and |y )?(\\d+)\\s*$").matcher(tail);
-            if (lastUnit == 3_600_000L && bare.find()) total += Long.parseLong(bare.group(2)) * 60_000L;
+            if (lastUnit == 3_600_000L && bare.find()) total += number(bare.group(2)) * 60_000L;
             Matcher half = Pattern.compile("^\\s*(and a half|y media)\\b").matcher(tail);
             if (half.find()) total += lastUnit / 2;
         }

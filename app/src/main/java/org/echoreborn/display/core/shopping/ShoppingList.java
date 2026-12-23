@@ -142,7 +142,7 @@ public final class ShoppingList {
     public static ShoppingList decode(String data) {
         ShoppingList list = new ShoppingList();
         if (data == null || data.isEmpty()) return list;
-        String[] lines = data.split("\n");
+        String[] lines = data.split("\n", -1);
         if (!lines[0].startsWith("v1\t")) return list;
         int maxId = 0;
         for (int k = 1; k < lines.length; k++) {
