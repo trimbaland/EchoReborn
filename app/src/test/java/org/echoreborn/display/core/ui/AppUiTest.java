@@ -51,7 +51,7 @@ public class AppUiTest {
         boolean has(String s) { return texts.contains(s); }
     }
 
-    static final class FakeHost implements AppUi.Host {
+    static class FakeHost implements AppUi.Host {
         long now;
         int timerSaves, shoppingSaves, settingsSaves;
         String nextText;
@@ -113,13 +113,15 @@ public class AppUiTest {
     @Test public void homeShowsClockDateAndNav() {
         assertTrue(p.has("13:05"));
         assertTrue(p.has("Friday 18 December"));
-        for (String s : new String[]{"Music", "Lights", "Ask", "Timers", "List"}) assertTrue(s, p.has(s));
+        for (String s : new String[]{"Music", "Devices", "Ask", "Timers", "Kitchen"}) assertTrue(s, p.has(s));
+        // Five destinations and one shortcut; everything else is one step further in.
+        for (String s : new String[]{"Lights", "Weather forecast", "List", "Cook", "Controls"}) assertFalse(s, p.has(s));
     }
 
     @Test public void navigateToEachDestinationAndBack() {
-        String[] labels = {"Music", "Lights", "Ask", "Timers", "List"};
+        String[] labels = {"Music", "Devices", "Ask", "Timers", "Kitchen"};
         AppUi.Screen[] screens = {AppUi.Screen.MUSIC, AppUi.Screen.LIGHTS, AppUi.Screen.VOICE,
-                AppUi.Screen.TIMERS, AppUi.Screen.SHOPPING};
+                AppUi.Screen.TIMERS, AppUi.Screen.KITCHEN};
         for (int i = 0; i < labels.length; i++) {
             tapText(labels[i]);
             assertEquals(screens[i], ui.screen());
@@ -203,7 +205,10 @@ public class AppUiTest {
     }
 
     @Test public void shoppingAddToggleClear() {
-        tapText("List");
+        tapText("Kitchen");
+        assertTrue(p.has("The list is empty"));
+        tapText("Shopping list");
+        assertEquals(AppUi.Screen.SHOPPING, ui.screen());
         host.nextText = "Leche, plátanos";
         tapText("Add");
         assertEquals(2, ui.shopping.all().size());
@@ -212,6 +217,9 @@ public class AppUiTest {
         tapText("Clear bought");
         assertEquals(1, ui.shopping.all().size());
         assertEquals("Plátanos", ui.shopping.all().get(0).text);
+        ui.tap(48, 54); draw();
+        assertEquals("back goes to the kitchen, not the clock", AppUi.Screen.KITCHEN, ui.screen());
+        assertTrue(p.has("Plátanos"));
     }
 
     @Test public void settingsChangeThemeAndLanguage() {
@@ -422,8 +430,8 @@ public class AppUiTest {
         assertEquals(DisplayCare.Mode.DIM,ui.displayMode());
         assertEquals(initialX+3,p.textPos.get(p.texts.indexOf("Ask"))[0],0.01f);
         assertTrue(ui.nextRedrawDelay()>59_000);
-        tapText("List");
-        assertEquals(AppUi.Screen.SHOPPING,ui.screen());
+        tapText("Kitchen");
+        assertEquals(AppUi.Screen.KITCHEN,ui.screen());
         assertEquals(DisplayCare.Mode.NORMAL,ui.displayMode());
     }
     @Test public void blankNightTakesOneWakeTapWithoutNavigating(){
@@ -433,7 +441,7 @@ public class AppUiTest {
         assertTrue(p.texts.isEmpty());assertEquals(Integer.valueOf(0xff000000),p.fillColors.get(0));
         ui.onDown(810,400);draw();assertEquals(DisplayCare.Mode.NORMAL,ui.displayMode());
         ui.onUp(810,400);draw();assertEquals(AppUi.Screen.HOME,ui.screen());
-        tapText("List");assertEquals(AppUi.Screen.SHOPPING,ui.screen());
+        tapText("Kitchen");assertEquals(AppUi.Screen.KITCHEN,ui.screen());
     }
     @Test public void detectedWakeWordAndTimerAlarmRevealBlankScreen(){
         ui.settings.themeOverride=Palette.NIGHT;ui.settings.blankNight=true;
@@ -500,10 +508,75 @@ public class AppUiTest {
     }
 
     @Test public void quickControlsReachableAndWork(){
-        tapText("Controls");assertEquals(AppUi.Screen.CONTROLS,ui.screen());
+        ui.tap(910,50);draw();assertEquals(AppUi.Screen.CONTROLS,ui.screen());
         draw();assertTrue(p.has("40%"));assertTrue(p.has("70%"));assertTrue(p.has("Time of day"));
         ui.tap(882,168);draw();assertTrue(p.has("50%"));
         ui.tap(640,292);draw();assertTrue(p.has("60%"));
+        tapText("All settings");assertEquals(AppUi.Screen.SETTINGS,ui.screen());
+        ui.tap(48,54);draw();assertEquals(AppUi.Screen.CONTROLS,ui.screen());
         ui.onBack();draw();assertEquals(AppUi.Screen.HOME,ui.screen());
+    }
+
+    @Test public void tapAnywhereClosesPepeWithoutPressingWhatIsUnderneath(){
+        for(float[] at:new float[][]{{120,400},{480,260},{900,60}}){
+            FakeVoice v=new FakeVoice();ui.setVoice(v);ui.show(AppUi.Screen.HOME);draw();
+            ui.talk();v.state=LiveSession.State.SPEAKING;draw();
+            assertTrue(p.has("Tap anywhere to close"));
+            ui.tap(at[0],at[1]);draw();
+            assertEquals(1,v.stops);assertFalse(p.has("Pepe"));
+            assertEquals(AppUi.Screen.HOME,ui.screen());
+        }
+    }
+
+    @Test public void homeShowsWhatIsPlayingThenReturnsToWeather(){
+        FakeMusic m=new FakeMusic();ui.setMusic(m);
+        m.observed=new TrackState("Observed song","Observed artist","Album",180000,2000,true,false);
+        draw();
+        assertTrue(p.has("Observed song"));assertTrue(p.has("Observed artist"));
+        assertTrue("weather is still one tap away",p.has("Weather"));
+        ui.tap(960*.63f+30+82,262);draw();assertEquals("pause from the clock",1,m.pauses);
+        tapText("Observed song");assertEquals(AppUi.Screen.MUSIC,ui.screen());
+        m.observed=new TrackState("Observed song","Observed artist","Album",180000,2000,false,false);
+        ui.show(AppUi.Screen.HOME);host.now+=5*60_000;draw();assertTrue(p.has("Observed song"));
+        host.now+=6*60_000;draw();assertFalse("a long-paused song gives the space back",p.has("Observed song"));
+        tapText("Weather");assertEquals(AppUi.Screen.WEATHER,ui.screen());
+    }
+
+    @Test public void timersKeepPriorityOverMusicOnHome(){
+        FakeMusic m=new FakeMusic();ui.setMusic(m);
+        m.observed=new TrackState("Observed song","Observed artist","Album",180000,2000,true,false);
+        ui.timers.start("Pasta",12*60_000,host.now);ui.timers.start("Eggs",7*60_000,host.now);draw();
+        assertTrue(p.has("Eggs"));assertTrue(p.has("Observed song"));assertTrue("the second timer is counted",p.has("+1"));
+        tapText("Eggs");assertEquals(AppUi.Screen.TIMERS,ui.screen());
+    }
+
+    @Test public void devicesShowPlugsOfflineAndPendingHonestly(){
+        final String[] requested={""};final boolean[] waiting={false};
+        ui.setLights(new LightPort(){
+            @Override public boolean configured(){return true;}
+            @Override public Boolean requested(String id){return waiting[0]&&id.equals("tp:plug")?Boolean.TRUE:null;}
+            @Override public java.util.List<Light> lights(){return java.util.Arrays.asList(
+                new Light("sl:lamp","Lamp","on",false,"Smart Life"),new Light("tp:plug","Coffee machine","off",true,"Tapo"),
+                new Light("tp:gone","Garden","unavailable",false,"Tapo"));}
+            @Override public void set(String id,boolean on){requested[0]=id+":"+on;waiting[0]=true;}
+        });
+        tapText("Devices");
+        assertTrue(p.has("Lamp"));assertTrue(p.has("Coffee machine"));assertTrue(p.has("Offline"));
+        tapText("Coffee machine");
+        assertEquals("tp:plug:true",requested[0]);
+        assertTrue("asked for, not claimed as done",p.has("Turning on…"));
+        requested[0]="";tapText("Coffee machine");tapText("Garden");
+        assertEquals("no repeat while waiting, nothing sent to an offline device","",requested[0]);
+    }
+
+    @Test public void unconnectedDevicesOfferBothApps(){
+        int[] taps=new int[2];
+        FakeHost h=new FakeHost(){
+            @Override public void setupSmartLife(){taps[0]++;}
+            @Override public void setupTapo(){taps[1]++;}
+        };
+        h.now=host.now;host=h;ui=new AppUi(h,new TimerBook(),new ShoppingList(),new Settings());draw();
+        tapText("Devices");tapText("Connect Smart Life");tapText("Connect Tapo");
+        assertArrayEquals(new int[]{1,1},taps);
     }
 }

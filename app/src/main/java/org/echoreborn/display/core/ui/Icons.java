@@ -5,7 +5,7 @@ package org.echoreborn.display.core.ui;
  * any size and need no image assets. One consistent stroke weight throughout.
  */
 public final class Icons {
-    public enum Icon { MUSIC, BULB, MIC, TIMER, LIST, SLIDERS, BACK, PLUS, MINUS, CLOSE, PAUSE, PLAY, CHECK, SKIP_NEXT, SKIP_PREV, BOOK, SUN }
+    public enum Icon { MUSIC, BULB, MIC, TIMER, LIST, SLIDERS, BACK, PLUS, MINUS, CLOSE, PAUSE, PLAY, CHECK, SKIP_NEXT, SKIP_PREV, BOOK, SUN, PLUG, POT }
 
     private Icons() {}
 
@@ -50,6 +50,20 @@ public final class Icons {
                 break;
             case BOOK:
                 g.poly(false, 12, 6, 5, 4, 3, 5, 3, 19, 5, 18, 12, 20, 19, 18, 21, 19, 21, 5, 19, 4, 12, 6, 12, 20);
+                break;
+            case PLUG:
+                g.roundRect(5.5f, 8.5f, 18.5f, 16, 3);
+                g.line(9, 8.5f, 9, 3.5f);
+                g.line(15, 8.5f, 15, 3.5f);
+                g.line(12, 16, 12, 21.5f);
+                break;
+            case POT:
+                g.line(3.5f, 9, 20.5f, 9);
+                g.poly(false, 5.5f, 9, 5.5f, 17.5f, 7.5f, 19.5f, 16.5f, 19.5f, 18.5f, 17.5f, 18.5f, 9);
+                g.line(9, 5.8f, 15, 5.8f);
+                g.line(12, 5.8f, 12, 4);
+                g.line(2, 12.5f, 5.5f, 12.5f);
+                g.line(18.5f, 12.5f, 22, 12.5f);
                 break;
             case LIST:
                 g.dot(5, 7, 1.3f);

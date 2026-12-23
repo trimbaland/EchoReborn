@@ -7,7 +7,7 @@ public final class I18n {
     public final Locale locale;
     public final boolean spanish;
 
-    public final String music, lights, ask, timers, list, settings;
+    public final String kitchen, devices, manage, weather, music, lights, ask, timers, list, settings;
     public final String back, newTimer, newTimerTitle, shoppingTitle, minutesCaption, genericTimer, add, start, clearBought;
     public final String noTimers, noTimersHint, paused, done, timesUp, stop, plusMinute, minus1, plus1, plus5, plus10, reset;
     public final String custom, timerNameTitle, addItemTitle, addItemHint;
@@ -27,6 +27,10 @@ public final class I18n {
         locale = es ? Locale.forLanguageTag("es-ES") : Locale.UK;
         music = es ? "Música" : "Music";
         lights = es ? "Luces" : "Lights";
+        kitchen = es ? "Cocina" : "Kitchen";
+        devices = es ? "Dispositivos" : "Devices";
+        manage = es ? "Gestionar" : "Manage";
+        weather = es ? "Tiempo" : "Weather";
         ask = es ? "Hablar" : "Ask";
         timers = es ? "Temporizadores" : "Timers";
         list = es ? "Compra" : "List";

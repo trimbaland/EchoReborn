@@ -33,14 +33,18 @@ public final class HouseholdTools {
         default Map<String,Object> recipeAction(String action) { return Json.o("ok",false,"error","No recipe loaded"); }
     }
 
+    /** Handled by the session itself: closes the microphone and the overlay. */
+    public static final String END_CONVERSATION="end_conversation";
+
     private final Household h;
     private final org.echoreborn.display.core.weather.LocalInfo localInfo;
     private final String homeTown;
 
-    public boolean isLookup(String name) { return "get_weather".equals(name)||"get_local_time".equals(name)||"set_light".equals(name); }
+    public boolean isLookup(String name) { return "get_weather".equals(name)||"get_local_time".equals(name)||"set_device".equals(name)||"list_devices".equals(name); }
     /** Network lookups must be executed off the UI thread. */
     public Map<String,Object> lookup(String name, Map<String,Object> args, long now) {
-        if("set_light".equals(name)){
+        if("list_devices".equals(name))return h.lights().describe();
+        if("set_device".equals(name)){
             if(args==null||!(args.get("on") instanceof Boolean))return error("Specify on or off.");
             return h.lights().voiceSet(s(args,"name"),Boolean.TRUE.equals(args.get("on")));
         }
@@ -81,8 +85,10 @@ public final class HouseholdTools {
                 Json.o("location",str("Empty means local device time, even if no town is saved. Otherwise country or city, optionally region and country separated by commas. Resolve references to earlier cities in the conversation."))),
             fn("get_local_time","Read actual current time from the system clock. Use empty location for here/local time, no town needed. A country name such as UK or Spain or a city is also accepted; only clarify if the tool returns multiple different current times or ambiguity.",
                 Json.o("location",str("Empty means local device time, even if no town is saved. Otherwise country or city, optionally region and country separated by commas."))),
-            fn("set_light","Switch a specifically named connected light or room light group on/off. Only report success if confirmed. If unavailable, ask the user to check Lights.",
-                Json.o("name",str("Exact light or room group name as spoken"),"on",Json.o("type","BOOLEAN")),"name","on"),
+            fn("set_device","Switch one named light or smart plug on or off, e.g. 'kitchen lamp', 'coffee machine', 'luz del salón'. Names may be stored in English or Spanish. If the name is not found, the result lists the real names: pick the one that clearly matches in either language and call again, otherwise ask. For several devices call once for each. Only report success if confirmed.",
+                Json.o("name",str("Device name as spoken, or the exact name from an earlier result"),"on",Json.o("type","BOOLEAN")),"name","on"),
+            fn("list_devices","List the connected lights and smart plugs with their real on/off state. Use for questions such as 'what lights are on?' or before switching a whole room.", null),
+            fn(END_CONVERSATION,"End the conversation and close the assistant without speaking. Call when the person says goodbye, thanks you with nothing further to ask, tells you to stop talking or go away, or when what you hear is not meant for you.", null),
             fn("show_weather", "Open the local weather forecast screen when the user explicitly asks to see weather on the display; use get_weather for spoken facts.", null),
             fn("set_timer", "Start a countdown timer. Timers ring on the display even if the app is closed.",
                 Json.o("name", str("Short name, e.g. 'pasta', 'oven', 'arroz'. Empty for an unnamed timer."),

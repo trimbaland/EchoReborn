@@ -156,9 +156,23 @@ public final class RenderPreviews {
         });
         library.show(AppUi.Screen.MUSIC);
         render("17-music-library-example",library,W,H);
-        AppUi compatibility=ui(new FakeHost(at(13,5)),false);
-        compatibility.show(AppUi.Screen.LIGHTS);
-        render("17-home-compatibility",compatibility,W,H);
+        AppUi connect=ui(new FakeHost(at(13,5)),false);
+        connect.show(AppUi.Screen.LIGHTS);
+        render("17-devices-connect",connect,W,H);
+
+        // Home while music plays, alone and with a timer; example weather and demo track.
+        FakeHost ph=new FakeHost(at(13,5));ph.forecast=example(ph.now);
+        AppUi playing=ui(ph,false);playing.setMusic(new FakeMusic());
+        render("19-home-music-day",playing,W,H);
+        playing.timers.start("Pasta",12*60_000L,ph.now-90_000L);
+        render("19-home-music-and-timer-day",playing,W,H);
+
+        AppUi kitchen=ui(new FakeHost(at(18,25)),true);
+        kitchen.show(AppUi.Screen.KITCHEN);
+        render("20-kitchen-evening",kitchen,W,H);
+        AppUi bare=ui(new FakeHost(at(13,5)),false);
+        bare.show(AppUi.Screen.KITCHEN);
+        render("20-kitchen-empty-day",bare,W,H);
 
         AppUi controls=ui(new FakeHost(at(13,5)),false);
         controls.show(AppUi.Screen.CONTROLS);
@@ -263,12 +277,15 @@ public final class RenderPreviews {
         AppUi lightPreview = ui(new FakeHost(at(13,5)), false);
         lightPreview.setLights(new LightPort() {
             @Override public boolean configured(){return true;}
+            @Override public Boolean requested(String id){return id.equals("tp:lamp")?Boolean.TRUE:null;}
             @Override public java.util.List<Light> lights(){return java.util.Arrays.asList(
-                new Light("light.kitchen","Kitchen","on"),new Light("light.hall","Hallway","off"),
-                new Light("light.lounge","Living room","on"),new Light("light.bedroom","Bedroom","unavailable"));}
+                new Light("sl:hall","Hallway","off",false,"Smart Life"),new Light("sl:kitchen","Kitchen ceiling","on",false,"Smart Life"),
+                new Light("tp:lounge","Living room","on",false,"Tapo"),new Light("tp:lamp","Reading lamp","off",false,"Tapo"),
+                new Light("sl:bed","Bedroom","unavailable",false,"Smart Life"),new Light("tp:tree","Christmas tree","on",true,"Tapo"),
+                new Light("tp:coffee","Coffee machine","off",true,"Tapo"));}
         });
         lightPreview.show(AppUi.Screen.LIGHTS);
-        render("11-lights-demo-day",lightPreview,W,H);
+        render("11-devices-demo-day",lightPreview,W,H);
 
         // Ringing: two timers finish together, at night.
         FakeHost nightHost = new FakeHost(at(23, 10));

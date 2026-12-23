@@ -69,8 +69,10 @@ public final class AppUi {
         default String weatherStatus(){return "";}
         default void refreshWeather(boolean force){}
         default void configureWake() {}
-        default void checkHomeCompatibility() {}
         default void setupSmartLife() {}
+        default void setupTapo() {}
+        /** Installed version, so a field test always names the build it ran on. */
+        default String appVersion(){return "";}
         default int volumePercent(){return -1;}
         default int brightnessPercent(){return 60;}
         default boolean ambientBrightness(){return false;}
@@ -86,7 +88,7 @@ public final class AppUi {
 
     public interface TextCallback { void onText(String text); }
 
-    public enum Screen { HOME, TIMERS, NEW_TIMER, SHOPPING, SETTINGS, MUSIC, LIGHTS, VOICE, RECIPE, WEATHER, CONTROLS }
+    public enum Screen { HOME, TIMERS, NEW_TIMER, SHOPPING, SETTINGS, MUSIC, LIGHTS, VOICE, RECIPE, WEATHER, CONTROLS, KITCHEN }
 
     // ------------------------------------------------------------------ state
 
@@ -129,6 +131,9 @@ public final class AppUi {
     private boolean lyricsMode;
     private String lyricsTrack = "";
     private boolean musicInstallFailed, musicSetup, mixMenu;
+    /** Keeps a paused song on the clock for a while, then gives the space back to the weather. */
+    private static final long PAUSED_ON_HOME_MS=10*60_000;
+    private long lastPlayingAt=-1;
 
     static final float PAD = 56;
     static final float HEADER = 100;
@@ -301,6 +306,7 @@ public final class AppUi {
     public void tick() {
         long now = host.now();
         if (!timers.completeDue(now).isEmpty()) host.timersChanged();
+        if (music.track().playing) lastPlayingAt = now;
         if (timers.anyRinging() && (overlayVisible || voiceActive())) {
             voice.stop(); overlayVisible = false;
         }
@@ -449,6 +455,7 @@ public final class AppUi {
         if (overlayVisible || voiceActive()) { voice.stop(); overlayVisible = false; host.requestRedraw(); return true; }
         if (screen == Screen.MUSIC && (musicSetup || mixMenu)) { mixMenu=false; musicSetup=false; host.requestRedraw(); return true; }
         if (screen == Screen.NEW_TIMER) { show(Screen.TIMERS); return true; }
+        if (screen == Screen.SHOPPING || screen == Screen.RECIPE) { if(screen==Screen.RECIPE) voice.stop(); show(Screen.KITCHEN); return true; }
         if (screen != Screen.HOME) { if(screen==Screen.RECIPE) voice.stop(); show(Screen.HOME); return true; }
         return false;
     }
@@ -485,6 +492,7 @@ public final class AppUi {
                 case RECIPE: drawRecipe(p,c); break;
                 case WEATHER: drawWeather(p,c); break;
                 case CONTROLS: drawControls(p,c); break;
+                case KITCHEN: drawKitchen(p,c); break;
             }
             if (overlayVisible || voiceActive()) drawPepe(p);
         }
@@ -494,6 +502,9 @@ public final class AppUi {
     private void drawPepe(Painter p) {
         hits.clear();
         p.fillRect(0,0,W,H,0x9e12110f);
+        // Anywhere closes it: hands are often wet or full in a kitchen. Nothing underneath is pressed.
+        Runnable close=()->{voice.stop();overlayVisible=false;host.requestRedraw();};
+        hitPlain(0,0,W,H,close);
         float cx = W/2, l = Math.max(38,cx-350), r = W-l;
         int ink=0xfff2ece0, muted=0xffc8c0af, panel=0xff292824;
         LiveSession.State st = voice.state();
@@ -512,7 +523,7 @@ public final class AppUi {
         p.text(Draw.fit(p,label,21,Painter.Weight.REGULAR,0,r-l-140),l+40,197,21,Painter.Weight.REGULAR,signal,Painter.LEFT,0);
         float x=r-42;
         p.line(x-9,141,x+9,159,2,muted);p.line(x-9,159,x+9,141,2,muted);
-        hit(x-32,118,x+32,182,20,()->{voice.stop();overlayVisible=false;host.requestRedraw();});
+        hit(x-32,118,x+32,182,20,close);
         String heard=voice.userText(), reply=voice.replyText();
         if(!heard.isEmpty())p.text(tail(p,"“"+heard+"”",22,r-l-80),cx,237,22,Painter.Weight.REGULAR,muted,Painter.CENTER,0);
         if(!reply.isEmpty()){
@@ -524,7 +535,7 @@ public final class AppUi {
         }else if(st==LiveSession.State.LISTENING&&heard.isEmpty()){
             p.text(t.spanish?"Dime, ¿en qué puedo ayudarte?":"What can I help with?",cx,299,30,Painter.Weight.LIGHT,ink,Painter.CENTER,0);
         }
-        p.text(t.spanish?"Toca × para cerrar":"Tap × to dismiss",cx,380,17,Painter.Weight.REGULAR,muted,Painter.CENTER,0);
+        p.text(t.spanish?"Toca en cualquier sitio para cerrar":"Tap anywhere to close",cx,380,17,Painter.Weight.REGULAR,muted,Painter.CENTER,0);
     }
 
     /** Draws pressed state for a target if it is the one under the finger. */
@@ -645,10 +656,8 @@ public final class AppUi {
         long now = host.now();
         I18n t = i18n();
 
-        // Two distinct shortcuts; no Android notification shade required.
-        pill(p,c,W-238,25,W-88,75,t.spanish?"Controles":"Controls",null,PillStyle.OUTLINE,c.hairline,()->show(Screen.CONTROLS));
-        // Settings, discreet top-right.
-        iconButton(p, c, W - 50, 50, Icons.Icon.SLIDERS, 28, c.muted, false, () -> show(Screen.SETTINGS));
+        // One discreet shortcut: volume and brightness, with all settings behind it.
+        iconButton(p, c, W - 50, 50, Icons.Icon.SLIDERS, 28, c.muted, false, () -> show(Screen.CONTROLS));
 
         // Date and clock, left.
         p.text(dateText(now), PAD + 4, 108, 27, Painter.Weight.REGULAR, c.accent, Painter.LEFT, 0.02f);
@@ -663,17 +672,18 @@ public final class AppUi {
         }
         hitPlain(0, 120, W * 0.6f, 320, () -> { /* tapping the clock just wakes */ });
 
-        // Right column: active timers take priority; otherwise current local weather.
+        // Right column, most urgent first: timers, then what is playing, then the weather.
         List<NamedTimer> active = new ArrayList<>();
         for (NamedTimer tm : timers.sorted(now)) if (tm.state != NamedTimer.State.DONE) active.add(tm);
+        boolean song = songOnHome(now);
         if (!active.isEmpty()) {
             float x = W * 0.66f, y = 150;
-            int shown = Math.min(2, active.size());
+            int shown = Math.min(song ? 1 : 2, active.size());
             for (int i = 0; i < shown; i++) {
                 NamedTimer tm = active.get(i);
                 boolean paused = tm.state == NamedTimer.State.PAUSED;
                 String label = paused ? tm.name + " · " + t.paused : tm.name;
-                p.text(Draw.fit(p, label, 23, Painter.Weight.REGULAR, 0.02f, W - PAD - x), x, y, 23,
+                p.text(Draw.fit(p, label, 23, Painter.Weight.REGULAR, 0.02f, W - PAD - x - (active.size() > shown ? 44 : 0)), x, y, 23,
                         Painter.Weight.REGULAR, c.muted, Painter.LEFT, 0.02f);
                 Draw.tabular(p, Durations.clock(tm.remainingSeconds(now)), x - 2, y + 58, 58,
                         Painter.Weight.LIGHT, paused ? c.muted : c.text, Painter.LEFT);
@@ -683,17 +693,20 @@ public final class AppUi {
                 // Overflow count sits on the last name line, right-aligned.
                 p.text("+" + (active.size() - shown), W - PAD, y - 104, 23, Painter.Weight.MEDIUM, c.accent, Painter.RIGHT, 0.02f);
             }
-            hitPlain(x - 24, 110, W, 330, () -> show(Screen.TIMERS));
-        } else drawHomeWeather(p,c);
+            hitPlain(x - 24, 110, W, song ? 222 : 330, () -> show(Screen.TIMERS));
+            if (song) drawHomeSong(p, c, x, 276, true);
+        } else if (song) drawHomeSong(p, c, W * 0.63f, 150, false);
+        else drawHomeWeather(p,c);
+        if (song || !active.isEmpty()) drawSmallWeather(p, c);
 
         drawNav(p, c);
     }
 
     private void drawNav(Painter p, Palette c) {
         I18n t = i18n();
-        String[] labels = {t.music, t.lights, t.spanish?"Tiempo":"Weather", t.ask, t.timers, t.list, t.spanish ? "Recetas" : "Cook"};
-        Icons.Icon[] icons = {Icons.Icon.MUSIC, Icons.Icon.BULB, Icons.Icon.SUN, Icons.Icon.MIC, Icons.Icon.TIMER, Icons.Icon.LIST, Icons.Icon.BOOK};
-        Screen[] dest = {Screen.MUSIC, Screen.LIGHTS, Screen.WEATHER, Screen.VOICE, Screen.TIMERS, Screen.SHOPPING, Screen.RECIPE};
+        String[] labels = {t.music, t.devices, t.ask, t.timers, t.kitchen};
+        Icons.Icon[] icons = {Icons.Icon.MUSIC, Icons.Icon.BULB, Icons.Icon.MIC, Icons.Icon.TIMER, Icons.Icon.POT};
+        Screen[] dest = {Screen.MUSIC, Screen.LIGHTS, Screen.VOICE, Screen.TIMERS, Screen.KITCHEN};
         float span = W - 2 * (PAD - 16), cell = span / labels.length;
         float iconY = 392, labelY = 446;
         for (int i = 0; i < labels.length; i++) {
@@ -714,6 +727,89 @@ public final class AppUi {
             final Screen d = dest[i];
             hitPlain(l, 346, r, 468, mic ? this::talk : () -> show(d));
         }
+    }
+
+    private boolean songOnHome(long now) {
+        TrackState track = music.track();
+        return track.hasTrack() && (track.playing || lastPlayingAt >= 0 && now - lastPlayingAt < PAUSED_ON_HOME_MS);
+    }
+
+    /** What the player really reports, with the two controls people reach for. */
+    private void drawHomeSong(Painter p, Palette c, float x, float y, boolean compact) {
+        TrackState track = music.track();
+        float r = W - PAD + 6;
+        if (compact) {
+            float text = r - 72 - x;
+            p.text(Draw.fit(p, track.title, 23, Painter.Weight.REGULAR, 0, text), x, y, 23, Painter.Weight.REGULAR, c.text, Painter.LEFT, 0);
+            p.text(Draw.fit(p, track.artist, 19, Painter.Weight.REGULAR, 0, text), x, y + 28, 19, Painter.Weight.REGULAR, c.muted, Painter.LEFT, 0);
+            hitPlain(x - 24, 224, r - 66, 332, () -> show(Screen.MUSIC));
+            if (music.canToggle(track.playing)) iconButton(p, c, r - 30, y + 4, track.playing ? Icons.Icon.PAUSE : Icons.Icon.PLAY,
+                    24, c.text, true, track.playing ? music::pause : music::play);
+            return;
+        }
+        float art = 84, tx = x + art + 18, width = r - tx;
+        if (!music.drawCover(p, x, y - 34, art)) {
+            p.fillRoundRect(x, y - 34, x + art, y - 34 + art, 16, Colors.withAlpha(c.accent, 0.10f));
+            Icons.draw(p, Icons.Icon.MUSIC, x + art / 2, y - 34 + art / 2, 32, 2, c.accent);
+        }
+        p.text(Draw.fit(p, track.title, 26, Painter.Weight.REGULAR, 0, width), tx, y, 26, Painter.Weight.REGULAR, c.text, Painter.LEFT, 0);
+        p.text(Draw.fit(p, track.artist, 21, Painter.Weight.REGULAR, 0, width), tx, y + 32, 21, Painter.Weight.REGULAR, c.muted, Painter.LEFT, 0);
+        hitPlain(x - 12, 108, W, 210, () -> show(Screen.MUSIC));
+        float cy = 262, cx = x + 30;
+        if (music.canSkip(false)) { iconButton(p, c, cx, cy, Icons.Icon.SKIP_PREV, 23, c.text, true, music::previous); cx += 82; }
+        if (music.canToggle(track.playing)) { iconButton(p, c, cx, cy, track.playing ? Icons.Icon.PAUSE : Icons.Icon.PLAY, 25, c.text, true,
+                track.playing ? music::pause : music::play); cx += 82; }
+        if (music.canSkip(true)) iconButton(p, c, cx, cy, Icons.Icon.SKIP_NEXT, 23, c.text, true, music::next);
+    }
+
+    /** The weather stays one tap away when the tile is showing something else. */
+    private void drawSmallWeather(Painter p, Palette c) {
+        WeatherSnapshot w = host.weather();
+        float r = W - 104, cy = 50;
+        String text = w == null ? i18n().weather : WeatherSnapshot.degrees(w.temperature);
+        float tw = p.measure(text, 25, Painter.Weight.REGULAR, 0);
+        p.text(text, r, cy + 9, 25, Painter.Weight.REGULAR, c.text, Painter.RIGHT, 0);
+        if (w == null) Icons.draw(p, Icons.Icon.SUN, r - tw - 26, cy, 25, 2, c.accent);
+        else WeatherIcons.draw(p, w.code, Integer.valueOf(0).equals(w.isDay), r - tw - 28, cy, 32, c.muted, c.amber);
+        hit(r - tw - 50, 20, r + 8, 80, 24, () -> show(Screen.WEATHER));
+    }
+
+    // ---- kitchen: the shopping list and the recipe, side by side
+
+    private void drawKitchen(Painter p, Palette c) {
+        I18n t = i18n();
+        boolean es = t.spanish;
+        header(p, c, t.kitchen, null, Screen.HOME);
+        float gap = 20, w = (W - 2 * PAD - gap) / 2, top = 116, bottom = 436;
+        float l = PAD, r = PAD + w;
+        card(p, c, l, top, r, bottom, Icons.Icon.LIST, t.shoppingTitle, () -> show(Screen.SHOPPING));
+        List<String> open = new ArrayList<>();
+        for (ShoppingList.Item item : shopping.ordered()) if (!item.purchased) open.add(item.text);
+        if (open.isEmpty()) {
+            p.text(t.shoppingEmpty, l + 28, top + 128, 25, Painter.Weight.LIGHT, c.text, Painter.LEFT, 0);
+        } else {
+            int shown = Math.min(open.size() > 4 ? 3 : 4, open.size());
+            for (int i = 0; i < shown; i++)
+                p.text(Draw.fit(p, open.get(i), 26, Painter.Weight.REGULAR, 0, w - 56), l + 28, top + 128 + i * 42, 26,
+                        Painter.Weight.REGULAR, c.text, Painter.LEFT, 0);
+            if (open.size() > shown) p.text("+" + (open.size() - shown) + (es ? " más" : " more"), l + 28, top + 128 + shown * 42, 22,
+                    Painter.Weight.REGULAR, c.muted, Painter.LEFT, 0);
+        }
+        l = r + gap; r = l + w;
+        card(p, c, l, top, r, bottom, Icons.Icon.BOOK, es ? "Receta" : "Recipe", () -> show(Screen.RECIPE));
+        Recipe recipe = cook.recipe();
+        List<String> lines = recipeWrap(p, recipe == null ? (es ? "Envía una desde tu móvil" : "Send one from your phone") : recipe.title, 28, w - 56);
+        for (int i = 0; i < Math.min(3, lines.size()); i++)
+            p.text(lines.get(i), l + 28, top + 128 + i * 38, 28, Painter.Weight.LIGHT, c.text, Painter.LEFT, 0);
+        if (recipe != null) p.text((es ? "Paso " : "Step ") + (cook.index() + 1) + (es ? " de " : " of ") + recipe.steps.size(),
+                l + 28, bottom - 30, 22, Painter.Weight.REGULAR, c.accent, Painter.LEFT, 0);
+    }
+    private void card(Painter p, Palette c, float l, float t, float r, float b, Icons.Icon icon, String title, Runnable action) {
+        p.fillRoundRect(l, t, r, b, 24, c.surface);
+        if (isPressed(l, t, r, b)) p.fillRoundRect(l, t, r, b, 24, Colors.withAlpha(c.accent, 0.10f));
+        Icons.draw(p, icon, l + 44, t + 50, 30, 2.1f, c.accent);
+        p.text(title, l + 74, t + 59, 25, Painter.Weight.REGULAR, c.accent, Painter.LEFT, 0);
+        hitPlain(l, t, r, b, action);
     }
 
     // ---- local weather (home tile + dedicated landscape forecast)
@@ -995,7 +1091,7 @@ public final class AppUi {
         I18n t = i18n();
         int remaining = shopping.remainingCount();
         String sub = shopping.all().isEmpty() ? null : remaining + " " + t.toBuy;
-        float right = header(p, c, t.shoppingTitle, sub, Screen.HOME);
+        float right = header(p, c, t.shoppingTitle, sub, Screen.KITCHEN);
         float l = pillRight(p, c, right, 52, t.add, Icons.Icon.PLUS, PillStyle.OUTLINE, c.accent, () ->
                 host.requestText(t.addItemTitle, t.addItemHint, "", text -> {
                     for (String part : text.split("\\s*,\\s*")) shopping.add(part, host.now());
@@ -1082,6 +1178,7 @@ public final class AppUi {
         controlRow(p,c,r,292,b,()->host.brightness("down",-1),()->host.brightness("up",-1));
         segmented(p,c,r,398,new String[]{es?"Automático":"Auto",es?"Manual":"Manual"},settings.brightnessAuto?0:1,
                 i->host.brightness(i==0?"auto":"set",host.brightnessPercent()));
+        pill(p,c,PAD,370,PAD+250,426,es?"Todos los ajustes":"All settings",Icons.Icon.SLIDERS,PillStyle.OUTLINE,c.hairline,()->show(Screen.SETTINGS));
         String error=host.controlsError();
         if(!error.isEmpty())p.text(Draw.fit(p,error,18,Painter.Weight.REGULAR,0,W-2*PAD),PAD,455,18,Painter.Weight.REGULAR,c.terracotta,Painter.LEFT,0);
     }
@@ -1095,7 +1192,7 @@ public final class AppUi {
 
     private void drawSettings(Painter p, Palette c) {
         I18n t = i18n();
-        header(p, c, t.settings, null, Screen.HOME);
+        header(p, c, t.settings, null, Screen.CONTROLS);
         int si = Screen.SETTINGS.ordinal();
         float top = HEADER + 4, rowH = 80;
         String[] themes = t.themeNames();
@@ -1192,7 +1289,7 @@ public final class AppUi {
                 t.spanish?new String[]{"Reloj","Negra"}:new String[]{"Clock","Blank"},settings.blankNight?1:0,i->{
                     settings.blankNight=i==1;host.settingsChanged();
                 }));
-        p.text(t.about + " · v0.3.7", PAD, y + 34, 20, Painter.Weight.REGULAR, c.muted, Painter.LEFT, 0.02f);
+        p.text(t.about + (host.appVersion().isEmpty() ? "" : " · v" + host.appVersion()), PAD, y + 34, 20, Painter.Weight.REGULAR, c.muted, Painter.LEFT, 0.02f);
         p.restore();
         drawScrollbar(p, c, si, top);
     }
@@ -1213,54 +1310,52 @@ public final class AppUi {
         return y + rowH;
     }
 
-    // ---- Home Assistant lighting (confirmed states only)
+    // ---- every light and plug in one list (confirmed states only)
     private void drawLights(Painter p, Palette c) {
-        I18n t=i18n();
-        header(p,c,t.lights,null,Screen.HOME);
+        I18n t=i18n();boolean es=t.spanish;
+        float right=header(p,c,t.devices,null,Screen.HOME);
         if (!lights.configured()) {
-            Icons.draw(p,Icons.Icon.BULB,W/2,169,52,2f,c.accent);
-            p.text(t.spanish?"Conecta tu hogar":"Connect your home",W/2,248,32,Painter.Weight.LIGHT,c.text,Painter.CENTER,0);
-            p.text(t.spanish?"Enlaza tu proyecto de Tuya para controlar las luces":"Link your Tuya project to control Smart Life bulbs",
-                    W/2,285,23,Painter.Weight.REGULAR,c.muted,Painter.CENTER,0);
-            pill(p,c,W/2-220,310,W/2+220,373,t.spanish?"Conectar Smart Life":"Connect Smart Life",
-                    null,PillStyle.FILLED,c.accent,host::setupSmartLife);
-            pill(p,c,PAD,390,W/2-8,452,"Google Home · "+(t.spanish?"Comprobar":"Check"),null,PillStyle.OUTLINE,c.accent,host::checkHomeCompatibility);
-              pill(p,c,W/2+8,390,W-PAD,452,"Home Assistant",
-                    null,PillStyle.OUTLINE,c.accent,lights::configure);
+            Icons.draw(p,Icons.Icon.BULB,W/2,152,50,2f,c.accent);
+            p.text(es?"Conecta tu casa":"Connect your home",W/2,226,32,Painter.Weight.LIGHT,c.text,Painter.CENTER,0);
+            p.text(es?"Las luces y los enchufes de ambas apps aparecen juntos aquí":"Lights and plugs from both apps appear together here",
+                    W/2,263,22,Painter.Weight.REGULAR,c.muted,Painter.CENTER,0);
+            pill(p,c,W/2-290,296,W/2-10,362,es?"Conectar Smart Life":"Connect Smart Life",null,PillStyle.FILLED,c.accent,host::setupSmartLife);
+            pill(p,c,W/2+10,296,W/2+290,362,es?"Conectar Tapo":"Connect Tapo",null,PillStyle.FILLED,c.accent,host::setupTapo);
+            pill(p,c,W/2-120,384,W/2+120,440,es?"Otras opciones":"Other options",null,PillStyle.QUIET,c.hairline,lights::configure);
             return;
         }
-        String status=lights.busy()?(t.spanish?"Actualizando…":"Updating…"):
-                !lights.error().isEmpty()?(t.spanish?"Comprueba la conexión y el estado":lights.error()):
-                lights.provider()+(t.spanish?" · Última lectura":" · Last reported state");
-        p.text(Draw.fit(p,status,22,Painter.Weight.REGULAR,0,W-2*PAD-230),
-                PAD,126,22,Painter.Weight.REGULAR,c.muted,Painter.LEFT,0);
-        pill(p,c,W-PAD-160,96,W-PAD,160,t.spanish?"Configurar":"Configure",null,PillStyle.OUTLINE,c.accent,lights::configure);
+        pillRight(p,c,right,52,t.manage,null,PillStyle.OUTLINE,c.hairline,lights::configure);
         List<LightPort.Light> ls=lights.lights();
+        String error=lights.error();
         if(ls.isEmpty()){
-            p.text(lights.busy()?(t.spanish?"Buscando luces…":"Finding lights…"):(t.spanish?"No hay luces disponibles":"No lights available"),
-                    W/2,255,30,Painter.Weight.LIGHT,c.text,Painter.CENTER,0);
-            p.text(t.spanish?"Comprueba las luces enlazadas en "+lights.provider():"Check linked lights in "+lights.provider(),
-                    W/2,297,23,Painter.Weight.REGULAR,c.muted,Painter.CENTER,0);
+            p.text(lights.busy()?(es?"Buscando dispositivos…":"Finding devices…"):(es?"No hay dispositivos disponibles":"No devices available"),
+                    W/2,235,30,Painter.Weight.LIGHT,c.text,Painter.CENTER,0);
+            p.text(Draw.fit(p,!error.isEmpty()?error:(es?"Comprueba las apps en Gestionar":"Check your apps in Manage"),22,Painter.Weight.REGULAR,0,W-2*PAD),
+                    W/2,276,22,Painter.Weight.REGULAR,c.muted,Painter.CENTER,0);
             return;
         }
-        int si=Screen.LIGHTS.ordinal();
-        float top=172,rowH=122,gap=18,w=(W-2*PAD-gap)/2;
-        maxScroll[si]=Math.max(0,(ls.size()+1)/2*rowH-(H-top));
+        if(!error.isEmpty())p.text(Draw.fit(p,error,20,Painter.Weight.REGULAR,0,W-2*PAD),PAD,122,20,Painter.Weight.REGULAR,c.terracotta,Painter.LEFT,0);
+        int si=Screen.LIGHTS.ordinal(),cols=ls.size()>6?3:2,rows=(ls.size()+cols-1)/cols;
+        float top=error.isEmpty()?118:138,rowH=118,gap=16,w=(W-2*PAD-gap*(cols-1))/cols;
+        maxScroll[si]=Math.max(0,rows*rowH+8-(H-top));
         scroll[si]=Math.min(scroll[si],maxScroll[si]);
         p.save();p.clip(0,top,W,H);
         for(int i=0;i<ls.size();i++){
             LightPort.Light light=ls.get(i);
-            float x=PAD+(i%2)*(w+gap),y=top+(i/2)*rowH-scroll[si];
-            if(y+rowH<top||y>=H)continue;
-            p.fillRoundRect(x,y,x+w,y+104,20,c.surface);
-            Icons.draw(p,Icons.Icon.BULB,x+39,y+51,31,2f,light.on()?c.amber:c.muted);
-            p.text(Draw.fit(p,light.name,27,Painter.Weight.REGULAR,0,w-100),x+75,y+44,27,
-                    Painter.Weight.REGULAR,c.text,Painter.LEFT,0);
-            String label=light.available()?(light.on()?(t.spanish?"Encendida":"On"):(t.spanish?"Apagada":"Off")):
-                    (t.spanish?"No disponible":"Unavailable");
-            p.text(label,x+75,y+77,21,Painter.Weight.REGULAR,light.on()?c.amber:c.muted,Painter.LEFT,0);
-            if(light.available()&&!lights.busy()&&y>=top)
-                hit(x,y,x+w,Math.min(H,y+104),20,()->lights.set(light.id,!light.on()));
+            float x=PAD+(i%cols)*(w+gap),y=top+(i/cols)*rowH-scroll[si],b=y+rowH-gap;
+            if(b<top||y>=H)continue;
+            Boolean asked=lights.requested(light.id);
+            boolean lit=light.on();
+            p.fillRoundRect(x,y,x+w,b,20,c.surface);
+            if(lit)p.fillRoundRect(x,y,x+w,b,20,Colors.withAlpha(c.amber,0.10f));
+            Icons.draw(p,light.plug?Icons.Icon.PLUG:Icons.Icon.BULB,x+38,(y+b)/2,31,2f,lit?c.amber:c.muted);
+            p.text(Draw.fit(p,light.name,26,Painter.Weight.REGULAR,0,w-88),x+72,y+45,26,Painter.Weight.REGULAR,light.available()?c.text:c.muted,Painter.LEFT,0);
+            String label=asked!=null&&(!light.available()||asked!=lit)?(asked?(es?"Encendiendo…":"Turning on…"):(es?"Apagando…":"Turning off…"))
+                    :light.available()?(light.plug?(lit?(es?"Encendido":"On"):(es?"Apagado":"Off")):(lit?(es?"Encendida":"On"):(es?"Apagada":"Off")))
+                    :"checking".equals(light.state)?(es?"Comprobando…":"Checking…"):(es?"Sin conexión":"Offline");
+            p.text(label,x+72,y+77,21,Painter.Weight.REGULAR,lit&&asked==null?c.amber:c.muted,Painter.LEFT,0);
+            if(light.available()&&asked==null&&!lights.busy(light.id)&&y>=top-rowH/2)
+                hitPlain(x,Math.max(top,y),x+w,Math.min(H,b),()->{lights.set(light.id,!light.on());host.requestRedraw();});
         }
         p.restore();drawScrollbar(p,c,si,top);
     }
@@ -1385,7 +1480,7 @@ public final class AppUi {
     private void drawRecipe(Painter p,Palette c) {
         boolean es=i18n().spanish;
         Recipe r=cook.recipe();
-        header(p,c,es?"Recetas":"Cook",null,Screen.HOME);
+        header(p,c,es?"Receta":"Recipe",null,Screen.KITCHEN);
         if(r==null) {
             Icons.draw(p,Icons.Icon.BOOK,W/2,164,50,2,c.accent);
             p.text(es?"Envía una receta desde tu móvil":"Send a recipe from your phone",W/2,242,32,Painter.Weight.LIGHT,c.text,Painter.CENTER,0);
@@ -1448,10 +1543,10 @@ public final class AppUi {
         pill(p,c,PAD+362,88,PAD+530,144,es?"Buscar":"Search",null,libraryTab==2?PillStyle.FILLED:PillStyle.OUTLINE,c.accent,()->{
             libraryTab=2;libraryPage=0;host.requestText(es?"Buscar en Spotify":"Search Spotify",es?"Canción, artista o lista":"Song, artist or playlist","",v->{music.searchLibrary(v);host.requestRedraw();});
         });
-        pill(p,c,r-108,88,r,144,es?"Cuenta":"Account",null,PillStyle.OUTLINE,c.accent,music::connectAccount);
         String device=music.playerName();
-        p.text(Draw.fit(p,device.isEmpty()?(es?"Elige un reproductor":"Choose this Echo's player"):device,20,Painter.Weight.REGULAR,0,W-2*PAD-210),PAD,172,20,Painter.Weight.REGULAR,c.muted,Painter.LEFT,0);
-        pill(p,c,r-170,151,r,193,es?"Reproductor":"Player",null,PillStyle.OUTLINE,c.accent,music::selectPlayer);
+        // Only ask for the player while none is chosen; afterwards it lives in Setup.
+        if(device.isEmpty())pill(p,c,r-290,88,r,144,es?"Elegir reproductor":"Choose this player",null,PillStyle.OUTLINE,c.accent,music::selectPlayer);
+        p.text(Draw.fit(p,device.isEmpty()?(es?"Falta elegir el reproductor de este Echo":"No player chosen for this Echo yet"):(es?"Suena en ":"Plays on ")+device,20,Painter.Weight.REGULAR,0,W-2*PAD),PAD,176,20,Painter.Weight.REGULAR,c.muted,Painter.LEFT,0);
         List<SpotifyProtocol.Item> items=libraryTab==0?music.recent():libraryTab==1?music.playlists():music.searchResults();
         int maxPage=Math.max(0,(items.size()-1)/3);libraryPage=Math.min(maxPage,libraryPage);
         if(items.isEmpty())p.text(music.accountBusy()?(es?"Cargando…":"Loading…"):(es?"Sin resultados":"No items yet"),W/2,272,28,Painter.Weight.REGULAR,c.muted,Painter.CENTER,0);
@@ -1516,7 +1611,7 @@ public final class AppUi {
                     PillStyle.OUTLINE,c.accent,music::openProviderSetup);
             pill(p,c,W/2+10,205,W-PAD,272,es?"Acceso multimedia":"Music access",null,
                     PillStyle.OUTLINE,c.accent,music::requestMediaAccess);
-            pill(p,c,W/2-195,289,W/2+195,352,es?"Cuenta Premium":"Premium account",null,
+            pill(p,c,W/2-195,289,W/2+195,352,music.accountConnected()?(es?"Cuenta y reproductor":"Account and player"):(es?"Cuenta Premium":"Premium account"),null,
                     PillStyle.QUIET,c.accent,music::connectAccount);
             pill(p,c,W/2-155,380,W/2+155,444,es?"Volver a música":"Back to music",null,
                     PillStyle.FILLED,c.accent,()->{musicSetup=false;host.requestRedraw();});

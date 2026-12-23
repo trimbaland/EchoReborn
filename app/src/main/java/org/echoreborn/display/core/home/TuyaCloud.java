@@ -93,7 +93,7 @@ public final class TuyaCloud {
     }
     public SmartLifeLights switchPower(SmartLifeLights before,String id,boolean on) throws Exception {
         String body=before.powerBody(id,on);
-        if(!Boolean.TRUE.equals(call("/v1.0/devices/"+id+"/commands",body,false)))throw new IOException();
+        if(!Boolean.TRUE.equals(call("/v1.0/devices/"+before.device(id)+"/commands",body,false)))throw new IOException();
         Thread.sleep(450);
         SmartLifeLights after=read();
         if(!after.confirmed(id,on)){Thread.sleep(850);after=read();}

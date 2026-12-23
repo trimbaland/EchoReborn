@@ -28,7 +28,7 @@ final class HomeAssistantLights implements LightPort {
     private final Runnable redraw, setup;
     private volatile String base, token;
     private String error="";
-    private List<Light> lights=Collections.emptyList();
+    private volatile List<Light> lights=Collections.emptyList();
     private volatile boolean busy, closed;
     private long lastRequest=-10000;
     private volatile long generation=0;
@@ -44,6 +44,7 @@ final class HomeAssistantLights implements LightPort {
     @Override public List<Light> lights(){return lights;}
     @Override public void configure(){setup.run();}
     String base(){return base;}
+    void forget(){generation++;base="";token="";prefs.edit().clear().apply();lights=Collections.emptyList();busy=false;error="";}
     void connect(String url,String secret){
         base=HaProtocol.validateBase(url); token=secret.trim();
         if(token.isEmpty()) throw new IllegalArgumentException("Token required");
@@ -85,28 +86,30 @@ final class HomeAssistantLights implements LightPort {
             });
         });
     }
-    @Override public java.util.Map<String,Object> voiceSet(String name,boolean on){
-        if(!configured()||closed)return LightPort.super.voiceSet(name,on);
-        if(busy)return org.echoreborn.display.core.util.Json.o("ok",false,"error","Light update in progress; try again.");
-        if(name==null||name.trim().isEmpty()||name.length()>120)return org.echoreborn.display.core.util.Json.o("ok",false,"error","Name a configured light or room group.");
+    @Override public List<Light> readNow()throws Exception{
+        if(!configured()||closed)return lights;
+        String host=base,key=token;long g=generation;
+        java.util.concurrent.Future<List<Light>> job=io.submit(()->HaProtocol.parseLights(request(host,key,"/api/states",null)));
+        List<Light> read=job.get(15,java.util.concurrent.TimeUnit.SECONDS);
+        if(!closed&&g==generation)lights=read;
+        return lights;
+    }
+    @Override public java.util.Map<String,Object> switchNow(String id,String name,boolean on){
+        if(!configured()||closed||!HaProtocol.lightId(id))return org.echoreborn.display.core.util.Json.o("ok",false,"error","Home Assistant is not connected.");
         String host=base,key=token;long g=generation;
         java.util.concurrent.Future<java.util.Map<String,Object>> job=null;
         try{
             job=io.submit(()->{
-                if(closed||g!=generation)return org.echoreborn.display.core.util.Json.o("ok",false,"error","Lights disconnected");
-                List<Light> before=HaProtocol.parseLights(request(host,key,"/api/states",null));
-                Light found=HaProtocol.match(before,name);
-                if(found==null||!found.available())return org.echoreborn.display.core.util.Json.o("ok",false,"error","No unique available light or room group with that name. Check Lights.");
-                if(Thread.currentThread().isInterrupted()||g!=generation)return org.echoreborn.display.core.util.Json.o("ok",false,"error","Light request cancelled");
-                if(found.on()!=on)request(host,key,"/api/services/light/turn_"+(on?"on":"off"),HaProtocol.body(found.id));
+                if(closed||g!=generation)return org.echoreborn.display.core.util.Json.o("ok",false,"error","Home Assistant disconnected");
+                request(host,key,"/api/services/light/turn_"+(on?"on":"off"),HaProtocol.body(id));
                 List<Light> after=HaProtocol.parseLights(request(host,key,"/api/states",null));
-                boolean confirmed=false;for(Light l:after)if(l.id.equals(found.id)&&l.available()&&l.on()==on)confirmed=true;
+                boolean confirmed=false;for(Light l:after)if(l.id.equals(id)&&l.available()&&l.on()==on)confirmed=true;
                 main.post(()->{if(!closed&&g==generation){lights=after;redraw.run();}});
-                return org.echoreborn.display.core.util.Json.o("ok",confirmed,"light",found.name,"state",confirmed?(on?"on":"off"):"unconfirmed",
+                return org.echoreborn.display.core.util.Json.o("ok",confirmed,"device",name,"state",confirmed?(on?"on":"off"):"unconfirmed",
                     "error",confirmed?"":"Could not confirm the new state");
             });
             return job.get(22,java.util.concurrent.TimeUnit.SECONDS);
-        }catch(Exception e){if(job!=null)job.cancel(true);return org.echoreborn.display.core.util.Json.o("ok",false,"error","Light command or verification failed. Check the actual light.");}
+        }catch(Exception e){if(job!=null)job.cancel(true);return org.echoreborn.display.core.util.Json.o("ok",false,"error","The command could not be verified. Check the device.");}
     }
     private static String request(String base,String key,String path,String body)throws Exception{
         HttpURLConnection c=(HttpURLConnection)new URL(HaProtocol.validateBase(base)+path).openConnection();

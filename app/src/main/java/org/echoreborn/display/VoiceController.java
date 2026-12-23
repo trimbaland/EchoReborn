@@ -46,7 +46,7 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
 
     private static final int IN_RATE = 16000, OUT_RATE = 24000;
     private static final int CHUNK_BYTES = IN_RATE * 2 / 10; // 100 ms
-    private static final long IDLE_END_MS = 20_000, FOLLOWUP_MS=8000, FOLLOWUP_MAX_MS=15000;
+    private static final long IDLE_END_MS = 20_000, FOLLOWUP_MS=8000, FOLLOWUP_MAX_MS=10000;
     private long followUpStart;
     private volatile long lastFollowUpSound;
     private final org.echoreborn.display.core.weather.LocalInfo localInfo;
@@ -87,6 +87,8 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
             if (s == null || !s.isActive()) return;
             long now = System.currentTimeMillis();
             long elapsed=android.os.SystemClock.elapsedRealtime();
+            // A goodbye closes after a short pause, without sending the rest to be answered.
+            s.confirmDismissal(now);
             boolean playback = playbackPending();
             if (s.turnComplete() && s.state() == LiveSession.State.LISTENING && !playback) {
                 if (drainedAt == 0) drainedAt = elapsed;
@@ -110,7 +112,7 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
             if (followExpired || idle || (s.state()==LiveSession.State.CONNECTING && now-startedAt > 12_000) || now - startedAt > MAX_SESSION_MS) {
                 stop(); return;
             }
-            main.postDelayed(this, s.turnComplete() || s.waitingForFollowUp() ? 150 : 500);
+            main.postDelayed(this, s.turnComplete() || s.waitingForFollowUp() || s.dismissPending() ? 150 : 300);
         }
     };
 

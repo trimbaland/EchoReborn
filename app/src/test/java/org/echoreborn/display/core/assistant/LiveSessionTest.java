@@ -121,6 +121,59 @@ public class LiveSessionTest {
         assertTrue(played.isEmpty());
     }
 
+    private void hear(String text,long at){session.onMessage(Json.write(Json.o("serverContent",Json.o("inputTranscription",Json.o("text",text)))),at);}
+    private void answer(String text,long at){session.onMessage(Json.write(Json.o("serverContent",Json.o("outputTranscription",Json.o("text",text),"turnComplete",true))),at);}
+    private void call(String name,Object args,long at){session.onMessage(Json.write(Json.o("toolCall",Json.o("functionCalls",Json.a(Json.o("id","c1","name",name,"args",args))))),at);}
+
+    @Test public void plainThanksClosesAfterAPauseButNotMidSentence(){
+        session.onMessage("{\"setupComplete\":{}}",home.now);
+        hear("Thanks",home.now);
+        assertTrue(session.dismissPending());assertTrue(session.isActive());
+        session.confirmDismissal(home.now+300);assertTrue("still within the pause",session.isActive());
+        hear(", and set a timer",home.now+400);
+        assertFalse(session.dismissPending());
+        session.confirmDismissal(home.now+5000);assertTrue("it was a request",session.isActive());
+    }
+    @Test public void confirmedThanksCloses(){
+        session.onMessage("{\"setupComplete\":{}}",home.now);
+        hear("Vale, gracias",home.now);session.confirmDismissal(home.now+LiveSession.DISMISS_PAUSE_MS);
+        assertEquals(LiveSession.State.OFF,session.state());assertTrue(played.isEmpty());
+    }
+    @Test public void goodbyeIsNotAnsweredAloud(){
+        session.onMessage("{\"setupComplete\":{}}",home.now);
+        hear("That's all",home.now);
+        session.onMessage("{\"serverContent\":{\"modelTurn\":{\"parts\":[{\"inlineData\":{\"data\":\"AAAAAA==\"}}]}}}",home.now+200);
+        assertEquals(LiveSession.State.OFF,session.state());assertTrue(played.isEmpty());
+    }
+    @Test public void geminiCanEndTheConversationInItsOwnJudgement(){
+        session.onMessage("{\"setupComplete\":{}}",home.now);
+        hear("mm we should paint this wall some time",home.now);
+        call(HouseholdTools.END_CONVERSATION,Json.o(),home.now);
+        assertEquals(LiveSession.State.OFF,session.state());assertTrue(played.isEmpty());
+    }
+    @Test public void endingAfterSpeechLetsItFinish(){
+        session.onMessage("{\"setupComplete\":{}}",home.now);
+        session.onMessage("{\"serverContent\":{\"modelTurn\":{\"parts\":[{\"inlineData\":{\"data\":\"AAAAAA==\"}}]}}}",home.now);
+        call(HouseholdTools.END_CONVERSATION,Json.o(),home.now);
+        assertTrue(session.isActive());assertTrue(session.turnComplete());assertEquals(0,flushes);
+        assertFalse("then the controller closes it",session.resumeAfterPlayback(home.now+900));
+    }
+    @Test public void finishedCommandDoesNotKeepListening(){
+        session.onMessage("{\"setupComplete\":{}}",home.now);
+        call("set_timer",Json.o("name","pasta","duration_seconds",720),home.now);
+        answer("Pasta, twelve minutes.",home.now);
+        assertFalse(session.resumeAfterPlayback(home.now+900));assertEquals("",session.error());
+    }
+    @Test public void failedCommandsQuestionsAndListsStayOpen(){
+        session.onMessage("{\"setupComplete\":{}}",home.now);
+        call("cancel_timer",Json.o("name","oven"),home.now);answer("There is no oven timer.",home.now);
+        assertTrue("failed, so let them try again",session.resumeAfterPlayback(home.now+900));
+        call("set_timer",Json.o("name","rice","duration_seconds",600),home.now+1000);answer("Done. Shall I add one for the pasta?",home.now+1000);
+        assertTrue("Pepe asked something",session.resumeAfterPlayback(home.now+2000));
+        call("add_to_shopping_list",Json.o("items",Json.a("milk")),home.now+3000);answer("Added milk.",home.now+3000);
+        assertTrue("shopping usually comes in several goes",session.resumeAfterPlayback(home.now+4000));
+    }
+
     @Test public void audioFlowsOnlyAfterSetupComplete() throws Exception {
         session.sendAudio(new byte[320], 320);
         Thread.sleep(50);

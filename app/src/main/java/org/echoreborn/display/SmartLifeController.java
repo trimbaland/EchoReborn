@@ -93,29 +93,48 @@ final class SmartLifeController implements LightPort {
             finally{finish();}
         });
     }
-    @Override public Map<String,Object> voiceSet(String name,boolean on){
-        if(closed||!configured()||!working.compareAndSet(false,true))
-            return Json.o("ok",false,"error","Lights not connected or busy");
-        final long deadline=SystemClock.elapsedRealtime()+15000;
+    /** Waits for a refresh already in progress rather than failing the request. */
+    private boolean claim(long ms)throws InterruptedException{
+        long end=SystemClock.elapsedRealtime()+ms;
+        while(!working.compareAndSet(false,true)){
+            if(closed||SystemClock.elapsedRealtime()>end)return false;
+            Thread.sleep(60);
+        }
+        return true;
+    }
+    @Override public List<Light> readNow()throws Exception{
+        if(closed||!configured()||!claim(8000))return lights();
         try{
+            Future<?> job=io.submit(()->{
+                try{snapshot=client().read();error="";}
+                catch(Exception ignored){snapshot=null;error="Check the connection and Tuya access";}
+                finally{finish();}
+            });
+            job.get(20,TimeUnit.SECONDS);
+        }catch(RejectedExecutionException e){working.set(false);}
+        return lights();
+    }
+    @Override public Map<String,Object> switchNow(String id,String name,boolean on){
+        try{
+            if(closed||!configured()||!claim(6000))return Json.o("ok",false,"error","Smart Life is busy; try again.");
+            final long deadline=SystemClock.elapsedRealtime()+15000;
             Future<Map<String,Object>> job=io.submit(()->{
                 try{
                     SmartLifeLights before=client().read();
                     snapshot=before;error="";
-                    Light light=before.find(name);
-                    if(light==null||!light.available())
-                        return Json.o("ok",false,"error","Use one unique online light name from Lights");
+                    if(before.confirmed(id,on))return Json.o("ok",true,"device",name,"state",on?"on":"off");
+                    if(!before.confirmed(id,!on))return Json.o("ok",false,"error",name+" is offline.");
                     if(closed||SystemClock.elapsedRealtime()>deadline)return Json.o("ok",false,"error","Timed out");
-                    if(light.on()!=on)snapshot=client().switchPower(before,light.id,on);
-                    if(!snapshot.confirmed(light.id,on)){
+                    snapshot=client().switchPower(before,id,on);
+                    if(!snapshot.confirmed(id,on)){
                         error="Change not confirmed";
                         return Json.o("ok",false,"error",error);
                     }
-                    return Json.o("ok",true,"light",light.name,"state",on?"on":"off");
+                    return Json.o("ok",true,"device",name,"state",on?"on":"off");
                 }catch(Exception ignored){snapshot=null;error="Check the connection and Tuya access";return Json.o("ok",false,"error",error);}
                 finally{finish();}
             });
             return job.get(22,TimeUnit.SECONDS);
-        }catch(Exception ignored){return Json.o("ok",false,"error","Unable to verify state. Check the light.");}
+        }catch(Exception ignored){return Json.o("ok",false,"error","Unable to verify the new state. Check the device.");}
     }
 }

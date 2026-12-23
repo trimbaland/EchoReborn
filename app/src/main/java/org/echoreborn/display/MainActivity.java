@@ -27,6 +27,7 @@ import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import org.echoreborn.display.core.home.CombinedDevices;
 import org.echoreborn.display.core.home.HaProtocol;
 
 import org.echoreborn.display.core.settings.Settings;
@@ -73,6 +74,8 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     private SpotifyMusic music;
     private HomeAssistantLights lights;
     private SmartLifeController smartLife;
+    private TapoController tapo;
+    private CombinedDevices devices;
     private TextToSpeech recipeSpeech;
     private boolean recipeSpeechReady;
     private int recipeSpeechGeneration;
@@ -110,7 +113,10 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         ui.setMusic(music);
         lights = new HomeAssistantLights(this, this::requestRedraw, this::configureLights);
         smartLife=new SmartLifeController(this,this::requestRedraw,this::setupSmartLife);
-        ui.setLights(smartLife.configured()?smartLife:lights);
+        tapo=new TapoController(this,this::requestRedraw);
+        // Every connected app feeds one list; none replaces another.
+        devices=new CombinedDevices(this::manageDevices,android.os.SystemClock::elapsedRealtime).add("sl",smartLife).add("tp",tapo).add("ha",lights);
+        ui.setLights(devices);
         org.echoreborn.display.core.weather.LocalInfo localInfo=new org.echoreborn.display.core.weather.LocalInfo(store.homePreset);
         weather=new WeatherController(localInfo,this::requestRedraw);
         voice = new VoiceController(this, store, ui, this, this::requestRedraw,localInfo);
@@ -177,6 +183,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         music.destroy();
         lights.close();
         smartLife.close();
+        tapo.close();
         wake.close();
         weather.close();
         super.onDestroy();
@@ -336,7 +343,11 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         try{return getPackageManager().getApplicationInfo(packageName,0).enabled;}
         catch(android.content.pm.PackageManager.NameNotFoundException e){return false;}
     }
-    @Override public void checkHomeCompatibility(){
+    @Override public String appVersion(){
+        try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}
+        catch(android.content.pm.PackageManager.NameNotFoundException e){return "";}
+    }
+    private void checkHomeCompatibility(){
         boolean services=installed("com.google.android.gms"),store=installed("com.android.vending"),home=installed("com.google.android.apps.chromecast.app");
         boolean browser=new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://accounts.google.com/")).resolveActivity(getPackageManager())!=null;
         String msg="Android "+android.os.Build.VERSION.RELEASE+" (API "+android.os.Build.VERSION.SDK_INT+")\nGoogle Play services: "+(services?"installed":"not detected")+"\nGoogle Play Store: "+(store?"installed":"not detected")+"\nGoogle Home: "+(home?"installed":"not detected")+"\nBrowser: "+(browser?"available":"not detected")+"\nSpotify: "+(music.available()?"installed":"not detected")+"\n\n"+(services?"Google services are present; Google Home authorization and supported lights must still be tested.":"Direct Google Home SDK needs working Google Play services. Simply installing the Google Home APK is not enough.");
@@ -499,7 +510,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
                 .setMessage(es?"Se borrará la conexión local. Revoca el acceso al proyecto en Tuya.":"Remove credentials from this display? Revoke project access separately in Tuya.")
                 .setNegativeButton(es?"Cancelar":"Cancel",null)
                 .setPositiveButton(es?"Desconectar":"Disconnect",(d,i)->{
-                    smartLife.forget();if(!smartLife.configured()){ui.setLights(lights);lights.refresh();requestRedraw();}
+                    smartLife.forget();requestRedraw();
                 }).show());
         b.show();
     }
@@ -513,13 +524,74 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
                         showTextDialog("Tuya · Access Secret","Client Secret","",type|InputType.TYPE_TEXT_VARIATION_PASSWORD,secret->{
                             android.widget.Toast.makeText(this,es?"Verificando…":"Checking Smart Life…",android.widget.Toast.LENGTH_SHORT).show();
                             smartLife.link(region,id,secret,uid,ok->{
-                                if(ok){ui.setLights(smartLife);requestRedraw();}
+                                if(ok)requestRedraw();
                                 else new AlertDialog.Builder(this).setTitle("Smart Life")
                                     .setMessage(es?"No se pudo verificar. Revisa la región, UID, claves y permisos de Tuya.":"Could not verify the connection. Check the region, linked UID, project keys, network and Tuya API permissions.")
                                     .setPositiveButton("OK",null).show();
                             });
                         })));
             }).show();
+    }
+
+    /** Every way to add or remove devices, in one place. */
+    private void manageDevices(){
+        boolean es=ui.i18n().spanish;
+        String on=es?"  ·  conectado":"  ·  connected";
+        new AlertDialog.Builder(this).setTitle(es?"Tus dispositivos":"Your devices")
+            .setItems(new String[]{"Smart Life"+(smartLife.configured()?on:""),"Tapo"+(tapo.configured()?on:""),
+                "Home Assistant"+(lights.configured()?on:""),es?"Compatibilidad del Echo":"Check this Echo's compatibility"},(d,i)->{
+                if(i==0)setupSmartLife();else if(i==1)setupTapo();else if(i==2)setupHomeAssistant();else checkHomeCompatibility();
+            }).setNegativeButton(es?"Cerrar":"Close",null).show();
+    }
+    private void setupHomeAssistant(){
+        if(!lights.configured()){configureLights();return;}
+        boolean es=ui.i18n().spanish;
+        new AlertDialog.Builder(this).setTitle("Home Assistant")
+            .setItems(new String[]{es?"Cambiar la conexión":"Change connection",es?"Desconectar":"Disconnect"},(d,i)->{
+                if(i==0)configureLights();else{lights.forget();requestRedraw();}
+            }).setNegativeButton(es?"Cancelar":"Cancel",null).show();
+    }
+    @Override public void setupTapo(){
+        boolean es=ui.i18n().spanish;
+        if(tapo.busy()){android.widget.Toast.makeText(this,es?"Buscando dispositivos Tapo…":"Already looking for Tapo devices…",android.widget.Toast.LENGTH_SHORT).show();return;}
+        if(tapo.configured()){
+            new AlertDialog.Builder(this).setTitle("Tapo")
+                .setItems(new String[]{es?"Buscar dispositivos nuevos":"Look for new devices",es?"Cambiar de cuenta":"Change account",es?"Desconectar":"Disconnect"},(d,i)->{
+                    if(i==0){lookingForTapo(es);tapo.searchAgain(o->tapoResult(o,es));}
+                    else if(i==1)tapoAccount(es);
+                    else{tapo.forget();requestRedraw();}
+                }).setNegativeButton(es?"Cancelar":"Cancel",null).show();
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle("Tapo")
+            .setMessage(es?"Antes, en la app Tapo del móvil: Yo → Servicios de terceros → activa «Compatibilidad con terceros».\n\nDespués introduce aquí el correo y la contraseña de Tapo. La contraseña no se guarda; el Echo habla con las bombillas y enchufes por tu Wi-Fi."
+                :"First, in the Tapo app on your phone: Me → Third-Party Services → turn on Third-Party Compatibility.\n\nThen enter your Tapo e-mail and password here. The password isn't kept, and this display talks to your bulbs and plugs over your own Wi-Fi.")
+            .setPositiveButton(es?"Continuar":"Continue",(d,w)->tapoAccount(es))
+            .setNegativeButton(es?"Cancelar":"Cancel",null).show();
+    }
+    private void tapoAccount(boolean es){
+        showTextDialog(es?"Correo de Tapo":"Tapo e-mail",es?"nombre@ejemplo.com":"name@example.com","",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,email->
+            showTextDialog(es?"Contraseña de Tapo":"Tapo password",es?"Distingue mayúsculas":"Capital letters matter","",
+                InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,password->{
+                    lookingForTapo(es);tapo.link(email,password,o->tapoResult(o,es));
+                }));
+    }
+    private void lookingForTapo(boolean es){
+        android.widget.Toast.makeText(this,es?"Buscando dispositivos Tapo…":"Looking for Tapo devices…",android.widget.Toast.LENGTH_LONG).show();
+    }
+    private void tapoResult(TapoController.Outcome o,boolean es){
+        if(isFinishing()||isDestroyed())return;
+        StringBuilder m=new StringBuilder();
+        if(o.connected>0)m.append(es?"Conectados: ":"Connected: ").append(o.connected).append(".\n\n");
+        if(o.needSwitch>0)m.append(es?o.needSwitch+" sin acceso local. Activa «Compatibilidad con terceros» en la app Tapo (si ya está activa, desactívala y vuelve a activarla) y busca otra vez.\n\n"
+            :o.needSwitch+" found but locked. Turn on Third-Party Compatibility in the Tapo app (if it is already on, turn it off and on again), then look again.\n\n");
+        if(o.refused>0)m.append(es?o.refused+" no aceptaron el correo o la contraseña. Revisa mayúsculas y minúsculas.\n\n":o.refused+" did not accept the e-mail or password. Check capital letters.\n\n");
+        if(o.oldFirmware>0)m.append(es?o.oldFirmware+" necesitan actualizar el firmware en la app Tapo.\n\n":o.oldFirmware+" need a firmware update in the Tapo app first.\n\n");
+        if(o.unreachable>0)m.append(es?o.unreachable+" no respondieron. Inténtalo otra vez.\n\n":o.unreachable+" did not respond. Try again.\n\n");
+        if(m.length()==0)m.append(es?"No se encontró ningún dispositivo Tapo. Comprueba que están encendidos y en la misma red Wi-Fi que el Echo."
+            :"No Tapo devices were found. Check they are powered on and use the same Wi-Fi network as this Echo.");
+        requestRedraw();
+        new AlertDialog.Builder(this).setTitle("Tapo").setMessage(m.toString().trim()).setPositiveButton("OK",null).show();
     }
 
     private void configureLights() {

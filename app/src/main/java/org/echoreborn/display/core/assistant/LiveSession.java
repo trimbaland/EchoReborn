@@ -68,6 +68,16 @@ public final class LiveSession {
     private volatile boolean replyStarted, replyInterrupted;
     private volatile boolean transportClosed, serverGoingAway, followUp, toolPending, dismissRequested;
     private volatile int micEpoch;
+    /** Long enough for "thanks… and set a timer" to continue, short enough to feel immediate. */
+    static final long DISMISS_PAUSE_MS=700;
+    private volatile long dismissAt;
+    /** Pepe has answered in this conversation, and whether that answer was a question. */
+    private volatile boolean answered, asked;
+    /** This turn only carried out commands; nothing is left to discuss once it is confirmed aloud. */
+    private volatile boolean commandDone, keepOpen, spoke, closing;
+    private static final java.util.Set<String> COMMANDS=new java.util.HashSet<>(java.util.Arrays.asList(
+            "set_timer","cancel_timer","pause_timer","resume_timer","add_time_to_timer","set_device",
+            "set_volume","set_brightness","control_music","play_song","play_music","show_weather"));
     private final ExecutorService lookupWorker=java.util.concurrent.Executors.newSingleThreadExecutor(r->{
         Thread t=new Thread(r,"live-lookup");t.setDaemon(true);return t;
     });
@@ -99,9 +109,14 @@ public final class LiveSession {
     /** Only after controller verifies speaker drain and echo tail. Same socket retains context. */
     public synchronized boolean resumeAfterPlayback(long now){
         if(!turnComplete||transportClosed||serverGoingAway||!error.isEmpty()||transport==null||state!=State.LISTENING)return false;
+        answered=true;asked=replyText.trim().endsWith("?");
+        // "Pasta, twelve minutes" is finished. Stay open for questions, lists, failures and conversation.
+        if(closing||(commandDone&&!keepOpen&&!asked))return false;
+        clearTurn();
         micEpoch++;turnComplete=false;replyStarted=false;replyInterrupted=false;newTurn=true;followUp=true;
         lastActivity=now;changed();return true;
     }
+    private void clearTurn(){dismissAt=0;commandDone=keepOpen=spoke=false;}
     /** Suppress captured sound as soon as the model responds. */
     public boolean acceptsMicrophone() {
         return !dismissRequested && !replyStarted && !turnComplete && !transportClosed && !serverGoingAway && !toolPending
@@ -123,6 +138,7 @@ public final class LiveSession {
         userText = "";
         replyText = "";
         error = ""; replyStarted=false; replyInterrupted=false; turnComplete=false; transportClosed=false; serverGoingAway=false;followUp=false;toolPending=false;dismissRequested=false;
+        answered=asked=closing=false;clearTurn();
         setState(State.CONNECTING);
     }
 
@@ -166,8 +182,8 @@ public final class LiveSession {
     /** Typed input into the same conversation. */
     public void sendText(String text) {
         if (!acceptsMicrophone() || state!=State.LISTENING) return;
-        if(isDismissal(text)){dismiss();return;}
-        followUp=false;newTurn = false;
+        if(Dismissal.matches(text,answered,asked)){dismiss();return;}
+        followUp=false;newTurn = false;clearTurn();
         turnComplete = false; replyStarted=false; replyInterrupted=false;
         userText = text;
         replyText = "";
@@ -252,28 +268,17 @@ public final class LiveSession {
         }
     }
 
-    public static boolean isDismissal(String text){
-        if(text==null)return false;
-        String words=java.text.Normalizer.normalize(text,java.text.Normalizer.Form.NFD)
-                .replaceAll("\\p{M}+","").toLowerCase(java.util.Locale.ROOT)
-                .replaceAll("[^a-z0-9]+"," ").trim();
-        switch(words){
-            case "thanks pepe":case "thank you pepe":case "gracias pepe":case "muchas gracias pepe":
-            case "bye pepe":case "goodbye pepe":case "see you pepe":case "see you later pepe":
-            case "that s all pepe":case "thats all pepe":case "that is all pepe":case "all done pepe":
-            case "stop listening":case "stop listening pepe":case "pepe stop listening":
-            case "no thanks pepe":case "no thank you pepe":case "no gracias pepe":
-            case "adios pepe":case "hasta luego pepe":case "hasta pronto pepe":
-            case "ya esta pepe":case "eso es todo pepe":case "listo pepe":
-            case "deja de escuchar":case "deja de escuchar pepe":case "pepe deja de escuchar":
-            case "pepe gracias":case "pepe thank you":case "pepe thanks":
-                return true;
-            default:return false;
-        }
+    /** A goodbye and nothing else, whenever it is said. */
+    public static boolean isDismissal(String text){return Dismissal.matches(text,false,false);}
+    /** True while a possible goodbye waits for the short pause that confirms it. */
+    public boolean dismissPending(){return dismissAt>0;}
+    /** Closes once nothing further has been said after a goodbye. Polled by the controller. */
+    public synchronized void confirmDismissal(long now){
+        if(dismissAt>0&&now-dismissAt>=DISMISS_PAUSE_MS)dismiss();
     }
     private void dismiss(){
         if(dismissRequested)return;
-        dismissRequested=true;micEpoch++;
+        dismissAt=0;dismissRequested=true;micEpoch++;
         main.execute(this::end);
     }
     private static String bounded(String s) {return s.length()>4096?s.substring(s.length()-4096):s;}
@@ -285,9 +290,12 @@ public final class LiveSession {
             followUp=false;
             if (newTurn) { userText = ""; replyText = ""; newTurn = false; turnComplete = false; }
             userText = bounded((userText + in).replaceAll("\\s+", " "));
-            if(isDismissal(userText)){dismiss();return;}
+            if(Dismissal.named(userText)){dismiss();return;}
+            dismissAt=Dismissal.matches(userText,answered,asked)?Math.max(1,lastActivity):0;
             dirty = true;
         }
+        // The speaker finished on a goodbye: close instead of answering it.
+        if(dismissAt>0&&(c.containsKey("outputTranscription")||c.containsKey("modelTurn")||Boolean.TRUE.equals(c.get("turnComplete")))){dismiss();return;}
         String outT = Json.str(Json.path(c, "outputTranscription", "text"));
         if (outT != null && !outT.isEmpty()) {
             followUp=false;replyStarted=true;
@@ -309,7 +317,7 @@ public final class LiveSession {
                 if (data != null && !data.isEmpty()) {
                     try {
                         followUp=false;replyStarted=true;
-                        audio.play(Base64.getDecoder().decode(data));
+                        audio.play(Base64.getDecoder().decode(data));spoke=true;
                     } catch (IllegalArgumentException ignored) { }
                     if (state != State.SPEAKING) { state = State.SPEAKING; dirty = true; }
                 }
@@ -328,6 +336,7 @@ public final class LiveSession {
     private void handleToolCall(Map<String, Object> toolCall) {
         List<Object> calls = Json.arr(toolCall.get("functionCalls"));
         if (calls == null || calls.isEmpty() || calls.size()>8 || toolPending) return;
+        if(dismissAt>0){dismiss();return;}
         toolPending=true;followUp=false;replyStarted=true;changed();
         main.execute(() -> handleNext(calls,0,new ArrayList<>()));
     }
@@ -337,11 +346,17 @@ public final class LiveSession {
         if(!isActive()||transport==null)return;
         if(index==calls.size()){
             toolPending=false;lastActivity=System.currentTimeMillis();
+            if(closing){
+                // Let any words already being spoken finish; the controller then closes the session.
+                if(spoke){turnComplete=true;if(state==State.SPEAKING)state=State.LISTENING;changed();}else dismiss();
+                return;
+            }
             send(Json.write(Json.o("toolResponse",Json.o("functionResponses",responses))));changed();return;
         }
         Map<String,Object> call=Json.obj(calls.get(index));
         if(call==null){handleNext(calls,index+1,responses);return;}
         String name=Json.str(call.get("name"));Map<String,Object> args=Json.obj(call.get("args"));
+        if(HouseholdTools.END_CONVERSATION.equals(name)){closing=true;handleNext(calls,index+1,responses);return;}
         if(tools.isLookup(name)){
             try{lookupWorker.execute(()->{
                 Map<String,Object> result=tools.lookup(name,args,System.currentTimeMillis());
@@ -356,6 +371,7 @@ public final class LiveSession {
             toolLog.add(name+" -> "+Json.path(result,"ok"));
             if(toolLog.size()>20)toolLog.remove(0);
         }
+        if(COMMANDS.contains(name)&&Boolean.TRUE.equals(Json.path(result,"ok")))commandDone=true;else keepOpen=true;
         Map<String,Object> r=Json.o("name",name,"response",Json.o("result",result));
         if(call.get("id")!=null)r.put("id",call.get("id"));
         responses.add(r);handleNext(calls,index+1,responses);
