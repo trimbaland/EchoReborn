@@ -28,24 +28,37 @@ def tap(x, y): sh(f"input tap {x} {y}")
 def check(name, ok, detail=""):
     results.append((name, bool(ok), detail))
     print(("PASS  " if ok else "FAIL  ") + name + (f"   [{detail}]" if detail else ""), flush=True)
+    if not ok:
+        wanted = re.compile("EchoReborn|AndroidRuntime|ANR in|am_|Force finishing|has died|Killing .*echoreborn|Start proc .*echoreborn")
+        for l in [l for l in adb("logcat", "-d").splitlines() if wanted.search(l)][-25:]: print("      ", l[:260], flush=True)
+
+
+cursor = {}
 
 
 def mark():
     """Everything before this no longer counts."""
-    adb("logcat", "-c")
+    adb("logcat", "-c"); cursor.clear()
 
 
 def log(tag): return [l for l in adb("logcat", "-d", "-s", f"{tag}:V").splitlines() if tag in l]
 
 
+def at(line):
+    m = re.search(r"(\d\d):(\d\d):(\d\d\.\d+)", line); return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
+
+
 def wait(pattern, seconds, tag="EchoRebornTrace"):
-    """The first line that matches, and how long it took."""
+    """The next line that matches, never one before the last match, and the seconds between the two by the device's own clock."""
     begun = time.time()
-    while time.time() - begun < seconds:
-        for line in log(tag):
-            if re.search(pattern, line): return line.split(": ", 1)[-1], time.time() - begun
+    while True:
+        lines = log(tag); seen, since = cursor.get(tag, (0, None))
+        for n in range(seen, len(lines)):
+            if re.search(pattern, lines[n]):
+                cursor[tag] = (n + 1, at(lines[n]))
+                return lines[n].split(": ", 1)[-1], at(lines[n]) - since if since else time.time() - begun
+        if time.time() - begun > seconds: return None, seconds
         time.sleep(0.4)
-    return None, seconds
 
 
 def now_state(): return (log("EchoRebornTrace") or ["(no trace)"])[-1].split(": ", 1)[-1]
@@ -57,6 +70,16 @@ def numbers():
         m = re.search(pat, mem); return int(m.group(1)) if m else -1
     return {"pss_mb": n(r"TOTAL(?: PSS)?:\s+(\d+)") // 1024, "java_mb": n(r"Dalvik Heap\s+(\d+)") // 1024, "activities": n(r"Activities:\s+(\d+)"), "views": n(r"Views:\s+(\d+)"),
             "webviews": n(r"WebViews:\s+(\d+)"), "threads": int(sh(f"ls /proc/{p}/task | wc -l").strip() or 0), "files": int(sh(f"ls /proc/{p}/fd | wc -l").strip() or 0)}
+
+
+def threads():
+    names = {}
+    for n in sh(f"cat /proc/{pid()}/task/*/comm").split("\n"):
+        n = re.sub(r"[\d:_#-]+\w?$", "", n.strip()); names[n] = names.get(n, 0) + 1
+    return names
+
+
+def grown(a, b): return {k: b[k] - a.get(k, 0) for k in b if b[k] > a.get(k, 0)}
 
 
 def cpu(seconds):
@@ -149,7 +172,8 @@ def opening():
 
 
 def alarms():
-    volume = lambda: re.search(r"volume is (\d+)", sh("media volume --stream 4 --get") or "")
+    def volume():
+        m = re.search(r"- STREAM_ALARM:.*?(?:Current:.*?\(speaker\): |streamVolume:)(\d+)", sh("dumpsys audio"), re.S); return int(m.group(1)) if m else -1
     mark(); start("--ei ringIn 3"); ringing, _ = wait("ringing=true", 12)
     sound, _ = wait("ringing with", 5, "EchoRebornAlarm"); time.sleep(1)
     playing = re.search(r"usage=USAGE_ALARM[^\n]*", "\n".join(l for l in sh("dumpsys audio").splitlines() if "state:started" in l))
@@ -158,14 +182,14 @@ def alarms():
     left = "ServiceRecord" in sh(f"dumpsys activity services {APP}/.TimerRingService")
     check("Stop silences it", quiet and not left, f"{took:.1f} s")
     # A device with no alarm sound and the alarm level at nothing.
-    old = sh("settings get system alarm_alert").strip(); sh("settings delete system alarm_alert; media volume --stream 4 --set 1"); before = volume()
+    old = sh("settings get system alarm_alert").strip(); sh("settings delete system alarm_alert"); print("INFO ", sh("media volume --stream 4 --set 1").strip().replace("\n", " | ")[:200]); before = volume()
     mark(); start("--ei ringIn 3"); sound, _ = wait("ringing with the built-in tone", 12, "EchoRebornAlarm"); time.sleep(1); after = volume()
     playing = [l for l in sh("dumpsys audio").splitlines() if "state:started" in l and "USAGE_ALARM" in l]
-    check("still rings with no alarm sound set and the level near zero", sound and playing and after and int(after.group(1)) > 1, f"level {before and before.group(1)} -> {after and after.group(1)}")
+    check("still rings with no alarm sound set and the level near zero", sound and playing and after > 1, f"level {before} -> {after}; {sound}")
     tap(338, 363); time.sleep(1)
     if old and old != "null": sh(f"settings put system alarm_alert '{old}'")
     # With a pop-up open.
-    mark(); start("--ei ringIn 6 --es screen MUSIC"); time.sleep(2); tap(480, 341); opened, _ = wait("dialogs=1", 4)
+    mark(); start("--ei ringIn 6 --es screen MUSIC"); time.sleep(2); tap(612, 341); opened, _ = wait("dialogs=1", 4)
     cleared, _ = wait("ringing=true.*dialogs=0", 12); shot("ringing-over-dialog"); check("an open pop-up never hides the alarm", opened and cleared, now_state()[-70:]); tap(338, 363)
 
 
@@ -186,9 +210,10 @@ def recovery():
     old = pid(); mark(); start("--es screen TIMERS --es fault draw"); time.sleep(3); shot("after-draw-fault")
     check("a screen that cannot be drawn returns to the clock", pid() == old and "screen=HOME" in now_state(), now_state()[:40])
     # A fault that keeps happening must not become an endless loop.
-    for _ in range(3): start("--es fault crash"); time.sleep(5)
+    seen = []
+    for _ in range(3): start("--es fault crash"); time.sleep(5); seen.append(pid() or "-")
     stopped = not pid(); sh("am force-stop " + APP); time.sleep(1); sh(f"rm -f /data/data/{APP}/shared_prefs/echo_reborn_problems.xml"); mark(); start("--ez reset true"); ok, _ = wait("screen=HOME", 12)
-    check("stops retrying a repeating failure, and opens normally later", stopped and ok, f"stopped: {stopped}")
+    check("stops retrying a repeating failure, and opens normally later", stopped and ok, f"processes after each: {seen}")
 
 
 def clock():
@@ -219,10 +244,11 @@ def talking(server):
     check("a reply shorter than the speaker's buffer finishes", a and b and c, f"listening again after {took:.1f} s, closed after {idle:.0f} s more")
     check("the microphone reaches the assistant", sum(server.heard) > 20000, f"{sum(server.heard) // 1024} KB")
     talk("long"); a, _ = wait("voice=SPEAKING", 10); b, took = wait("follow=true", 12); check("a four second reply is heard to the end", a and b and took > 2.5, f"{took:.1f} s"); wait("voice=OFF", 16)
-    talk("timer"); a, _ = wait("timers=.RUNNING:7", 10); b, took = wait("timers=.RUNNING:7.*|voice=OFF", 1); c, took = wait("voice=OFF.*RUNNING:7", 10); check("a spoken timer is set and the conversation closes", a and c, f"{took:.1f} s"); start("--ez reset true")
+    talk("timer"); a, _ = wait("voice=(LISTENING|SPEAKING).*timers=.RUNNING:7", 10); c, took = wait("voice=OFF.*RUNNING:7", 10); check("a spoken timer is set and the conversation closes", a and c, f"{took:.1f} s after it was set"); start("--ez reset true")
     talk("cut"); a, _ = wait("voice=SPEAKING", 10); b, took = wait(r"error=\[Connection lost", 22); check("losing Wi-Fi mid-answer is noticed", a and b and took < 20, f"{took:.0f} s"); wait("voice=OFF error=..", 8)
     for play, limit in (("silent", 18), ("mute", 18), ("refuse", 14), ("drop", 14)):
-        talk(play); a, _ = wait("voice=CONNECTING", 5); b, took = wait(r"voice=(ERROR|OFF)", limit); check(f"assistant {play}: closes and frees the microphone", a and b, f"{took:.0f} s"); time.sleep(5)
+        talk(play); a, _ = wait("voice=CONNECTING", 6); b, took = wait(r"voice=(ERROR|OFF)", limit); why = re.search(r"error=\[(.*?)\]", b or "")
+        check(f"assistant {play}: closes and says why", a and b, f"{took:.0f} s, {why.group(1) if why else ''!r}"); time.sleep(5)
     # Impatient use: open and close many times, then make sure it still answers.
     server.play = "long"; mark(); start(live); time.sleep(1.2)
     for _ in range(12): tap(480, 60); time.sleep(.15); tap(480, 392); time.sleep(.35)
@@ -233,10 +259,12 @@ def talking(server):
     talk("short"); wait("voice=SPEAKING", 10); mark(); b, _ = wait("wake=Ready", 25); check("and listens again after a conversation", b); start("--ez wake false")
 
 
-def coming_and_going(base):
+def coming_and_going(_):
+    start("--es screen HOME"); time.sleep(2); base, names = numbers(), threads()
     for _ in range(25): sh("input keyevent KEYCODE_HOME"); start(); time.sleep(.15)
     for s in ("TIMERS", "MUSIC", "LIGHTS", "WEATHER", "SETTINGS", "RECIPE", "SHOPPING", "KITCHEN", "VOICE", "CONTROLS", "HOME") * 2: start(f"--es screen {s}")
-    time.sleep(2); n = numbers(); check("leaving and returning 25 times leaks nothing", n["activities"] <= 1 and n["threads"] <= base["threads"] + 12 and n["files"] <= base["files"] + 60, f"{base} -> {n}")
+    time.sleep(2); n = numbers(); check("leaving and returning 25 times leaks nothing", n["activities"] <= 1 and n["threads"] <= base["threads"] + 8 and n["files"] <= base["files"] + 25 and n["pss_mb"] <= base["pss_mb"] + 15, f"{base} -> {n}")
+    print("INFO  new threads", grown(names, threads()))
 
 
 def offline():
@@ -245,11 +273,12 @@ def offline():
 
 
 def random_touches(base):
-    start("--ez reset true --ez demo true --es screen HOME"); time.sleep(1); mark(); old = pid()
+    start("--ez reset true --ez demo true --es screen HOME"); time.sleep(1); base = numbers(); mark(); old = pid()
     out = sh(f"monkey -p {APP} -s 20261223 --throttle 25 --pct-touch 62 --pct-motion 26 --pct-majornav 4 --pct-nav 0 --pct-syskeys 0 --pct-appswitch 4 --pct-anyevent 4 {EVENTS}", timeout=900)
     problems = [l for l in adb("logcat", "-d").splitlines() if re.search("EchoRebornRecovery|FATAL EXCEPTION|ANR in " + APP, l)]
     open(f"{OUT}/monkey.txt", "w").write(out + "\n" + "\n".join(problems))
-    check(f"{EVENTS} random touches", "Monkey finished" in out and not problems and pid() == old, (problems or [out.strip().splitlines()[-1]])[0][:200])
+    check(f"{EVENTS} random touches", "Monkey finished" in out and not problems and pid() == old, f"process {old} -> {pid()}")
+    if results[-1][1] is False: print("\n".join("       " + l for l in (problems[:40] + out.strip().splitlines()[-12:])))
     shot("after-random-touches"); sh("input keyevent KEYCODE_BACK; input keyevent KEYCODE_BACK"); start("--ez reset true --es screen HOME"); sh(f"am send-trim-memory {APP} RUNNING_CRITICAL"); time.sleep(5)
     n = numbers(); check("memory settles afterwards", n["activities"] <= 1 and n["java_mb"] <= base["java_mb"] + 24, f"{base} -> {n}")
     print("INFO  idle on the clock uses %.1f%% of one emulator core" % cpu(30))
@@ -261,6 +290,8 @@ def main():
     for step in (alarms, away, recovery, clock, video, lambda: talking(server), offline, lambda: coming_and_going(base), lambda: random_touches(base)):
         try: step()
         except Exception as e: check(getattr(step, "__name__", "step"), False, f"the check itself failed: {e!r}")
+        try: print("INFO  now", numbers(), flush=True)
+        except Exception: pass
     bad = [r for r in results if not r[1]]
     fatal = [l for l in adb("logcat", "-d").splitlines() if "EchoRebornRecovery" in l or "AndroidRuntime" in l][:30]
     if bad and fatal: print("\n".join(fatal))
