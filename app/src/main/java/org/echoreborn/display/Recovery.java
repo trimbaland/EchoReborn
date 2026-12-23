@@ -60,6 +60,13 @@ final class Recovery implements Thread.UncaughtExceptionHandler {
         return s.length() > 400 ? s.substring(0, 400) : s.toString();
     }
 
+    /** Starts the app again in a fresh process. Everything worth keeping is already saved. */
+    static void restart(Context c) {
+        c.startActivity(new Intent(c.getApplicationContext(), MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+        Process.killProcess(Process.myPid());
+        System.exit(0);
+    }
+
     @Override public void uncaughtException(Thread t, Throwable e) {
         boolean again = false;
         try {

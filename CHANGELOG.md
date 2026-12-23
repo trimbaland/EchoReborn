@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.6.1 — stability (unreleased)
+**Fixed**
+- If Wi-Fi or Gemini went quiet in the middle of an answer, Pepe could sit "speaking", with the wake word off, for up to nine minutes. It now says "Connection lost" within about 12 seconds.
+- Answers shorter than half a second, or the end of one after a network gap, might never be heard and held the conversation open.
+- A thirteenth timer, or an absurdly long spoken number, stopped the app. A damaged saved list or timer file would have stopped it at every start.
+- Timers rang silently if the device had no alarm sound or its alarm level was at zero. The app now makes its own sound and raises a level near zero.
+- A clock corrected after a power cut could make a new timer ring at once. Countdowns now keep the time they had left.
+- An open pop-up could hide a ringing timer. It is now closed.
+- The wake word gave up for good after a few microphone failures. It keeps trying.
+- Starting and stopping an alarm in quick succession could end the app.
+- Switching music source during a search could start a second, hidden player. Music no longer resumes by itself after more than ten minutes in another app.
+- Disconnecting Tapo during a search could bring the account back.
+- Connections abandoned while opening were never closed.
+- Text could run under the video in Spanish and on narrower screens.
+
+**New**
+- After an unexpected failure the app comes back by itself, with timers and lists intact, up to three times in ten minutes. A screen that cannot be drawn returns to the clock instead.
+- Devices → Other options (or Manage) → Check this Echo shows free memory, the video engine version and the last problem, and has a **Test video** button. Music offers the same test before any key is set up.
+- Once a night, around four, an idle display starts afresh to give memory back. Never while a timer, music or conversation is running.
+- Weather refreshes every 15 minutes instead of 30, and again on opening the forecast. A temperature more than three hours old is not shown on the clock.
+
+**Checked by** the unit tests, 90,000 random interface steps, damaged input, and a rough-treatment run of the real app on an Android 11 emulator with a stand-in for Gemini. Not on the Echo. See docs/TESTING.md.
+
 ## 0.6.0 — free music from YouTube (unreleased)
 - **Music now uses YouTube's own player** inside Echo Reborn. No account, subscription or second app. "Hey Pepe, play Toxic by Britney Spears" finds the studio recording, or says it could not find the song; it never substitutes a different one. Styles, moods and named playlists work too. When a song ends, more by the same artist follows.
 - The Music screen shows the video or album cover, synchronised lyrics (LRCLIB), play, skip and volume. Find music lists search results and recently played songs with pictures.

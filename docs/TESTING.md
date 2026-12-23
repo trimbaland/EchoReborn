@@ -10,6 +10,9 @@
 | `CommandParserTest` | The brief's example phrases plus English and Castilian Spanish variants, number words, durations, unknown input |
 | `AppUiTest` | Drives the real UI by tapping drawn labels: navigation to every screen and back, preset and custom timers, ringing overlay Stop/+1, idle return (except a running countdown), shopping, settings, 12 h clock, typed commands |
 
+| `RandomUseTest` | 60 seeded runs of 1,500 random taps, drags, phrases, clock jumps, devices, weather and player events. Nothing may throw, cover the video or miss a due timer. A failure names its seed |
+| `OddInputTest` | 60,000 jumbled phrases, 20,000 spoiled service replies, 40,000 damaged save files |
+| `YouTubeTest`, `YouTubeScreensTest` | Song choice, playback rules, problems in plain words, the video never covered |
 | `JsonTest` | Parsing/writing, escapes, Unicode, ordering |
 | `WebSocketClientTest` | Real round-trip against an in-process server: handshake, 16-bit lengths, binary frames, ping/pong, fragmentation, close; refused upgrade does not leak the URL/key |
 | `LiveSessionTest` | Gemini setup message shape, audio gating until set-up completes, transcripts, interruption flush, tool calls answered with ids, goAway, bad-key close reason |
@@ -18,6 +21,13 @@
 Run: `gradle :app:testDebugUnitTest`. CI publishes the HTML report as the
 `reports` artifact.
 
+## Rough treatment of the real app
+
+`tools/android/stability_check.py` runs in every cloud build on an Android 11
+emulator at 960x480, and fails the build if anything breaks. A script on the
+build machine stands in for Gemini, so no key or account is involved.
+
+STABILITY_RESULTS
 ## Visual
 
 - `tools/preview/render.sh` renders every screen at 960×480 through the real

@@ -167,6 +167,8 @@ public final class AppUi {
     public DisplayCare.Mode displayMode(){return displayMode;}
     /** A YouTube video is loaded and must stay visible. */
     private boolean video(){YouTubeSession y=music.youtube();return y!=null&&y.alive();}
+    /** Milliseconds since anyone used the display. */
+    public long sinceTouched(){return displayIdle();}
     private long displayIdle(){return Math.max(0,host.elapsed()-lastDisplayActivity);}
     private boolean careEligible(){
         if(screen!=Screen.HOME || overlayVisible || voiceActive() || timers.anyRinging() || gestureActive || video()) return false;

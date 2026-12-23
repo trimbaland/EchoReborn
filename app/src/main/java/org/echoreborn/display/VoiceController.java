@@ -117,6 +117,7 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
             boolean idle = !follow && !s.turnComplete() && !s.awaitingTool() && !playback &&
                     s.state() == LiveSession.State.LISTENING && now - s.lastActivity() > IDLE_END_MS;
             if(s.awaitingTool()&&now-s.lastActivity()>30_000){lastError="Connected service took too long";stop();return;}
+            if(s.state()==LiveSession.State.CONNECTING&&now-startedAt>12_000)lastError="Couldn't reach Gemini";
             if (followExpired || idle || (s.state()==LiveSession.State.CONNECTING && now-startedAt > 12_000) || now - startedAt > MAX_SESSION_MS) {
                 stop(); return;
             }
@@ -171,7 +172,7 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
         try { head = Integer.toUnsignedLong(t.getPlaybackHeadPosition()); } catch (IllegalStateException e) { return true; }
         if (head != seenHead) { seenHead = head; seenHeadAt = elapsed; return false; }
         if (elapsed - seenHeadAt < 250) return false;
-        if (toppedUp != writtenFrames && s.turnComplete()) { toppedUp = writtenFrames; seenHeadAt = elapsed; playQueue.offer(SILENCE); return false; }
+        if (toppedUp != writtenFrames && (s.turnComplete() || elapsed - seenHeadAt >= 900)) { toppedUp = writtenFrames; seenHeadAt = elapsed; playQueue.offer(SILENCE); return false; }
         if (elapsed - seenHeadAt < 1500) return false;
         android.util.Log.w("EchoRebornVoice", "Speaker stopped at " + head + " of " + writtenFrames);
         writtenFrames = head;

@@ -121,6 +121,7 @@ A successful Gradle build and unit tests mean compile/logic evidence only. No th
 - O4: Home. Pause music from the clock; weather still opens; shopping list and recipe reached through Kitchen and back.
 
 ## P. 0.6.0 YouTube (all open until done on the Echo)
+- P0: Before any setup, Music → Try a video first. Let it play for two minutes with sound, then open a recipe and set a timer. Note stutter, and the free memory shown in Check this Echo while it plays.
 - P1: Plays at all. Note the "Video engine" version from Devices → Other options → Check this Echo. Ask for five songs, two of them Spanish. Each must be the right song and recording, with sound, within about 8 seconds.
 - P2: Memory. With a video playing, open a recipe and a timer and talk to Pepe. The clock must not restart and the video must not vanish. Record app and WebView memory with tools/perf/echo_perf.py; the 1 GB device may be short.
 - P3: Smoothness. Watch for stutter while lyrics scroll. If the video struggles, note whether sound also breaks up.
@@ -128,3 +129,9 @@ A successful Gradle build and unit tests mean compile/logic evidence only. No th
 - P5: Wake word while a song plays at normal volume, ten tries.
 - P6: Pause for more than ten minutes, then "Carry on"; Wi-Fi off and on; key removed; the daily search limit message.
 - P7: Adverts are left alone and can be skipped by touch at each size.
+
+## Q. 0.6.1 stability (all open until done on the Echo)
+- Q1: Set a timer and unplug the Echo for a minute. After it starts, the timer rings, late but once.
+- Q2: Timer sound is loud enough from the next room with media volume at zero.
+- Q3: Ask Pepe something long and switch the router off mid-answer. It gives up within about 15 seconds and the wake word works again once Wi-Fi is back.
+- Q4: Leave it running for a week. Note free memory each morning and anything under "Last problem" in Check this Echo.

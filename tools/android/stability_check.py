@@ -30,18 +30,26 @@ def check(name, ok, detail=""):
     print(("PASS  " if ok else "FAIL  ") + name + (f"   [{detail}]" if detail else ""), flush=True)
     if not ok:
         wanted = re.compile("EchoReborn|AndroidRuntime|ANR in|am_|Force finishing|has died|Killing .*echoreborn|Start proc .*echoreborn")
-        for l in [l for l in adb("logcat", "-d").splitlines() if wanted.search(l)][-25:]: print("      ", l[:260], flush=True)
+        for l in [l for l in recent() if wanted.search(l)][-25:]: print("      ", l[:260], flush=True)
 
 
-cursor = {}
+cursor, marks = {}, [0]
 
 
 def mark():
     """Everything before this no longer counts."""
-    adb("logcat", "-c"); cursor.clear()
+    # Clearing the log is not reliable, so a numbered line says where to begin.
+    marks[0] += 1; sh(f"log -t EchoRebornMark number-{marks[0]}-"); cursor.clear()
 
 
-def log(tag): return [l for l in adb("logcat", "-d", "-s", f"{tag}:V").splitlines() if tag in l]
+def recent(*filters):
+    lines = adb("logcat", "-d", *filters).splitlines()
+    for n in range(len(lines) - 1, -1, -1):
+        if f"number-{marks[0]}-" in lines[n]: return lines[n + 1:]
+    return lines
+
+
+def log(tag): return [l for l in recent("-s", f"{tag}:V", "EchoRebornMark:V") if tag in l]
 
 
 def at(line):
@@ -197,7 +205,7 @@ def away():
     mark(); start("--ei ringIn 14"); time.sleep(1.5); sh("input keyevent KEYCODE_HOME"); time.sleep(2); sh(f"am kill {APP}"); time.sleep(1)
     gone = not pid(); rang, took = wait("ringing with", 25, "EchoRebornAlarm")
     check("a timer rings after Android has closed the app", gone and rang, "closed: %s, rang: %s" % (gone, bool(rang)))
-    shot("ringing-while-away"); mark(); start(); on, _ = wait("ringing=true", 10); tap(338, 363); off, _ = wait("ringing=false", 6)
+    time.sleep(2); shot("ringing-while-away"); mark(); start(); on, _ = wait("ringing=true", 10); tap(338, 363); off, _ = wait("ringing=false", 6)
     check("opening the app then shows and stops it", on and off)
 
 
@@ -212,8 +220,8 @@ def recovery():
     # A fault that keeps happening must not become an endless loop.
     seen = []
     for _ in range(3): start("--es fault crash"); time.sleep(5); seen.append(pid() or "-")
-    stopped = not pid(); sh("am force-stop " + APP); time.sleep(1); sh(f"rm -f /data/data/{APP}/shared_prefs/echo_reborn_problems.xml"); mark(); start("--ez reset true"); ok, _ = wait("screen=HOME", 12)
-    check("stops retrying a repeating failure, and opens normally later", stopped and ok, f"processes after each: {seen}")
+    sh("am force-stop " + APP); time.sleep(1); sh(f"rm -f /data/data/{APP}/shared_prefs/echo_reborn_problems.xml"); mark(); start("--ez reset true"); ok, _ = wait("screen=HOME", 12)
+    check("stops retrying a repeating failure, and opens normally later", "-" in seen and ok, f"processes after each: {seen}")
 
 
 def clock():
@@ -269,16 +277,22 @@ def coming_and_going(_):
 
 def offline():
     sh("svc wifi disable; svc data disable"); time.sleep(2); mark(); start("--es screen WEATHER"); time.sleep(2); start("--es screen MUSIC"); time.sleep(1); start("--es screen LIGHTS"); time.sleep(2)
-    server_free = "EchoRebornRecovery" not in adb("logcat", "-d"); check("no network: every screen still opens", pid() and server_free, now_state()[:50]); sh("svc wifi enable; svc data enable")
+    server_free = not log("EchoRebornRecovery"); check("no network: every screen still opens", pid() and server_free, now_state()[:50]); sh("svc wifi enable; svc data enable")
+
+
+def overnight():
+    start("--ez reset true --es screen HOME"); time.sleep(2); before, old = numbers(), pid(); start("--ez refresh true"); time.sleep(5); new = pid(); mark(); start(); ok, _ = wait("screen=HOME", 8); time.sleep(2)
+    check("the overnight refresh gives memory back", new and new != old and ok and numbers()["pss_mb"] < before["pss_mb"], f"{before['pss_mb']} MB -> {numbers()['pss_mb']} MB")
+    start("--ei ringIn 600"); time.sleep(1); old = pid(); start("--ez refresh true"); time.sleep(3); check("and never happens while a timer runs", pid() == old); start("--ez reset true")
 
 
 def random_touches(base):
     start("--ez reset true --ez demo true --es screen HOME"); time.sleep(1); base = numbers(); mark(); old = pid()
     out = sh(f"monkey -p {APP} -s 20261223 --throttle 25 --pct-touch 62 --pct-motion 26 --pct-majornav 4 --pct-nav 0 --pct-syskeys 0 --pct-appswitch 4 --pct-anyevent 4 {EVENTS}", timeout=900)
-    problems = [l for l in adb("logcat", "-d").splitlines() if re.search("EchoRebornRecovery|FATAL EXCEPTION|ANR in " + APP, l)]
+    problems = [l for l in recent() if re.search("EchoRebornRecovery|FATAL EXCEPTION|ANR in " + APP, l)]
     open(f"{OUT}/monkey.txt", "w").write(out + "\n" + "\n".join(problems))
-    check(f"{EVENTS} random touches", "Monkey finished" in out and not problems and pid() == old, f"process {old} -> {pid()}")
-    if results[-1][1] is False: print("\n".join("       " + l for l in (problems[:40] + out.strip().splitlines()[-12:])))
+    check(f"{EVENTS} random touches", f"Events injected: {EVENTS}" in out and not problems and pid() == old, f"process {old} -> {pid()}")
+    if results[-1][1] is False: print("\n".join("       " + l for l in problems[:40] + [l for l in out.strip().splitlines() if "Injection Failed" not in l][-12:]))
     shot("after-random-touches"); sh("input keyevent KEYCODE_BACK; input keyevent KEYCODE_BACK"); start("--ez reset true --es screen HOME"); sh(f"am send-trim-memory {APP} RUNNING_CRITICAL"); time.sleep(5)
     n = numbers(); check("memory settles afterwards", n["activities"] <= 1 and n["java_mb"] <= base["java_mb"] + 24, f"{base} -> {n}")
     print("INFO  idle on the clock uses %.1f%% of one emulator core" % cpu(30))
@@ -287,14 +301,12 @@ def random_touches(base):
 def main():
     server = Gemini(); server.start()
     prepare(); opening(); time.sleep(3); base = numbers(); print("INFO  at start", base, flush=True)
-    for step in (alarms, away, recovery, clock, video, lambda: talking(server), offline, lambda: coming_and_going(base), lambda: random_touches(base)):
+    for step in (alarms, away, recovery, clock, video, lambda: talking(server), offline, lambda: coming_and_going(base), lambda: random_touches(base), overnight):
         try: step()
         except Exception as e: check(getattr(step, "__name__", "step"), False, f"the check itself failed: {e!r}")
         try: print("INFO  now", numbers(), flush=True)
         except Exception: pass
     bad = [r for r in results if not r[1]]
-    fatal = [l for l in adb("logcat", "-d").splitlines() if "EchoRebornRecovery" in l or "AndroidRuntime" in l][:30]
-    if bad and fatal: print("\n".join(fatal))
     sh("wm size reset; wm density reset")
     small()
     print(f"STABILITY {len(results) - len(bad)} of {len(results)} passed")

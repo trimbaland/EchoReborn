@@ -244,6 +244,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         boolean ringing=store.timers.anyRinging();
         if(ringing&&!wasRinging)view.post(this::clearTheWayForAlarm);
         wasRinging=ringing;
+        view.post(()->refreshOvernight(false));
         float target=DeviceControls.effective(mode,brightnessPercent(),store.timers.anyRinging());
         if (target != appliedBrightness) {
             WindowManager.LayoutParams lp = getWindow().getAttributes();
@@ -255,6 +256,22 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         if(appliedBackground!=background){
             getWindow().getDecorView().setBackgroundColor(background);appliedBackground=background;
         }
+    }
+
+    /**
+     * Once a night, when nobody could notice, the app starts afresh. A display
+     * that runs for months otherwise keeps every scrap of memory it ever needed,
+     * the browser engine behind the video above all.
+     */
+    private void refreshOvernight(boolean now){
+        if(!now){
+            if(android.os.SystemClock.elapsedRealtime()-android.os.Process.getStartElapsedRealtime()<12*3600_000L)return;
+            if(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)!=4)return;
+        }
+        boolean busy=!resumed||ui.screen()!=AppUi.Screen.HOME||!store.timers.isEmpty()||voice.state()!=org.echoreborn.display.core.assistant.LiveSession.State.OFF
+            ||wake.enrolling()||open.stream().anyMatch(AlertDialog::isShowing)||receiver!=null||(youtube!=null&&youtube.youtube().alive())
+            ||(music!=null&&music.track().playing)||ui.sinceTouched()<10*60_000L&&!now;
+        if(!busy)Recovery.restart(this);
     }
 
     private void stopAmbientSensor(){
@@ -869,6 +886,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         if ("crash".equals(test)) view.postDelayed(() -> { throw new IllegalStateException("Test crash"); }, 300);
         if ("thread".equals(test)) new Thread(() -> { throw new IllegalStateException("Test crash"); }, "test").start();
         if ("draw".equals(test)) { view.fault = true; requestRedraw(); }
+        if (intent.getBooleanExtra("refresh", false)) view.postDelayed(() -> refreshOvernight(true), 500);
         if (intent.getBooleanExtra("trace", false)) trace();
         if (intent.hasExtra("wake")) { store.setWakeEnabled(intent.getBooleanExtra("wake", false)); }
         String live = intent.getStringExtra("live");
