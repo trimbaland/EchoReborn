@@ -115,7 +115,7 @@ jobs:
             adb shell am instrument -w org.echoreborn.display.test/org.echoreborn.display.PepeRuntimeInstrumentation | tee pepe-runtime.txt
             grep -q 'PEPE_RUNTIME_PASS' pepe-runtime.txt
             ! grep -q 'PEPE_RUNTIME_FAIL' pepe-runtime.txt
-            bash tools/android/youtube-check.sh || echo "YouTube check did not complete (report only)"
+            [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] || bash tools/android/youtube-check.sh || echo "YouTube did not play here (report only)"
 
       - uses: actions/upload-artifact@v4
         if: always()

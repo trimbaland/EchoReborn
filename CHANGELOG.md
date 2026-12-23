@@ -9,7 +9,7 @@
 - **Needs one free key**, sent from a phone or typed once: docs/SETUP-GEMINI-AND-MUSIC.md. Google allows 100 searches a day; repeats within 12 hours cost nothing.
 - Spotify remains as a choice in Settings and is not loaded unless chosen.
 - Lyrics fall back to unsynchronised words when no timed version exists.
-- No new dependency. Not yet tested on the Echo, where memory is the open question.
+- No new dependency. The player loads in the app on an Android 11 emulator, but YouTube refuses data-centre addresses, so **no song has been heard yet**. The player adds about 170 MB while open on the emulator; the Echo has 1 GB in all. Evidence in docs/TESTING.md.
 
 ## 0.5.0 — simpler, one device list, polite exits (unreleased)
 - **Dismissal:** ordinary goodbyes close Pepe in English and Spanish ("thanks", "vale, gracias", "that's all", "déjalo"), after a 0.7 s pause so "thanks, and set a timer" is still heard. "Stop", "ok" and "no" count once Pepe has answered. Gemini can close the conversation itself with a new `end_conversation` tool, including when the speech it hears is not meant for it.

@@ -63,3 +63,21 @@ frame snapshots with tools/perf/echo_perf.py, and use real-device repeated
 interaction/soak tests for latency and stability. Run the parser fixture tests
 with: cd tools/perf && python -m unittest -v. Missing data cannot pass a gate.
 No physical hardware results exist for this update.
+
+## YouTube player evidence (0.6.0, 23 December 2026)
+
+Cloud emulator, Android 11, 960x480, system WebView 83 (from 2020). Run it again
+with **Actions → Android build → Run workflow**; ordinary builds skip it.
+
+| Checked | Result |
+|---|---|
+| YouTube's player loads in the app, is ready, and is the right size | Yes, 480x270 |
+| The app identifies itself to YouTube as required (referrer) | Yes |
+| A video plays | **Not shown.** YouTube answered "Sign in to confirm you're not a bot" |
+| Same video in the build machine's current Chrome | Same refusal, so it is the data-centre address, not the app |
+| YouTube's own message is visible in WebView 83 | No, the area stays black; current Chrome shows it |
+| Memory (PSS), app and browser processes together | about 62 MB before, 232 MB with the player open, no video decoding |
+
+Playback, sound and smoothness on the Echo are therefore unproven. The memory
+figure is from a 64-bit emulator; the Echo's own must be measured (P1 to P3 in
+[DAY-ONE-ACCEPTANCE.md](DAY-ONE-ACCEPTANCE.md)).
