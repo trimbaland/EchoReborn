@@ -136,3 +136,13 @@ A successful Gradle build and unit tests mean compile/logic evidence only. No th
 - Q2: Timer sound is loud enough from the next room with media volume at zero.
 - Q3: Ask Pepe something long and switch the router off mid-answer. It gives up within about 15 seconds and the wake word works again once Wi-Fi is back.
 - Q4: Leave it running for a week. Note free memory each morning and anything under "Last problem" in Check this Echo.
+
+## R. 0.7.0 everyday use (all open until done on the Echo)
+- R1: Radio, before any key is set up: Music → Live radio, one Spanish and one British station, five minutes each. Sound throughout, clock and timers still quick. Then an hour while cooking.
+- R2: Pull the router's plug for a minute while the radio plays. It comes back by itself.
+- R3: Set up from your phone, from both household phones. The camera reads the code at arm's length in daylight and at night. Both list codes too, with a long list.
+- R4: Paste three recipes from sites you use. Nothing missing or in the wrong place. Ask Pepe for two, one in each language, and check them before cooking.
+- R5: Let a timer ring with wet hands. "Hey Pepe" stops it from across the kitchen, ten tries; note how many needed repeating. It must never stop by itself.
+- R6: The chime is loud enough from the next room.
+- R7: "Rain in about…" against the window for a week, in Surrey and in Spain. The quarter-hour forecast is finer in Surrey than in Elche.
+- R8: A reminder for tomorrow survives a night and a power cut.

@@ -38,6 +38,9 @@ See [CHANGELOG.md](CHANGELOG.md) for exactly what has been compiled and tested.
 |---|---|
 | ![](docs/screenshots/01-home-morning.png) | ![](docs/screenshots/01-home-night.png) |
 | ![](docs/screenshots/21-youtube-home-day.png) | ![](docs/screenshots/11-devices-demo-day.png) |
+| ![](docs/screenshots/30-home-rain-reminder.png) | ![](docs/screenshots/34-set-up.png) |
+| ![](docs/screenshots/33-recipe-ingredients.png) | ![](docs/screenshots/33-recipe-step.png) |
+| ![](docs/screenshots/32-radio.png) | ![](docs/screenshots/35-shopping-code.png) |
 | ![](docs/screenshots/21-youtube-playing-day.png) | ![](docs/screenshots/22-docked-recipe.png) |
 | ![](docs/screenshots/03-timers-evening.png) | ![](docs/screenshots/05-new-timer-day.png) |
 | ![](docs/screenshots/06-shopping-morning.png) | ![](docs/screenshots/10-ringing-two-timers-night.png) |

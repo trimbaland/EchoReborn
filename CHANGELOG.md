@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.7.0 — everyday use (unreleased)
+**New**
+- **Live radio.** Free, no key or account, sound only. "Play Radio 2", "pon Los 40", or Music → Live radio. Stations played are remembered and work without the directory. A dropped station is retried for 15 minutes; alarms silence it and Pepe turns it down. A song replaces the radio and the other way round, so only one uses memory.
+- **Set up from your phone.** Scan a code, then paste keys, logins, the home town, recipes or shopping there instead of typing on the display. Google checks each key before it is saved. What is sent is encrypted with the code on the screen, and the page closes with the screen. A new display opens on a list of what is left to set up.
+- **Recipes.** Ask Pepe for one, or paste any recipe from a phone, in English or Spanish; the strict format is no longer needed. Ingredients come first and go on the shopping list with a tap. Times in a step start a timer with a tap, and running timers stay in view. Steps are shown as large as they fit. The last 24 recipes are kept.
+- **Rain with a time.** "Rain in about 25 min", "Dry until about 17:00" on the clock and forecast, and Pepe answers whether the washing can go out. Showers are now counted; only steady rain was before.
+- **Reminders** for a time of day, by voice or Timers → New → At a time, up to two weeks ahead. They survive restarts and a corrected clock.
+- **Hands-free alarms.** Tap anywhere, or say "Hey Pepe", to stop one; never in its first moments. The alarm says how long ago the timer ended and offers five more minutes. The app now plays its own chime, with rests in it so the wake word can be heard.
+- **Shopping list to go.** A code puts the list into WhatsApp or plain text on a phone.
+- Lights off (never plugs), when each long timer will be ready, and an idea of what to say each time Pepe listens.
+
+**Changed**
+- Settings are in four tabs.
+- The one-recipe-only, unencrypted phone page of earlier versions is gone.
+
+**Checked by** 262 unit tests including 90,000 random interface steps, a real browser against the phone page, a barcode reader against every size of code, and the app itself on an Android 11 emulator. The alarm chime was tested against the wake word with synthetic voices only. Not on the Echo. See docs/TESTING.md.
+
 ## 0.6.1 — stability (unreleased)
 **Fixed**
 - If Wi-Fi or Gemini went quiet in the middle of an answer, Pepe could sit "speaking", with the wake word off, for up to nine minutes. It now says "Connection lost" within about 12 seconds.

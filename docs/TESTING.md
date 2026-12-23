@@ -11,6 +11,10 @@
 | `AppUiTest` | Drives the real UI by tapping drawn labels: navigation to every screen and back, preset and custom timers, ringing overlay Stop/+1, idle return (except a running countdown), shopping, settings, 12 h clock, typed commands |
 
 | `RandomUseTest` | 60 seeded runs of 1,500 random taps, drags, phrases, clock jumps, devices, weather and player events. Nothing may throw, cover the video or miss a due timer. A failure names its seed |
+| `EverydayTest` | Radio, reminders, hands-free alarms, recipes, rain on the clock, the list code, lights off and every setting, by touch and by voice |
+| `RecipeTextTest` | Pasted recipes: websites, chats, notes, no headings, both languages, things that are not recipes; times in steps |
+| `RainOutlookTest` | When rain starts and stops, gaps, traces, high odds without amounts, missing figures |
+| `PhoneLinkTest`, `QrTest` | Encryption, wrong codes, replays, tampering, junk requests, idle connections, expiry; codes read back with zxing-cpp |
 | `OddInputTest` | 60,000 jumbled phrases, 20,000 spoiled service replies, 40,000 damaged save files |
 | `YouTubeTest`, `YouTubeScreensTest` | Song choice, playback rules, problems in plain words, the video never covered |
 | `JsonTest` | Parsing/writing, escapes, Unicode, ordering |
@@ -44,6 +48,26 @@ Idle on the clock used 0.2% of one emulator core, and the wake word listener 2 t
 
 **Actions → Android build → Run workflow** repeats it with 80,000 fresh random
 touches and also tries YouTube.
+
+## The phone page in a real browser
+
+`tools/setup/phone-page.mjs` opens the page in Chromium as a phone would, on an
+address the browser treats as insecure, and sends every form in both languages,
+by scanned and by typed code, right and wrong.
+
+## Saying "Hey Pepe" over the alarm
+
+`tools/wake/train/alarm_test.py`, 56 synthetic voices speaking over the chime in a
+simulated room, at Balanced:
+
+| Chime, compared with the voice | Heard | Set off by the chime alone, 15 min |
+|---|---|---|
+| Quieter | 94% | 0 |
+| Louder | 87% | 0 |
+| Four times louder | 78% | 0 |
+| *Ordinary digital beeps, louder* | *62%* | *0* |
+
+The Echo's own microphone and speaker, a few centimetres apart, are the real test.
 
 ## Visual
 
