@@ -8,6 +8,11 @@ package org.echoreborn.display.core.music;
 public interface MusicPort {
     /** The visible YouTube player and its library, or null for a source that plays elsewhere. */
     default YouTubeSession youtube(){return null;}
+    /** Live radio, which works beside either source, or null. */
+    default Radio radio(){return null;}
+    default boolean playRadio(String station){return false;}
+    default void playStation(Radio.Station station){}
+    default void stopRadio(){}
     /** What the assistant says when nothing can play yet. */
     default String setupHint(){return "Install "+appName()+" on the display and connect it in Music first.";}
     /** A video's own thumbnail, unaltered. False while it loads. */

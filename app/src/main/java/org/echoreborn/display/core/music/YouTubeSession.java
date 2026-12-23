@@ -272,6 +272,8 @@ public final class YouTubeSession {
         else if (want && !playing && holds.isEmpty() && problem == Problem.NONE && now - loadedAt >= (heard ? ADVERT_MS : STUCK_MS)) fail(Problem.STUCK);
     }
     /** Closes the player but remembers the song and place. */
+    /** Something else is about to play: stop, and forget any search still on its way. */
+    public void giveWay() { ++work; if (problem == Problem.SEARCHING) problem = Problem.NONE; release(); }
     public void release() { if (closed) return; settle(); resumeAt = position; closed = true; want = false; player.close(); changed.run(); }
 
     // ------------------------------------------------------------ reports from the player

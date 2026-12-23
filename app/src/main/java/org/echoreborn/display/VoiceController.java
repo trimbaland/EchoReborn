@@ -142,7 +142,8 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
     }
     void refreshWake() {
         if(wake==null)return;
-        boolean enabled=foreground&&configured()&&store.wakeEnabled()&&!store.timers.anyRinging()
+        // Over a ringing alarm the wake word means "stop", which needs no assistant.
+        boolean enabled=foreground&&(configured()||store.timers.anyRinging())&&store.wakeEnabled()
                 &&context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED;
         if(!enabled){wake.disarm();return;}
         // The detector is already paused during the Live session. Retain its initialized

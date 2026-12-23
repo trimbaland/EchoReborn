@@ -5,7 +5,7 @@ package org.echoreborn.display.core.ui;
  * any size and need no image assets. One consistent stroke weight throughout.
  */
 public final class Icons {
-    public enum Icon { MUSIC, BULB, MIC, TIMER, LIST, SLIDERS, BACK, PLUS, MINUS, CLOSE, PAUSE, PLAY, CHECK, SKIP_NEXT, SKIP_PREV, BOOK, SUN, PLUG, POT }
+    public enum Icon { MUSIC, BULB, MIC, TIMER, LIST, SLIDERS, BACK, PLUS, MINUS, CLOSE, PAUSE, PLAY, CHECK, SKIP_NEXT, SKIP_PREV, BOOK, SUN, PLUG, POT, RADIO, PHONE, BELL }
 
     private Icons() {}
 
@@ -50,6 +50,22 @@ public final class Icons {
                 break;
             case BOOK:
                 g.poly(false, 12, 6, 5, 4, 3, 5, 3, 19, 5, 18, 12, 20, 19, 18, 21, 19, 21, 5, 19, 4, 12, 6, 12, 20);
+                break;
+            case RADIO:
+                g.roundRect(3, 9, 21, 20.5f, 2.5f);
+                g.line(6.5f, 9, 17.5f, 3.5f);
+                g.circle(8.5f, 14.8f, 2.6f);
+                g.line(14, 13, 18, 13);
+                g.line(14, 16.5f, 18, 16.5f);
+                break;
+            case PHONE:
+                g.roundRect(6.5f, 2.5f, 17.5f, 21.5f, 2.5f);
+                g.line(10.8f, 18.4f, 13.2f, 18.4f);
+                break;
+            case BELL:
+                g.poly(false, 4, 17.5f, 6, 15, 6, 10.5f, 7.6f, 7, 12, 5, 16.4f, 7, 18, 10.5f, 18, 15, 20, 17.5f, 4, 17.5f);
+                g.line(12, 5, 12, 3);
+                g.line(10.3f, 20.6f, 13.7f, 20.6f);
                 break;
             case PLUG:
                 g.roundRect(5.5f, 8.5f, 18.5f, 16, 3);

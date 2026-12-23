@@ -71,7 +71,16 @@ public class AppUiTest {
         @Override public boolean systemUses24h() { return true; }
         @Override public boolean systemSpanish() { return false; }
         String keyStatus = "";
-        int keyEdits;
+        int keyEdits, phoneClosed;
+        AppUi.PhonePage phone;
+        String phoneOpened;
+        boolean wakeOn;
+        org.echoreborn.display.core.weather.WeatherSnapshot weather;
+        @Override public org.echoreborn.display.core.weather.WeatherSnapshot weather() { return weather; }
+        @Override public void openPhone(String part) { phoneOpened = part; }
+        @Override public void closePhone() { phoneClosed++; }
+        @Override public AppUi.PhonePage phone() { return phone; }
+        @Override public boolean wakeOn() { return wakeOn; }
         @Override public String geminiKeyStatus() { return keyStatus; }
         @Override public void editGeminiKey() { keyEdits++; }
     }
@@ -141,7 +150,7 @@ public class AppUiTest {
         assertTrue(host.timerSaves > 0);
         assertTrue(ui.nextRedrawDelay() <= 1010);
         // Note the countdown text drawn digit by digit (tabular), so check pieces.
-        assertTrue(p.has("Pasta"));
+        assertTrue(p.has("Pasta  ·  ready at 13:17"));
     }
 
     @Test public void newTimerFlow() {
@@ -214,7 +223,7 @@ public class AppUiTest {
         assertEquals(2, ui.shopping.all().size());
         tapText("Leche");
         assertTrue(ui.shopping.find("leche").purchased);
-        tapText("Clear bought");
+        tapText("Clear");
         assertEquals(1, ui.shopping.all().size());
         assertEquals("Plátanos", ui.shopping.all().get(0).text);
         ui.tap(48, 54); draw();
@@ -225,8 +234,10 @@ public class AppUiTest {
     @Test public void settingsChangeThemeAndLanguage() {
         ui.show(AppUi.Screen.SETTINGS);
         draw();
+        tapText("Screen");
         tapText("Night");
         assertEquals(Palette.NIGHT, ui.palette().id);
+        tapText("General");
         tapText("Español");
         assertTrue(ui.i18n().spanish);
         assertTrue(p.has("Ajustes"));
@@ -322,11 +333,18 @@ public class AppUiTest {
         tapText("Ask");
         assertEquals(0, v.starts);
         assertTrue(p.has("Gemini isn't set up yet"));
-        tapText("Open settings");
-        assertEquals(AppUi.Screen.SETTINGS, ui.screen());
-        assertTrue(p.has("Not set"));
-        tapText("Add");
-        assertEquals(1, host.keyEdits);
+        host.phone = new AppUi.PhonePage("http://192.168.1.9:40000/#0123456789AB", "192.168.1.9:40000", "0123-4567-89AB", "");
+        tapText("Set up");
+        assertEquals(AppUi.Screen.PHONE, ui.screen());
+        assertEquals("", host.phoneOpened);
+        assertTrue(p.has("0123-4567-89AB"));
+        tapText("Pepe, the assistant");
+        assertEquals("the keyboard on the display still works", 1, host.keyEdits);
+        host.now += 5 * 60_000; draw();
+        assertEquals("stays while the phone is being used", AppUi.Screen.PHONE, ui.screen());
+        host.phone = null; draw();
+        assertEquals("closes with the page", AppUi.Screen.HOME, ui.screen());
+        assertTrue(ui.settings.welcomed);
     }
 
     @Test public void backgroundControlsStayInMusicAndSetupIsExplicit() {
@@ -413,12 +431,13 @@ public class AppUiTest {
     @Test public void cookingRetainsStepAndUpdatesFromVoiceTool(){
         ui.importRecipe(org.echoreborn.display.core.recipe.Recipe.parse(
             org.echoreborn.display.core.recipe.RecipeTest.SAMPLE));
-        draw();assertTrue(p.has("Pela las patatas."));assertTrue(p.has("Step 1 / 2"));
+        draw();assertTrue("what is needed comes first",p.has("3 huevos"));
+        tapText("Start cooking");assertTrue(p.has("Pela las patatas."));assertTrue(p.has("Step 1 / 2"));
         host.now+=300000;draw();assertEquals(AppUi.Screen.RECIPE,ui.screen());
         assertEquals(true,ui.recipeAction("next").get("ok"));draw();
         assertTrue(p.has("Bate los huevos."));assertTrue(p.has("Step 2 / 2"));
         assertEquals(false,ui.recipeAction("next").get("ok"));
-        ui.recipeAction("ingredients");draw();assertTrue(p.has("• 3 huevos"));
+        ui.recipeAction("ingredients");draw();assertTrue(p.has("3 huevos"));
     }
 
     @Test public void displayCareShiftsClockAndNavAndDimsWithoutExtraPolling(){
@@ -472,10 +491,8 @@ public class AppUiTest {
     }
 
     @Test public void displayCareSettingsCanBeReachedAndChanged(){
-        ui.show(AppUi.Screen.SETTINGS);draw();
-        for(int i=0;i<5;i++){
-            ui.onDown(470,453);ui.onMove(470,370);ui.onMove(470,140);ui.onUp(470,140);draw();
-        }
+        ui.show(AppUi.Screen.SETTINGS);draw();tapText("Screen");
+        ui.onDown(470,453);ui.onMove(470,420);ui.onMove(470,380);ui.onUp(470,380);draw();
         assertTrue(p.has("Display care"));assertTrue(p.has("Night screen"));
         tapText("Off");assertFalse(ui.settings.displayCare);
         tapText("Blank");assertTrue(ui.settings.blankNight);

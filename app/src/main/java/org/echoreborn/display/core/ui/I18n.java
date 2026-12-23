@@ -43,7 +43,7 @@ public final class I18n {
         genericTimer = es ? "Temporizador" : "Timer";
         add = es ? "Añadir" : "Add";
         start = es ? "Empezar" : "Start";
-        clearBought = es ? "Quitar comprados" : "Clear bought";
+        clearBought = es ? "Quitar" : "Clear";
         noTimers = es ? "Sin temporizadores" : "No timers running";
         noTimersHint = es ? "Empieza uno rápido:" : "Start one quickly:";
         paused = es ? "En pausa" : "Paused";

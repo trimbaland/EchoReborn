@@ -117,6 +117,8 @@ final class Store {
     /** A search-only key for YouTube; kept with the other secrets and never shown. */
     String youTubeKey() { return secrets.getString("youtube_key", ""); }
     void setYouTubeKey(String key) { secrets.edit().putString("youtube_key", key == null ? "" : key.trim()).apply(); }
+    String radioStations() { return prefs.getString("radio_stations", ""); }
+    void saveRadioStations(String value) { prefs.edit().putString("radio_stations", value).apply(); }
     String youTubeRecent() { return prefs.getString("youtube_recent", ""); }
     void saveYouTubeRecent(String value) { prefs.edit().putString("youtube_recent", value).apply(); }
 

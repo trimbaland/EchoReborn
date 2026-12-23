@@ -98,14 +98,13 @@ final class YouTubeMusic implements MusicPort {
     }
     /** Checks a new key with a lookup that does not use one of the daily searches. Result: "" or Google's reason. */
     void checkKey(String key, java.util.function.Consumer<String> done) {
-        io.execute(() -> {
-            String result = "";
-            try { api(YouTube.details(java.util.Collections.singletonList("M7lc1UVf-VE")), key); }
-            catch (YouTubeSession.ApiException e) { String m = e.getMessage(); result = m == null ? "refused" : m; }
-            catch (Exception e) { result = "offline"; }
-            final String r = result;
-            main.post(() -> { if (!closed) done.accept(r); });
-        });
+        io.execute(() -> { final String r = checkNow(key); main.post(() -> { if (!closed) done.accept(r); }); });
+    }
+    /** The same, waiting for the answer. Not for the main thread. */
+    static String checkNow(String key) {
+        try { api(YouTube.details(java.util.Collections.singletonList("M7lc1UVf-VE")), key); return ""; }
+        catch (YouTubeSession.ApiException e) { return e.getMessage() == null ? "refused" : e.getMessage(); }
+        catch (Exception e) { return "offline"; }
     }
 
     // ------------------------------------------------------------ pictures

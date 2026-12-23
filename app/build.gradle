@@ -14,8 +14,8 @@ android {
         // exact-alarm / notification-permission changes of API 31-34, which
         // would add runtime prompts on a wall display. Not for Play Store.
         targetSdk 30
-        versionCode 20
-        versionName '0.6.1'
+        versionCode 21
+        versionName '0.7.0'
         testInstrumentationRunner 'org.echoreborn.display.PepeRuntimeInstrumentation'
     }
 

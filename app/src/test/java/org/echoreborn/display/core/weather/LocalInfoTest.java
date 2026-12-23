@@ -24,13 +24,13 @@ public class LocalInfoTest {
             urls.add(url);
             if(url.contains("geocoding"))return Json.o("results",Json.a(town("Cranleigh","England","United Kingdom","Europe/London",51.14,-0.48)));
             return Json.o("current",Json.o("temperature_2m",5.3,"weather_code",61),
-                "minutely_15",Json.o("time",Json.a("2026-12-19T11:00","2026-12-19T11:15","2026-12-19T11:30","2026-12-19T11:45","2026-12-19T12:00","2026-12-19T12:15","2026-12-19T12:30"),"rain",Json.a(0.0,0.1,0.0,0.3,null,0.1,0.5)),
+                "minutely_15",Json.o("time",Json.a("2026-12-19T11:00","2026-12-19T11:15","2026-12-19T11:30","2026-12-19T11:45","2026-12-19T12:00","2026-12-19T12:15","2026-12-19T12:30"),"precipitation",Json.a(0.0,0.1,0.0,0.3,null,0.1,0.5)),
                 "daily",Json.o("sunset",Json.a("2026-12-19T15:55")));
         });
         Map<String,Object> result=service.lookup("get_weather","","Cranleigh, Surrey",NOW);
         assertEquals(true,result.get("ok"));assertEquals(5.3,Json.path(result,"current","temperature_2m"));
         assertEquals(5,Json.arr(result.get("next_hour_rain_intervals")).size());
-        assertTrue(urls.get(0).contains("name=Cranleigh"));assertTrue(urls.get(1).contains("minutely_15=rain"));
+        assertTrue(urls.get(0).contains("name=Cranleigh"));assertTrue(urls.get(1).contains("minutely_15=precipitation"));
         assertTrue(service.lookup("get_weather","","Cranleigh, Surrey",NOW+60_000).get("ok").equals(true));
         assertEquals(2,urls.size());
     }

@@ -166,8 +166,8 @@ public final class LocalInfo {
             if(data==null){
                 data=fetch.get("https://api.open-meteo.com/v1/forecast?latitude="+p.lat+"&longitude="+p.lon
                         +"&current=temperature_2m,apparent_temperature,weather_code,precipitation,wind_speed_10m,is_day"
-                        +"&hourly=precipitation_probability,temperature_2m,weather_code,is_day"
-                        +"&minutely_15=rain&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,precipitation_probability_max"
+                        +"&hourly=precipitation_probability,precipitation,temperature_2m,weather_code,is_day"
+                        +"&minutely_15=precipitation&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,precipitation_probability_max"
                         +"&timezone="+enc(p.zone)+"&wind_speed_unit=mph&forecast_days=7&temperature_unit=celsius");
                 if(Json.obj(Json.path(data,"current"))==null||Json.path(data,"current","temperature_2m")==null)
                     return error("Weather provider returned no current forecast.");
@@ -177,8 +177,11 @@ public final class LocalInfo {
             result.put("current",Json.path(data,"current"));result.put("current_units",Json.path(data,"current_units"));
             result.put("daily",Json.path(data,"daily"));
             if("get_weather_display".equals(action)){result.put("hourly",Json.path(data,"hourly"));result.put("fetched_at",fetchedAt);}result.put("daily_units",Json.path(data,"daily_units"));
+            RainOutlook outlook=RainOutlook.of(RainOutlook.slots(Json.path(data,"minutely_15"),15*60_000L,ZoneId.of(p.zone)),RainOutlook.slots(Json.path(data,"hourly"),60*60_000L,ZoneId.of(p.zone)),now);
+            if("get_weather_display".equals(action))result.put("quarter_hours",Json.path(data,"minutely_15"));
+            else if(outlook.kind!=RainOutlook.Kind.UNKNOWN)result.put("rain_outlook",outlook.text(now,ZoneId.of(p.zone),false,true)+" (local time). Use this for when rain starts or stops, and whether washing can go out.");
             // Rain is a preceding 15-minute accumulation, not a guarantee of rain.
-            result.put("next_hour_rain_intervals",intervals(data,"minutely_15","rain",local,60));
+            result.put("next_hour_rain_intervals",intervals(data,"minutely_15","precipitation",local,60));
             result.put("next_6h_precipitation_probability_intervals",intervals(data,"hourly","precipitation_probability",local,360));
             result.put("interval_note","Values describe intervals ending at the given local time. Null/empty means unavailable, not zero. Rain in mm, precipitation probability in percent. 15-minute rain may be interpolated.");
             result.put("weather_codes","WMO: 0 clear; 1-3 cloud; 45/48 fog; 51-57 drizzle; 61-67 rain; 71-77 snow; 80-82 showers; 85-86 snow showers; 95-99 thunder.");

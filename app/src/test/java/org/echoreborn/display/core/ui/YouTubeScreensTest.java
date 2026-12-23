@@ -57,6 +57,8 @@ public class YouTubeScreensTest {
         boolean has(String s) { for (String t : texts) if (t.contains(s)) return true; return false; }
     }
     static final class Host extends AppUiTest.FakeHost {
+        AppUi.PhonePage phone = new AppUi.PhonePage("http://192.168.1.9:40000/#0123456789AB", "192.168.1.9:40000", "0123-4567-89AB", "The recipe is on the display");
+        @Override public AppUi.PhonePage phone() { return phone; }
         float[] player = new float[4]; int setups; List<String> found = new ArrayList<>();
         @Override public void placePlayer(float l, float t, float r, float b) { player = new float[]{l, t, r, b}; }
         @Override public void setupYouTube() { setups++; }
@@ -135,6 +137,7 @@ public class YouTubeScreensTest {
         ui.importRecipe(org.echoreborn.display.core.recipe.Recipe.parse("ECHO RECIPE 1\nTitle: Lemon pasta\nLanguage: en\nServes: 3\nIngredients:\n- 250 g pasta\n- 1 lemon\nSteps:\n1. Bring a large pan of salted water to a boil. Add the pasta and cook until al dente.\n2. Toss."));
         List<String> covered = new ArrayList<>();
         for (int timers = 0; timers < 3; timers++) {
+            ui.shopping.add("Milk " + timers, host.now); ui.timers.remind("Take the chicken out of the freezer " + timers, host.now + 3600_000L, host.now);
             if (timers > 0) ui.timers.start(timers == 1 ? "Pasta" : "Garlic bread with extra cheese", 12 * 60_000L * timers, host.now);
             for (AppUi.Screen s : AppUi.Screen.values()) for (int spoken = 0; spoken < 2; spoken++) {
                 voice.state = spoken == 1 ? LiveSession.State.SPEAKING : LiveSession.State.OFF;
@@ -204,9 +207,9 @@ public class YouTubeScreensTest {
     @Test public void sourceIsAChoiceInSettings() {
         assertEquals("YouTube is the default", 0, ui.settings.musicSource);
         ui.show(AppUi.Screen.SETTINGS); draw(); int saves = host.settingsSaves;
-        ui.onDown(300, 440); ui.onMove(300, 380); ui.onMove(300, 200); ui.onUp(300, 200); draw(); tap("Spotify");
+        tap("Music"); tap("Spotify");
         assertEquals(1, ui.settings.musicSource); assertEquals(saves + 1, host.settingsSaves);
         assertEquals(1, Settings.decode(ui.settings.encode()).musicSource);
-        assertEquals("settings saved by older versions", 0, Settings.decode(ui.settings.encode().replaceAll("\t[^\t]*$", "")).musicSource);
+        assertEquals("settings saved by older versions", 0, Settings.decode(ui.settings.encode().replaceAll("(\t[^\t]*){2}$", "")).musicSource);
     }
 }

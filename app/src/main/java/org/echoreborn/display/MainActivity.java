@@ -11,6 +11,9 @@ import org.echoreborn.display.core.util.Json;
 import java.util.Map;
 import android.speech.tts.TextToSpeech;
 import org.echoreborn.display.core.recipe.Recipe;
+import org.echoreborn.display.core.recipe.RecipeBook;
+import org.echoreborn.display.core.recipe.RecipeText;
+import org.echoreborn.display.core.setup.PhoneLink;
 import android.content.SharedPreferences;
 import java.net.InetAddress;
 import android.app.AlertDialog;
@@ -85,8 +88,11 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     private boolean recipeSpeechReady;
     private int recipeSpeechGeneration;
     private String pendingRecipeText, pendingRecipeLanguage;
-    private RecipeReceiver receiver;
-    private AlertDialog receiveDialog;
+    private RadioPlayer radio;
+    private org.echoreborn.display.core.weather.LocalInfo localInfo;
+    private PhoneLink link;
+    private AppUi.PhonePage phonePage;
+    private boolean greeted;
     private SharedPreferences recipePrefs;
 
     private final BroadcastReceiver clockChanges = new BroadcastReceiver() {
@@ -112,10 +118,12 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         recipePrefs=getSharedPreferences("cook_recipe",MODE_PRIVATE);
         try{ui.restoreRecipe(Recipe.parse(recipePrefs.getString("recipe","")),recipePrefs.getInt("step",0));}
         catch(IllegalArgumentException ignored){}
+        ui.restoreRecipes(RecipeBook.decode(recipePrefs.getString("book","")));
         view = new DisplayView(this);
         view.bind(ui, this);
         root = new FrameLayout(this);
         root.addView(view, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        radio=new RadioPlayer(this,store.radioStations(),store::saveRadioStations,this::requestRedraw);
         applyMusicSource();
         lights = new HomeAssistantLights(this, this::requestRedraw, this::configureLights);
         smartLife=new SmartLifeController(this,this::requestRedraw,this::setupSmartLife);
@@ -123,18 +131,19 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         // Every connected app feeds one list; none replaces another.
         devices=new CombinedDevices(this::manageDevices,android.os.SystemClock::elapsedRealtime).add("sl",smartLife).add("tp",tapo).add("ha",lights);
         ui.setLights(devices);
-        org.echoreborn.display.core.weather.LocalInfo localInfo=new org.echoreborn.display.core.weather.LocalInfo(store.homePreset);
+        localInfo=new org.echoreborn.display.core.weather.LocalInfo(store.homePreset);
         weather=new WeatherController(localInfo,this::requestRedraw);
         voice = new VoiceController(this, store, ui, this, this::requestRedraw,localInfo);
         ui.setVoice(voice);
         store.migrateWake();
-        wake=new WakeController(this,ui::talk,this::requestRedraw);
+        wake=new WakeController(this,()->{ui.wakeWord();voice.refreshWake();},this::requestRedraw);
         voice.attachWake(wake);
         setContentView(root, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         // After Android has ended the app, the old intent comes back; acting on it again would repeat an old share.
         if(savedInstanceState!=null)return;
         handleDebugExtras(getIntent());
+        greet();
         if(music==null||!music.account.callback(getIntent().getData()))handleRecipeShare(getIntent());
     }
 
@@ -147,7 +156,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     }
 
     @Override protected void onStart(){super.onStart();Recovery.visible=true;}
-    @Override protected void onStop(){Recovery.visible=false;super.onStop();}
+    @Override protected void onStop(){Recovery.visible=false;closePhone();super.onStop();}
     @Override public void onTrimMemory(int level){
         super.onTrimMemory(level);
         if(level==TRIM_MEMORY_UI_HIDDEN)return; // only means another app came to the front
@@ -173,6 +182,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         // Catch anything that finished while we were away, then re-sync alarms.
         store.completeDueAndSync();
         resumed=true;
+        radio.radio().hold("background",false);
         if(youtube!=null)youtube.start();
         if(music!=null)music.start();
         view.setActive(true);
@@ -187,8 +197,8 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         voice.foreground(false);
         weather.foreground(false,store.settings.homeTown);
         releaseRecipeSpeech();
-        closeReceiver();
         resumed=false;
+        radio.radio().hold("background",true);
         if(youtube!=null)youtube.stop();
         if(music!=null)music.stop();
         view.setActive(false);
@@ -202,6 +212,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         releaseRecipeSpeech();
         if(youtube!=null)youtube.destroy();
         if(music!=null)music.destroy();
+        radio.destroy();
         lights.close();
         smartLife.close();
         tapo.close();
@@ -268,12 +279,17 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
             if(android.os.SystemClock.elapsedRealtime()-android.os.Process.getStartElapsedRealtime()<12*3600_000L)return;
             if(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)!=4)return;
         }
-        boolean busy=!resumed||ui.screen()!=AppUi.Screen.HOME||!store.timers.isEmpty()||voice.state()!=org.echoreborn.display.core.assistant.LiveSession.State.OFF
-            ||wake.enrolling()||open.stream().anyMatch(AlertDialog::isShowing)||receiver!=null||(youtube!=null&&youtube.youtube().alive())
+        boolean busy=!resumed||ui.screen()!=AppUi.Screen.HOME||timersNeedUs()||voice.state()!=org.echoreborn.display.core.assistant.LiveSession.State.OFF
+            ||wake.enrolling()||open.stream().anyMatch(AlertDialog::isShowing)||link!=null||radio.radio().on()||(youtube!=null&&youtube.youtube().alive())
             ||(music!=null&&music.track().playing)||ui.sinceTouched()<10*60_000L&&!now;
         if(!busy)Recovery.restart(this);
     }
 
+    /** Android wakes the app for a reminder, so only one that is nearly due needs it to stay as it is. */
+    private boolean timersNeedUs(){
+        for(NamedTimer t:store.timers.all())if(!t.reminder||t.state!=NamedTimer.State.RUNNING||t.endAtMs-now()<10*60_000L)return true;
+        return false;
+    }
     private void stopAmbientSensor(){
         if(sensorRegistered){sensors.unregisterListener(ambientListener);sensorRegistered=false;}
         ambientLux=Float.NaN;
@@ -365,11 +381,11 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         if(spotify&&music==null){
             if(youtube!=null){youtube.destroy();youtube=null;}
             music=new SpotifyMusic(this,this::requestRedraw,this::configureSpotify,this::chooseSpotifyPlayer);
-            ui.setMusic(music);if(resumed)music.start();
+            ui.setMusic(new org.echoreborn.display.core.music.WithRadio(music,radio.radio(),()->ui.i18n().spanish));if(resumed)music.start();
         }else if(!spotify&&youtube==null){
             if(music!=null){music.destroy();music=null;}
             youtube=new YouTubeMusic(this,root,store,this::requestRedraw);
-            ui.setMusic(youtube);if(resumed)youtube.start();
+            ui.setMusic(new org.echoreborn.display.core.music.WithRadio(youtube,radio.radio(),()->ui.i18n().spanish));if(resumed)youtube.start();
         }
     }
     @Override public void placePlayer(float l,float t,float r,float b){
@@ -382,7 +398,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         AlertDialog.Builder d=dialogs().setTitle(es?"Música gratis con YouTube":"Free music from YouTube")
             .setMessage(es?"Para buscar canciones hace falta una clave gratuita de Google (100 búsquedas al día, sin tarjeta).\n\nEn el móvil o el ordenador, abre console.cloud.google.com:\n1. Biblioteca → YouTube Data API v3 → Habilitar\n2. Credenciales → Crear credenciales → Clave de API\n3. Limítala a YouTube Data API v3\n\nDespués envíala aquí."
                 :"Finding songs needs a free Google key (100 searches a day, no card).\n\nOn your phone or computer, open console.cloud.google.com:\n1. Library → YouTube Data API v3 → Enable\n2. Credentials → Create credentials → API key\n3. Restrict it to YouTube Data API v3\n\nThen send it here.")
-            .setPositiveButton(es?"Enviar desde el móvil":"Send from phone",(x,w)->receiveYouTubeKey())
+            .setPositiveButton(es?"Enviar desde el móvil":"Send from phone",(x,w)->ui.showPhone("youtube"))
             .setNeutralButton(es?"Escribirla aquí":"Type it here",(x,w)->showTextDialog(es?"Clave de YouTube":"YouTube key","AIza…","",
                 InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,this::tryYouTubeKey));
         if(set)d.setNegativeButton(es?"Quitar la clave":"Remove key",(x,w)->{store.setYouTubeKey("");if(youtube!=null)youtube.keyChanged();requestRedraw();});
@@ -399,21 +415,6 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         try{((android.app.ActivityManager)getSystemService(ACTIVITY_SERVICE)).getMemoryInfo(m);}catch(RuntimeException e){return "unknown";}
         return m.availMem/1048576+" MB free of "+m.totalMem/1048576+" MB"+(m.lowMemory?" (running low)":"");
     }
-    private void receiveYouTubeKey(){
-        boolean es=ui.i18n().spanish;
-        closeReceiver();
-        try{
-            InetAddress ip=RecipeReceiver.localAddress();
-            if(ip==null)throw new IllegalStateException();
-            final RecipeReceiver[] ref=new RecipeReceiver[1];
-            RecipeReceiver r=RecipeReceiver.forKey(ip,text->{
-                String key=text.trim();
-                if(!org.echoreborn.display.core.music.YouTube.plausibleKey(key))throw new IllegalArgumentException("That does not look like a key. Copy the whole key and try again.");
-                return ()->runOnUiThread(()->{if(receiver==ref[0])closeReceiver();tryYouTubeKey(key);});
-            },()->runOnUiThread(()->{if(receiver==ref[0])closeReceiver();}));
-            showReceiver(r,ref,es?"Enviar la clave":"Send the key",es);
-        }catch(Exception e){closeReceiver();dialogs().setMessage(es?"Conecta primero el Echo a tu Wi-Fi.":"Connect this Echo to your home Wi-Fi first.").setPositiveButton("OK",null).show();}
-    }
     private void tryYouTubeKey(String text){
         boolean es=ui.i18n().spanish;String key=text.trim();
         if(youtube==null)return;
@@ -422,12 +423,14 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         youtube.checkKey(key,problem->{
             if(isFinishing()||isDestroyed()||youtube==null)return;
             if(problem.isEmpty()){store.setYouTubeKey(key);youtube.keyChanged();requestRedraw();return;}
-            String why=problem.equals("offline")?(es?"No hay conexión con Google. Inténtalo otra vez.":"Could not reach Google. Try again.")
+            dialogs().setTitle("YouTube").setMessage(youTubeProblem(problem,es)).setPositiveButton("OK",null).show();
+        });
+    }
+    private static String youTubeProblem(String problem,boolean es){
+        return problem.equals("offline")?(es?"No hay conexión con Google. Inténtalo otra vez.":"Could not reach Google. Try again.")
                 :problem.contains("accessNotConfigured")||problem.contains("SERVICE_DISABLED")?(es?"La clave es válida, pero falta habilitar YouTube Data API v3 en ese proyecto. Tarda unos minutos en activarse.":"The key is real, but YouTube Data API v3 is not enabled for its project yet. It can take a few minutes after enabling.")
                 :problem.contains("BLOCKED")?(es?"La clave está limitada a otro servicio. Permite YouTube Data API v3 en sus restricciones.":"The key is limited to something else. Allow YouTube Data API v3 in its restrictions.")
                 :(es?"Google no aceptó la clave.":"Google did not accept the key.")+"\n\n"+problem;
-            dialogs().setTitle("YouTube").setMessage(why).setPositiveButton("OK",null).show();
-        });
     }
 
     private void configureSpotify(){
@@ -580,36 +583,144 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         CharSequence raw=intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
         if(raw==null)return;
         try{
-            Recipe r=Recipe.parse(raw.toString());
+            Recipe r=RecipeText.read(raw.toString());
             dialogs().setTitle(r.title).setMessage("Open this recipe on the display?")
                     .setPositiveButton("Open",(d,w)->ui.importRecipe(r)).setNegativeButton("Cancel",null).show();
-        }catch(IllegalArgumentException e){dialogs().setMessage("Share a recipe in ECHO RECIPE 1 format.").setPositiveButton("OK",null).show();}
+        }catch(IllegalArgumentException e){dialogs().setMessage(ui.i18n().spanish?"No se ven los ingredientes y los pasos. Comparte el texto de la receta, no un enlace.":"No ingredients and steps could be found. Share the recipe's text, not a link.").setPositiveButton("OK",null).show();}
     }
-    @Override public void receiveRecipe(){
-        closeReceiver();
+    @Override public void recipesChanged(){recipePrefs.edit().putString("book",ui.recipes().encode()).apply();}
+    @Override public boolean wakeOn(){
+        return store.wakeEnabled()&&checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)==android.content.pm.PackageManager.PERMISSION_GRANTED;
+    }
+
+    // ------------------------------------------------------------ setting up and sending from a phone
+
+    /** The first time, or with nothing set up yet, start with what there is to do rather than a bare clock. */
+    private void greet(){
+        if(greeted||store.settings.welcomed)return;
+        greeted=true;
+        if(!store.geminiKey().isEmpty()||!store.youTubeKey().isEmpty()){store.settings.welcomed=true;store.saveSettings();return;}
+        view.post(()->{if(!store.timers.anyRinging())ui.showPhone("");});
+    }
+    @Override public AppUi.PhonePage phone(){return phonePage;}
+    @Override public void openPhone(String part){
+        closePhone();
+        phonePage=new AppUi.PhonePage("","","","");
         try{
-            InetAddress ip=RecipeReceiver.localAddress();
-            if(ip==null)throw new IllegalStateException("Connect to your home Wi-Fi first.");
-            final RecipeReceiver[] ref=new RecipeReceiver[1];
-            RecipeReceiver r=new RecipeReceiver(ip,recipe->runOnUiThread(()->{
-                if(receiver==ref[0]){closeReceiver();ui.importRecipe(recipe);}
-            }),()->runOnUiThread(()->{if(receiver==ref[0])closeReceiver();}));
-            showReceiver(r,ref,ui.i18n().spanish?"Recibir receta":"Receive recipe",ui.i18n().spanish);
-        }catch(Exception e){closeReceiver();dialogs().setMessage("Unable to open recipe transfer. Check your Wi-Fi.").setPositiveButton("OK",null).show();}
+            InetAddress ip=PhoneLink.homeAddress();
+            if(ip!=null){
+                final PhoneLink[] mine=new PhoneLink[1];
+                PhoneLink l=new PhoneLink(ip,ui.i18n().spanish,android.os.SystemClock::elapsedRealtime,this::received,()->runOnUiThread(()->{if(link==mine[0])closePhone();}));
+                mine[0]=link=l;
+                phonePage=new AppUi.PhonePage(l.link(part),l.address(),l.code(),"");
+                l.start();
+            }
+        }catch(java.io.IOException e){android.util.Log.w("EchoRebornPhone","page unavailable",e);}
+        // Wi-Fi is often still joining when someone gets here first.
+        if(link==null)view.postDelayed(()->{if(link==null&&phonePage!=null&&ui.screen()==AppUi.Screen.PHONE)openPhone(part);},3000);
+        requestRedraw();
     }
-    private void showReceiver(RecipeReceiver r,RecipeReceiver[] ref,String title,boolean es){
-        ref[0]=r;receiver=r;
-        AlertDialog d=dialogs().setTitle(title)
-              .setMessage((es?"Abre en tu móvil:":"Open on your phone:")+"\n"+r.address()+"\n\n"+(es?"Código: ":"One-time code: ")+r.pin()
-                +"\n\n"+(es?"Solo Wi-Fi privado. Caduca en 5 minutos.":"Trusted home Wi-Fi only. Expires in 5 minutes."))
-              .setNegativeButton(es?"Cancelar":"Cancel",null).create();
-        receiveDialog=d;d.setOnDismissListener(di->{if(receiver==r)closeReceiver();});d.show();
-        r.start();
-        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(()->{if(receiver==r)closeReceiver();},300000);
+    @Override public void closePhone(){
+        PhoneLink l=link;link=null;phonePage=null;
+        if(l!=null)l.close();
+        requestRedraw();
     }
-    private void closeReceiver(){
-        RecipeReceiver r=receiver;receiver=null;if(r!=null)r.close();
-        AlertDialog d=receiveDialog;receiveDialog=null;if(d!=null)d.dismiss();
+    private void phoneSays(String text){
+        if(phonePage!=null)phonePage=new AppUi.PhonePage(phonePage.link,phonePage.address,phonePage.code,text);
+        requestRedraw();
+    }
+    private static String field(Map<String,Object> f,String name){Object v=f.get(name);return v instanceof String?((String)v).trim():"";}
+    /** One delivery from the phone page, on a background thread. Whatever it returns or throws is shown on the phone. */
+    private String received(String kind,Map<String,Object> f){
+        boolean es=ui.i18n().spanish;
+        String text=field(f,"text");
+        switch(kind){
+            case "recipe":{
+                Recipe r;
+                try{r=RecipeText.read(text);}
+                catch(IllegalArgumentException e){throw new IllegalArgumentException(text.matches("https?://\\S+")?(es?"Eso es un enlace. Abre la receta y copia su texto.":"That's a link. Open the recipe and copy its text.")
+                    :es?"No veo los ingredientes y los pasos. Pega la receta completa.":"I can't find the ingredients and the steps. Paste the whole recipe.");}
+                runOnUiThread(()->ui.importRecipe(r));
+                return es?"«"+r.title+"» está en la pantalla.":"“"+r.title+"” is on the display.";
+            }
+            case "shopping":{
+                java.util.List<String> items=new ArrayList<>();
+                for(String part:text.split("[\\n,;]+")){String item=part.replaceAll("^[\\s\\-*•·✓☐\\[\\]]+","").trim();if(!item.isEmpty()&&items.size()<100)items.add(item);}
+                if(items.isEmpty())throw new IllegalArgumentException(es?"No hay nada que añadir.":"There's nothing to add.");
+                String said=es?items.size()+" en la lista de la compra":items.size()+" on the shopping list";
+                runOnUiThread(()->{for(String i:items)store.shopping.add(i,now());store.saveShopping();phoneSays(said);});
+                return said+".";
+            }
+            case "town":{
+                String town=org.echoreborn.display.core.weather.LocalInfo.cleanTown(field(f,"town"));
+                Map<String,Object> found=localInfo.lookup("get_weather_display","",town,System.currentTimeMillis());
+                if(!Boolean.TRUE.equals(found.get("ok"))){
+                    java.util.List<Object> choices=Json.arr(found.get("choices"));
+                    if(choices!=null&&!choices.isEmpty()){StringBuilder b=new StringBuilder(es?"¿Cuál? Escribe una de estas: ":"Which one? Enter one of these: ");for(int i=0;i<choices.size();i++)b.append(i==0?"":"; ").append(choices.get(i));throw new IllegalArgumentException(b.toString());}
+                    if(String.valueOf(found.get("error")).startsWith("Town not found"))throw new IllegalArgumentException(es?"No encuentro esa localidad. Añade la región y el país.":"I can't find that town. Add the region and country.");
+                    throw new IllegalArgumentException(es?"No se puede consultar el tiempo ahora mismo. Inténtalo otra vez.":"The weather service isn't answering. Try again.");
+                }
+                String place=String.valueOf(found.get("location"));
+                runOnUiThread(()->{store.settings.homeTown=town;settingsChanged();phoneSays(place);});
+                return place+(es?". Listo.":". All set.");
+            }
+            case "gemini":{
+                String key=field(f,"key");
+                if(!key.matches("[\\w.\\-]{20,200}"))throw new IllegalArgumentException(es?"No parece una clave. Cópiala entera.":"That doesn't look like a key. Copy the whole key.");
+                String problem=checkGemini(key,es);
+                if(!problem.isEmpty())throw new IllegalArgumentException(problem);
+                String said=es?"Pepe está listo":"Pepe is ready";
+                runOnUiThread(()->{voice.stop();store.setGeminiKey(key);voice.refreshWake();phoneSays(said);});
+                return said+".";
+            }
+            case "youtube":{
+                String key=field(f,"key");
+                if(!org.echoreborn.display.core.music.YouTube.plausibleKey(key))throw new IllegalArgumentException(es?"No parece una clave. Cópiala entera.":"That doesn't look like a key. Copy the whole key.");
+                String problem=YouTubeMusic.checkNow(key);
+                if(!problem.isEmpty())throw new IllegalArgumentException(youTubeProblem(problem,es));
+                String said=es?"Las canciones están listas":"Songs are ready";
+                runOnUiThread(()->{store.setYouTubeKey(key);if(youtube!=null)youtube.keyChanged();phoneSays(said);});
+                return said+".";
+            }
+            case "tapo":{
+                String email=field(f,"email");Object password=f.get("password");
+                if(!email.contains("@")||!(password instanceof String)||((String)password).isEmpty())throw new IllegalArgumentException(es?"Faltan el correo o la contraseña.":"The e-mail or password is missing.");
+                TapoController.Outcome o=await(done->{if(tapo.busy())done.accept(null);else{phoneSays(es?"Buscando dispositivos Tapo…":"Looking for Tapo devices…");tapo.link(email,(String)password,done);}});
+                String said=o==null?(es?"Tapo está ocupado. Inténtalo dentro de un minuto.":"Tapo is busy. Try again in a minute."):tapoText(o,es);
+                runOnUiThread(()->phoneSays(o!=null&&o.connected>0?(es?"Tapo: "+o.connected+" conectados":"Tapo: "+o.connected+" connected"):""));
+                if(o==null||o.connected==0)throw new IllegalArgumentException(said);
+                return said;
+            }
+            case "smartlife":{
+                String region=field(f,"region").equals("west")?org.echoreborn.display.core.home.TuyaCloud.WEST:org.echoreborn.display.core.home.TuyaCloud.CENTRAL;
+                Boolean ok=await(done->{if(smartLife.busy())done.accept(null);else smartLife.link(region,field(f,"id"),field(f,"secret"),field(f,"uid"),done);});
+                if(ok==null||!ok)throw new IllegalArgumentException(es?"No se pudo conectar. Revisa el centro de datos, los tres códigos y los permisos del proyecto en Tuya.":"Couldn't connect. Check the data centre, the three codes and the project's permissions at Tuya.");
+                String said=es?"Smart Life está conectado":"Smart Life is connected";
+                runOnUiThread(()->phoneSays(said));
+                return said+".";
+            }
+            default:throw new IllegalArgumentException(es?"No sé qué es eso.":"I don't know what that is.");
+        }
+    }
+    /** Starts something on the main thread and waits for its answer; null if it takes too long. */
+    private <T> T await(java.util.function.Consumer<java.util.function.Consumer<T>> start){
+        java.util.concurrent.CountDownLatch done=new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicReference<T> answer=new java.util.concurrent.atomic.AtomicReference<>();
+        runOnUiThread(()->start.accept(x->{answer.set(x);done.countDown();}));
+        try{done.await(45,java.util.concurrent.TimeUnit.SECONDS);}catch(InterruptedException e){Thread.currentThread().interrupt();}
+        return answer.get();
+    }
+    /** Asks Google whether a key works, without using any of its allowance. "" means it does. */
+    private static String checkGemini(String key,boolean es){
+        javax.net.ssl.HttpsURLConnection c=null;
+        try{
+            c=(javax.net.ssl.HttpsURLConnection)new java.net.URL("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1").openConnection();
+            c.setConnectTimeout(6000);c.setReadTimeout(8000);c.setRequestProperty("x-goog-api-key",key);
+            int code=c.getResponseCode();
+            if(code==200||code==429)return "";
+            return code==400||code==401||code==403?(es?"Google no aceptó esa clave. Cópiala otra vez desde aistudio.google.com.":"Google didn't accept that key. Copy it again from aistudio.google.com."):(es?"Google no responde bien ahora mismo. Inténtalo más tarde.":"Google isn't answering properly right now. Try again later.");
+        }catch(java.io.IOException e){return es?"La pantalla no puede conectar con Google. Comprueba su Wi-Fi.":"The display can't reach Google. Check its Wi-Fi.";}
+        finally{if(c!=null)c.disconnect();}
     }
 
     @Override public void setupSmartLife(){
@@ -622,7 +733,8 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
             .setMessage(es?"En Tuya Developer, enlaza Smart Life con el código QR del proyecto. Necesitas el centro de datos, ID, UID y secreto del proyecto. No uses tu contraseña."
                 :"Link Smart Life by scanning your project's QR code on Tuya Developer. Have the data centre, Access ID, linked UID and Access Secret ready. Do not enter your Smart Life password.")
             .setNegativeButton(es?"Cancelar":"Cancel",null)
-            .setPositiveButton(es?"Centro de datos":"Choose region",(di,w)->chooseRegion(es));
+            .setPositiveButton(es?"Desde el móvil":"From my phone",(di,w)->ui.showPhone("smartlife"));
+        if(!smartLife.configured())b.setNeutralButton(es?"Escribirlo aquí":"Type it here",(di,w)->chooseRegion(es));
         if(smartLife.configured())b.setNeutralButton(es?"Desconectar":"Disconnect",(di,w)->
             dialogs().setTitle(es?"¿Desconectar Smart Life?":"Disconnect Smart Life?")
                 .setMessage(es?"Se borrará la conexión local. Revoca el acceso al proyecto en Tuya.":"Remove credentials from this display? Revoke project access separately in Tuya.")
@@ -682,9 +794,10 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
             return;
         }
         dialogs().setTitle("Tapo")
-            .setMessage(es?"Antes, en la app Tapo del móvil: Yo → Servicios de terceros → activa «Compatibilidad con terceros».\n\nDespués introduce aquí el correo y la contraseña de Tapo. La contraseña no se guarda; el Echo habla con las bombillas y enchufes por tu Wi-Fi."
-                :"First, in the Tapo app on your phone: Me → Third-Party Services → turn on Third-Party Compatibility.\n\nThen enter your Tapo e-mail and password here. The password isn't kept, and this display talks to your bulbs and plugs over your own Wi-Fi.")
-            .setPositiveButton(es?"Continuar":"Continue",(d,w)->tapoAccount(es))
+            .setMessage(es?"Antes, en la app Tapo del móvil: Yo → Servicios de terceros → activa «Compatibilidad con terceros».\n\nDespués envía o escribe el correo y la contraseña de Tapo. La contraseña no se guarda; el Echo habla con las bombillas y enchufes por tu Wi-Fi."
+                :"First, in the Tapo app on your phone: Me → Third-Party Services → turn on Third-Party Compatibility.\n\nThen send or type your Tapo e-mail and password. The password isn't kept, and this display talks to your bulbs and plugs over your own Wi-Fi.")
+            .setPositiveButton(es?"Desde el móvil":"From my phone",(d,w)->ui.showPhone("tapo"))
+            .setNeutralButton(es?"Escribirlo aquí":"Type it here",(d,w)->tapoAccount(es))
             .setNegativeButton(es?"Cancelar":"Cancel",null).show();
     }
     private void tapoAccount(boolean es){
@@ -699,6 +812,10 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     }
     private void tapoResult(TapoController.Outcome o,boolean es){
         if(isFinishing()||isDestroyed())return;
+        requestRedraw();
+        dialogs().setTitle("Tapo").setMessage(tapoText(o,es)).setPositiveButton("OK",null).show();
+    }
+    private static String tapoText(TapoController.Outcome o,boolean es){
         StringBuilder m=new StringBuilder();
         if(o.connected>0)m.append(es?"Conectados: ":"Connected: ").append(o.connected).append(".\n\n");
         if(o.needSwitch>0)m.append(es?o.needSwitch+" sin acceso local. Activa «Compatibilidad con terceros» en la app Tapo (si ya está activa, desactívala y vuelve a activarla) y busca otra vez.\n\n"
@@ -708,8 +825,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         if(o.unreachable>0)m.append(es?o.unreachable+" no respondieron. Inténtalo otra vez.\n\n":o.unreachable+" did not respond. Try again.\n\n");
         if(m.length()==0)m.append(es?"No se encontró ningún dispositivo Tapo. Comprueba que están encendidos y en la misma red Wi-Fi que el Echo."
             :"No Tapo devices were found. Check they are powered on and use the same Wi-Fi network as this Echo.");
-        requestRedraw();
-        dialogs().setTitle("Tapo").setMessage(m.toString().trim()).setPositiveButton("OK",null).show();
+        return m.toString().trim();
     }
 
     private void configureLights() {
@@ -846,7 +962,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
                 StringBuilder left = new StringBuilder();
                 for (NamedTimer t : store.timers.all()) left.append(left.length() == 0 ? "" : ",").append(t.state).append(':').append(t.remainingSeconds(System.currentTimeMillis()) / 5 * 5);
                 String now = "screen=" + ui.screen() + " voice=" + voice.state() + " error=[" + voice.error() + "] follow=" + voice.followUp() + " ringing=" + store.timers.anyRinging()
-                        + " timers=[" + left + "] wake=" + wake.status() + " dialogs=" + open.stream().filter(AlertDialog::isShowing).count() + " music=" + (youtube == null ? "off" : youtube.youtube().alive() + "/" + youtube.youtube().problem());
+                        + " timers=[" + left + "] wake=" + wake.status() + " radio=" + (radio.radio().station() == null ? "off" : radio.radio().playing() + "/" + radio.radio().problem()) + " recipe=" + ui.recipes().all().size() + " list=" + store.shopping.remainingCount() + " dialogs=" + open.stream().filter(AlertDialog::isShowing).count() + " music=" + (youtube == null ? "off" : youtube.youtube().alive() + "/" + youtube.youtube().problem());
                 if (!now.equals(traced)) android.util.Log.i("EchoRebornTrace", now);
                 traced = now;
                 view.postDelayed(this, 100);
@@ -858,6 +974,8 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     private void handleDebugExtras(Intent intent) {
         boolean debuggable = (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
         if (!debuggable || intent == null || intent.getExtras() == null) return;
+        if (!intent.getBooleanExtra("welcome", false)) greeted = true; else { greeted = false; store.settings.welcomed = false; }
+        if (greeted && !store.settings.welcomed) { store.settings.welcomed = true; store.saveSettings(); }
         if (intent.getBooleanExtra("reset", false)) {
             for (NamedTimer t : new ArrayList<>(store.timers.all())) store.timers.cancel(t.id);
             for (ShoppingList.Item i : new ArrayList<>(store.shopping.all())) store.shopping.remove(i.id);
@@ -884,6 +1002,14 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         String player = intent.getStringExtra("player");
         if (player != null) YouTubePlayerView.standIn(player);
         if (video != null && youtube != null) youtube.playForTest(video);
+        String station = intent.getStringExtra("radio");
+        if (station != null) ui.music().playStation(new org.echoreborn.display.core.music.Radio.Station("", "Test station", "GB", station, 0));
+        String tuned = intent.getStringExtra("tune");
+        if (tuned != null) ui.music().playRadio(tuned);
+        String phone = intent.getStringExtra("phone");
+        // The code would normally be scanned; only a debug build says it aloud.
+        if (phone != null) { ui.showPhone(phone); android.util.Log.i("EchoRebornPhone", phonePage == null ? "closed" : phonePage.link); }
+        if (intent.getBooleanExtra("wakeWord", false)) ui.wakeWord();
         String test = intent.getStringExtra("fault");
         if ("crash".equals(test)) view.postDelayed(() -> { throw new IllegalStateException("Test crash"); }, 300);
         if ("thread".equals(test)) new Thread(() -> { throw new IllegalStateException("Test crash"); }, "test").start();

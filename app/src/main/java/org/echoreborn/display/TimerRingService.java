@@ -30,7 +30,8 @@ import org.echoreborn.display.core.timers.TimerBook;
  *
  * Sound uses the alarm stream and stops by itself after {@link #MAX_RING_MS}
  * so an unattended kitchen does not ring forever; the on-screen alert stays
- * until dismissed. If the device has no usable alarm sound, the app makes its own.
+ * until dismissed. The app makes its own sound, with rests in it, so that "Hey
+ * Pepe" can be heard over it; the device's alarm sound is the fallback.
  */
 public final class TimerRingService extends Service {
     static final String ACTION_START = "org.echoreborn.display.RING_START";
@@ -124,6 +125,10 @@ public final class TimerRingService extends Service {
             awake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "echoreborn:alarm");
             awake.acquire(MAX_RING_MS + 1000);
         } catch (RuntimeException ignored) { /* the screen is normally on anyway */ }
+        startTone();
+        if (tone == null) startDeviceSound();
+    }
+    private void startDeviceSound() {
         MediaPlayer mp = new MediaPlayer();
         try {
             Uri uri = RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_ALARM);
@@ -131,25 +136,29 @@ public final class TimerRingService extends Service {
             mp.setAudioAttributes(ALARM);
             mp.setDataSource(this, uri);
             mp.setLooping(true);
-            mp.setOnErrorListener((m, what, extra) -> { Log.w(TAG, "Alarm sound failed " + what); releasePlayer(); startTone(); return true; });
+            mp.setOnErrorListener((m, what, extra) -> { Log.w(TAG, "Alarm sound failed " + what); releasePlayer(); return true; });
             mp.prepare();
             mp.start();
             player = mp;
             Log.i(TAG, "ringing with the device's alarm sound");
         } catch (Exception e) {
             mp.release();
-            startTone();
+            Log.e(TAG, "No sound available", e); // the visual alert still shows
         }
     }
-    /** Three rising notes and a rest, made here so a timer is never silent. */
+    /**
+     * Three rising notes, twice, then a rest of a second and a half. In
+     * tools/wake/train/alarm_test.py the wake word was heard over this 82 to 98%
+     * of the time and never set off by it; over ordinary digital beeps, 25 to 85%.
+     */
     private void startTone() {
         if (tone != null) return;
-        int rate = 22050, length = rate * 2;
+        int rate = 22050, length = rate * 32 / 10;
         short[] pcm = new short[length];
         double[] notes = {880, 1108.7, 1318.5};
-        for (int n = 0; n < notes.length; n++) for (int i = 0; i < rate / 5; i++) {
+        for (int again = 0; again < 2; again++) for (int n = 0; n < notes.length; n++) for (int i = 0; i < rate / 5; i++) {
             double t = i / (double) rate, fade = Math.min(1, Math.min(t / .008, (.2 - t) / .05));
-            pcm[n * rate / 4 + i] = (short) (Short.MAX_VALUE * .7 * fade * (Math.sin(2 * Math.PI * notes[n] * t) * .8 + Math.sin(4 * Math.PI * notes[n] * t) * .2));
+            pcm[again * rate * 8 / 10 + n * rate / 4 + i] = (short) (Short.MAX_VALUE * .85 * fade * (Math.sin(2 * Math.PI * notes[n] * t) * .8 + Math.sin(4 * Math.PI * notes[n] * t) * .2));
         }
         try {
             AudioTrack a = new AudioTrack.Builder().setAudioAttributes(ALARM)
@@ -160,7 +169,7 @@ public final class TimerRingService extends Service {
             a.play();
             tone = a;
             Log.i(TAG, "ringing with the built-in tone");
-        } catch (RuntimeException e) { Log.e(TAG, "No sound available", e); } // the visual alert still shows
+        } catch (RuntimeException e) { Log.w(TAG, "The built-in tone failed", e); }
     }
     /** The display has no alarm volume control of its own, so an alarm level left near zero would silence every timer. */
     private void audible() {

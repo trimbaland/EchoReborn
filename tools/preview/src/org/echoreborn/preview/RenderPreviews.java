@@ -40,6 +40,11 @@ public final class RenderPreviews {
         @Override public int brightnessPercent(){return 70;}
         boolean spanish;
         WeatherSnapshot forecast;
+        AppUi.PhonePage phone;
+        boolean wakeOn;
+        @Override public boolean wakeOn(){return wakeOn;}
+        @Override public AppUi.PhonePage phone(){return phone;}
+        @Override public String appVersion(){return "0.7.0";}
         @Override public WeatherSnapshot weather(){return forecast;}
         FakeHost(long now) { this.now = now; }
         @Override public long now() { return now; }
@@ -184,7 +189,8 @@ public final class RenderPreviews {
         u.timers.start("Pasta",12*60_000L,h.now-90_000L);u.timers.start("Garlic bread",20*60_000L,h.now-90_000L);
         video("21-youtube-home-timers-day",u,h);
         u.settings.clock=Settings.Clock.H12;video("21-youtube-home-timers-12h-day",u,h);u.settings.clock=Settings.Clock.SYSTEM;
-        for(AppUi.Screen s:new AppUi.Screen[]{AppUi.Screen.TIMERS,AppUi.Screen.NEW_TIMER,AppUi.Screen.KITCHEN,AppUi.Screen.SHOPPING,AppUi.Screen.LIGHTS,AppUi.Screen.WEATHER,AppUi.Screen.SETTINGS,AppUi.Screen.CONTROLS}){
+        h.phone=new AppUi.PhonePage("http://192.168.1.50:40123/#7K3MQ2XA9RTB","192.168.1.50:40123","7K3M-Q2XA-9RTB","");u.recipes().add(tortilla());u.timers.remind("Take the chicken out",h.now+3600_000L,h.now);for(String s:new String[]{"Milk","Bananas"})u.shopping.add(s,h.now);
+        for(AppUi.Screen s:new AppUi.Screen[]{AppUi.Screen.PHONE,AppUi.Screen.RECIPES,AppUi.Screen.TIMERS,AppUi.Screen.NEW_TIMER,AppUi.Screen.KITCHEN,AppUi.Screen.SHOPPING,AppUi.Screen.LIGHTS,AppUi.Screen.WEATHER,AppUi.Screen.SETTINGS,AppUi.Screen.CONTROLS}){
             u.show(s);video("22-docked-"+s.name().toLowerCase().replace('_','-'),u,h);}
         u.importRecipe(org.echoreborn.display.core.recipe.Recipe.parse("ECHO RECIPE 1\nTitle: Lemon pasta\nLanguage: en\nServes: 3\nIngredients:\n- 250 g pasta\n- 1 lemon\n- 2 tbsp olive oil\nSteps:\n1. Bring a large pan of salted water to a boil. Add the pasta and cook until al dente.\n2. Drain the pasta and toss with lemon and olive oil."));
         video("22-docked-recipe",u,h);
@@ -202,9 +208,18 @@ public final class RenderPreviews {
         List<Object> ht=new ArrayList<>(),dt=new ArrayList<>();
         for(int i=1;i<=6;i++)ht.add(time.withMinute(0).withSecond(0).plusHours(i).toString());
         for(int i=0;i<7;i++)dt.add(time.toLocalDate().plusDays(i).toString());
-        return WeatherSnapshot.parse(Json.o("ok",true,"location","Exampletown, UK","timezone","Europe/London",
+        return exampleRain(now,-1);
+    }
+    /** Rain starting in this many quarter-hours; -1 for dry until the evening. */
+    static WeatherSnapshot exampleRain(long now,int quarters){
+        LocalDateTime time=Instant.ofEpochMilli(now).atZone(ZoneId.of("Europe/London")).toLocalDateTime();
+        List<Object> ht=new ArrayList<>(),dt=new ArrayList<>(),qt=new ArrayList<>(),q=new ArrayList<>(),amount=new ArrayList<>(),temp=new ArrayList<>(),code=new ArrayList<>(),chance=new ArrayList<>(),day=new ArrayList<>();
+        for(int i=1;i<=16;i++){ht.add(time.withMinute(0).withSecond(0).plusHours(i).toString());boolean wet=quarters<0&&i>4&&i<8;amount.add(wet?.9:0.0);temp.add(9-i/3);code.add(wet?61:i%3==0?3:2);chance.add(wet?80:15);day.add(i<3?1:0);}
+        for(int i=0;i<7;i++)dt.add(time.toLocalDate().plusDays(i).toString());
+        for(int i=1;i<=20;i++){qt.add(time.withMinute(0).withSecond(0).plusMinutes(15*i).toString());q.add(quarters>=0&&i>quarters&&i<quarters+5?.5:0.0);}
+        return WeatherSnapshot.parse(Json.o("ok",true,"quarter_hours",Json.o("time",qt,"precipitation",q),"location","Exampletown, UK","timezone","Europe/London",
                 "current",Json.o("temperature_2m",8,"apparent_temperature",5,"wind_speed_10m",11,"weather_code",2,"is_day",1),
-                "hourly",Json.o("time",ht,"temperature_2m",Json.a(8,7,6,5,5,4),"weather_code",Json.a(2,3,61,61,3,0),"precipitation_probability",Json.a(15,35,80,75,20,10),"is_day",Json.a(1,1,0,0,0,0)),
+                "hourly",Json.o("time",ht,"temperature_2m",temp,"weather_code",code,"precipitation",amount,"precipitation_probability",chance,"is_day",day),
                 "daily",Json.o("time",dt,"temperature_2m_min",Json.a(4,3,2,1,2,5,6),"temperature_2m_max",Json.a(9,8,7,7,8,10,11),"weather_code",Json.a(2,61,3,0,3,80,61),"precipitation_probability_max",Json.a(80,90,20,5,30,65,80)),
                 "next_hour_rain_intervals",Json.a(Json.o("value",0),Json.o("value",0),Json.o("value",0),Json.o("value",0))),now);
     }
@@ -392,10 +407,58 @@ public final class RenderPreviews {
         render("12-home-12h-evening", h12, W, H);
 
         youTube();
+        everyday();
 
         // Phone aspect ratio (e.g. 2340x1080 landscape) for testing on a phone.
         AppUi phone = ui(new FakeHost(at(18, 25)), true);
         render("13-phone-2340x1080-home", phone, 2340, 1080);
+    }
+
+    // ---- version 0.7: radio, phone page, recipes, reminders, list to go
+
+    static org.echoreborn.display.core.music.Radio radio(FakeHost h,int[] opened,Object found){
+        return new org.echoreborn.display.core.music.Radio(new org.echoreborn.display.core.music.Radio.Player(){
+            @Override public void open(int n,String url){opened[0]=n;}
+            @Override public void volume(int v){}
+            @Override public void close(){}
+        },u->found,Runnable::run,Runnable::run,()->h.now,()->{},"",x->{});
+    }
+    static org.echoreborn.display.core.recipe.Recipe tortilla(){
+        return org.echoreborn.display.core.recipe.Recipe.of("Tortilla de patatas","en","4",java.util.Arrays.asList("6 large eggs","800 g waxy potatoes","1 large onion","300 ml olive oil","1 tsp fine salt","A few sprigs of flat-leaf parsley, to finish"),
+            java.util.Arrays.asList("Peel the potatoes and slice them thinly. Slice the onion.","Cook both gently in the oil for 20 to 25 minutes, until soft but not brown.","Drain well, then fold through the beaten eggs and salt. Leave to stand for 10 minutes.","Cook in a little oil for 3 minutes a side."));
+    }
+    void everyday()throws Exception{
+        for(int k=0;k<2;k++){
+            boolean es=k==1;String x=es?"-es":"";FakeHost h=new FakeHost(at(es?19:13,es?30:5));h.spanish=es;h.forecast=exampleRain(h.now,2);h.wakeOn=!es;
+            AppUi u=ui(h,false);int[] opened=new int[1];
+            FakeTube tube=new FakeTube(h,"");tube.session.setKeyed(false);
+            org.echoreborn.display.core.music.Radio r=radio(h,opened,Json.a(Json.o("name","Radio Clásica","countrycode","ES","url_resolved","http://radio.example/1")));r.setSpainFirst(es);
+            u.setMusic(new org.echoreborn.display.core.music.WithRadio(tube,r,()->es));
+            u.timers.remind(es?"Sacar el pollo del congelador":"Take the chicken out",h.now+(es?90:235)*60_000L,h.now);
+            render("30-home-rain-reminder"+x,u,960,480);
+            u.timers.start("Pasta",12*60_000L,h.now-90_000L);render("30-home-rain-timer"+x,u,960,480);
+            u.timers.remind(es?"Sacar la basura":"Bins out",h.now+20*3600_000L,h.now);u.timers.start(es?"Horno":"Oven",55*60_000L,h.now);
+            u.show(AppUi.Screen.TIMERS);render("31-timers-reminders"+x,u,960,480);
+            u.show(AppUi.Screen.MUSIC);render("32-music-first"+x,u,960,480);
+            r.play("Radio Clásica");u.show(AppUi.Screen.MUSIC);r.onPlaying(opened[0]);render("32-radio"+x,u,960,480);
+            u.show(AppUi.Screen.HOME);render("32-radio-home"+x,u,960,480);
+            u.importRecipe(tortilla());u.shopping.add("1 large onion",h.now);u.shopping.add("6 large eggs",h.now);render("33-recipe-ingredients"+x,u,960,480);
+            u.recipeAction("next");render("33-recipe-step"+x,u,960,480);
+            u.notice(es?"20 min en marcha":"20 min started",4000);render("33-recipe-notice"+x,u,960,480);h.now+=5000;
+            u.show(AppUi.Screen.KITCHEN);render("33-kitchen"+x,u,960,480);
+            u.show(AppUi.Screen.RECIPES);render("33-recipes"+x,u,960,480);
+            h.phone=new AppUi.PhonePage("http://192.168.1.50:40123/#7K3MQ2XA9RTB","192.168.1.50:40123","7K3M-Q2XA-9RTB","");
+            u.settings.homeTown="Exampletown";u.showPhone("");render("34-set-up"+x,u,960,480);u.showPhone("recipe");render("34-phone-recipe"+x,u,960,480);
+            for(String s:new String[]{"Milk","Bananas","Sourdough","Jamón serrano","Washing-up liquid"})u.shopping.add(s,h.now);u.shopping.toggle(u.shopping.find("Milk").id);
+            u.show(AppUi.Screen.SHOPPING);render("35-shopping"+x,u,960,480);
+            u.showListCode();
+            render("35-shopping-code"+x,u,960,480);
+            u.show(AppUi.Screen.NEW_TIMER);u.draw(new AwtPainter(new BufferedImage(1,1,1).createGraphics(),fontDir),960,480);u.tap(760,52);render("36-remind-at"+x,u,960,480);
+            for(int i=0;i<4;i++){u.show(AppUi.Screen.SETTINGS);u.draw(new AwtPainter(new BufferedImage(1,1,1).createGraphics(),fontDir),960,480);u.tap(new int[][]{{430,520,600,720},{410,500,590,720}}[k][i],52);render("37-settings-"+i+x,u,960,480);}
+            FakeVoice v=new FakeVoice();v.state=LiveSession.State.LISTENING;u.setVoice(v);u.show(AppUi.Screen.HOME);render("38-pepe-listening"+x,u,960,480);v.state=LiveSession.State.OFF;
+            h.now+=14*60_000L;render("39-alarm"+x,u,960,480);u.timers.acknowledgeAll();for(org.echoreborn.display.core.timers.NamedTimer t:new ArrayList<>(u.timers.all()))if(!t.reminder)u.timers.cancel(t.id);
+            h.now+=(es?90:235)*60_000L;render("39-alarm-reminder"+x,u,960,480);
+        }
     }
 
     public static void main(String[] args) throws Exception {

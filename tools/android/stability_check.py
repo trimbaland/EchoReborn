@@ -157,6 +157,10 @@ class Gemini(threading.Thread):
                 self.send(c, {"serverContent": {"inputTranscription": {"text": "test question"}}}); time.sleep(.3)
             if play == "timer":
                 self.send(c, {"toolCall": {"functionCalls": [{"id": "1", "name": "set_timer", "args": {"name": "Pasta", "duration_seconds": 720}}]}}); time.sleep(.5)
+            calls = {"recipe": ("show_recipe", {"title": "Tortilla", "language": "es", "serves": "4", "ingredients": ["6 huevos", "1 kg de patatas"], "steps": ["Pela las patatas.", "Cuaja la tortilla 3 minutos por cada lado."]}),
+                     "remind": ("set_reminder", {"text": "take the chicken out", "at": sh("date -d @$(( $(date +%s) + 7200 )) +%Y-%m-%dT%H:%M").strip()}), "radio": ("play_radio", {"station": "Test station"})}
+            if play in calls:
+                self.send(c, {"toolCall": {"functionCalls": [{"id": "1", "name": calls[play][0], "args": calls[play][1]}]}}); time.sleep(.5); play = "timer"
             if play in ("short", "long", "cut", "timer"):
                 self.send(c, {"serverContent": {"outputTranscription": {"text": "A test answer."}}})
                 for _ in range(8 if play == "long" else 1): self.send(c, self.speech(.5 if play == "long" else .3))
@@ -202,7 +206,7 @@ def alarms():
     tap(338, 363); time.sleep(1)
     if old and old != "null": sh(f"settings put system alarm_alert '{old}'")
     # With a pop-up open.
-    mark(); start("--ei ringIn 6 --es screen MUSIC"); time.sleep(2); tap(612, 341); opened, _ = wait("dialogs=1", 4)
+    mark(); start("--ei ringIn 6 --es screen MUSIC"); time.sleep(2); tap(700, 230); opened, _ = wait("dialogs=1", 4)
     cleared, _ = wait("ringing=true.*dialogs=0", 12); shot("ringing-over-dialog"); check("an open pop-up never hides the alarm", opened and cleared, now_state()[-70:]); tap(338, 363)
 
 
@@ -367,10 +371,106 @@ def talking(server):
     talk("short"); wait("voice=SPEAKING", 10); mark(); b, _ = wait("wake=Ready", 25); check("and listens again after a conversation", b); start("--ez wake false")
 
 
+class Broadcast(http.server.BaseHTTPRequestHandler):
+    """A radio station: one endless MP3 stream and one in the segmented form the BBC uses. `off` is a dropped connection."""
+    off, listeners = False, 0
+    protocol_version = "HTTP/1.0"
+    def log_message(self, *a): pass
+    def do_GET(self):
+        if Broadcast.off: self.send_error(503); return
+        if self.path.endswith(".ts"):
+            b = open(os.path.join(MEDIA, f"radio-{int(re.search(r'(\d+)', self.path).group(1)) % 5}.ts"), "rb").read(); self.answer("video/mp2t", b); return
+        if self.path.endswith(".m3u8"):
+            n = int(time.time() / 4); self.answer("application/vnd.apple.mpegurl", ("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:%d\n" % n + "".join("#EXT-X-DISCONTINUITY\n" * (k % 5 == 0) + f"#EXTINF:4.0,\nseg{k}.ts\n" for k in range(n, n + 4))).encode()); return
+        self.send_response(200); self.send_header("Content-Type", "audio/mpeg"); self.send_header("icy-name", "Test"); self.end_headers()
+        data = open(os.path.join(MEDIA, "radio.mp3"), "rb").read(); rate, begun, sent = 8000, time.time(), 0; Broadcast.listeners += 1
+        try:
+            while not Broadcast.off:
+                if sent < (time.time() - begun + 8) * rate: self.wfile.write((data + data)[sent % len(data):][:4096]); sent += 4096
+                else: time.sleep(.1)
+        except OSError: pass
+        finally: Broadcast.listeners -= 1
+    def answer(self, kind, b): self.send_response(200); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+
+
+def sounding(usage="USAGE_MEDIA"): return [l for l in sh("dumpsys audio").splitlines() if "state:started" in l and usage in l]
+
+
+def radio():
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 8126), Broadcast); threading.Thread(target=server.serve_forever, daemon=True).start(); adb("reverse", "tcp:8126", "tcp:8126"); on = "--es radio http://127.0.0.1:8126/live"
+    start("--ez reset true --es screen MUSIC"); time.sleep(1); before = numbers(); app = pid()
+    for kind in ("mp3", "m3u8"):
+        mark(); start(f"{on}.{kind}"); a, took = wait("radio=true/NONE", 25); time.sleep(6)
+        check(f"radio plays ({kind})", a and sounding() and "radio=true/NONE" in now_state(), f"after {took:.1f} s; {log('EchoRebornRadio')[-1].split(': ', 1)[-1] if log('EchoRebornRadio') else ''}")
+    mark(); start(on + ".mp3"); wait("radio=true/NONE", 25); start("--es screen MUSIC"); time.sleep(2); shot("radio"); start("--es screen HOME"); time.sleep(1.5); shot("radio-home"); n = numbers()
+    print(f"INFO  radio adds {n['pss_mb'] - before['pss_mb']} MB to the app; media service {sh('dumpsys meminfo media.extractor 2>/dev/null | grep TOTAL | head -1').split()[1:2]}", flush=True)
+    mark(); Broadcast.off = True; lost, _ = wait("radio=false", 40); time.sleep(5); Broadcast.off = False; back, took = wait("radio=true/NONE", 45); check("a dropped station comes back by itself", lost and back, f"{took:.0f} s after it was lost")
+    mark(); start("--ei ringIn 3"); rang, _ = wait("ringing=true radio=false|ringing=true.*radio=false", 12); time.sleep(3.5); quiet = not sounding(); start("--ez wakeWord true"); off, _ = wait("ringing=false", 6); again, took = wait("radio=true/NONE", 20)
+    check("an alarm silences the radio; “Hey Pepe” stops it and the radio returns", rang and quiet and off and again, f"{took:.1f} s later")
+    sh("input keyevent KEYCODE_HOME"); time.sleep(3); hushed = not sounding(); mark(); start(); again, _ = wait("radio=true/NONE", 20); check("leaving the app stops the radio, returning brings it back", hushed and again and pid() == app)
+    mark(); start("--es radio http://127.0.0.1:9/none"); time.sleep(5); start("--es screen TIMERS"); moved, _ = wait("screen=TIMERS", 5); check("a dead station leaves the display usable", moved and pid() == app, now_state()[:120])
+    for _ in range(15): start(on + ".mp3"); start("--es radio http://127.0.0.1:9/none")
+    mark(); start(on + ".mp3"); a, _ = wait("radio=true/NONE", 30); time.sleep(3); check("changing station thirty times leaves one stream open", a and Broadcast.listeners <= 1 and len(sounding()) == 1, f"{Broadcast.listeners} listening, {len(sounding())} sounding"); start("--ez reset true --es screen HOME")
+    # Real broadcasters and the real station directory. Reported, not required: a build must not fail because a station is off the air.
+    heard = []
+    for name in ("LOS40", "Cadena SER", "CADENA 100", "Radio Clásica", "Radio 3", "Kiss FM", "BBC Radio 2", "BBC Radio 4", "BBC Radio 6 Music", "Classic FM", "Heart", "Smooth Radio"):
+        mark(); start(f"--es tune '{name}'"); a, took = wait("radio=true/NONE", 22); time.sleep(5); ok = a and sounding() and "radio=true/NONE" in now_state(); heard.append(bool(ok))
+        print(f"INFO  station {name}: {'plays after %.0f s' % took if ok else 'no'}; {(log('EchoRebornRadio') or ['nothing found'])[-1].split(': ', 1)[-1][:120]}", flush=True)
+        if name == "LOS40": start("--es screen MUSIC"); time.sleep(1); shot("radio-real")
+    print(f"INFO  station {sum(heard)} of {len(heard)} real stations played", flush=True)
+    start("--es radio http://127.0.0.1:9/none")
+
+
+def sealed(code, kind, **fields):
+    """What the phone page's script makes of a form."""
+    import hmac
+    mac = lambda k, *p: hmac.new(k, b"".join(p), hashlib.sha256).digest()
+    key = hashlib.sha256(f"echo-reborn/1/{code}".encode()).digest(); n = os.urandom(16); data = bytearray(json.dumps({"kind": kind, "fields": fields}).encode())
+    for i in range(0, len(data), 32):
+        for j, b in enumerate(mac(mac(key, b"encrypt"), n, struct.pack(">I", i // 32))[:len(data) - i]): data[i + j] ^= b
+    e = lambda b: base64.b64encode(bytes(b)).decode(); return json.dumps({"n": e(n), "c": e(data), "t": e(mac(mac(key, b"verify"), n, bytes(data)))})
+
+
+RECIPE = "Lemon pasta\nServes 2\nIngredients\n- 250 g pasta\n- 1 lemon\nMethod\n1. Boil the pasta for 10 minutes.\n2. Toss with the lemon.\n"
+
+
+def phone():
+    def post(link, body):
+        open("/tmp/body.json", "w").write(body); adb("push", "/tmp/body.json", "/data/local/tmp/body.json")
+        r = sh(f"curl -s -m 60 --data-binary @/data/local/tmp/body.json {link.split('#')[0]}send"); return json.loads(r) if r.strip().startswith("{") else {"ok": None, "message": r.strip()[:120]}
+    start("--ez reset true"); mark(); start("--es phone ''"); link, _ = wait("http", 8, "EchoRebornPhone"); link = (re.search(r"http://\S+", link or "") or [""])[0]
+    if not link: check("the phone page opens", False, now_state()[:80]); return
+    code = link.split("#")[1].split(".")[0]; time.sleep(1); shot("set-up")
+    page = sh(f"curl -s -m 10 {link.split('#')[0]}"); check("the phone page opens", "Kitchen display" in page and code not in page, f"{len(page) // 1024} KB")
+    r = post(link, sealed(code, "shopping", text="milk\n- eggs, bread")); a, _ = wait("list=3", 6); check("shopping sent from a phone arrives", r["ok"] and a, r["message"])
+    r = post(link, sealed("000000000000", "shopping", text="junk")); check("a wrong code is refused", r["ok"] is False and "list=3" in now_state(), r["message"])
+    for kind, fields in (("town", {"town": "Elche, Spain"}), ("town", {"town": "Qwxzy"}), ("gemini", {"key": "AIza" + "x" * 35}), ("youtube", {"key": "AIza" + "x" * 35}), ("tapo", {"email": "a@example.com", "password": "x"})):
+        begun = time.time(); r = post(link, sealed(code, kind, **fields)); print(f"INFO  phone {kind} {list(fields.values())[0][:12]}: {r['ok']} {r['message'][:150]!r} in {time.time() - begun:.0f} s", flush=True)
+        if kind in ("gemini", "youtube"): check(f"a made-up {kind} key is not accepted", r["ok"] is False, r["message"][:90])
+    shot("set-up-after"); r = post(link, sealed(code, "recipe", text=RECIPE)); a, _ = wait("screen=RECIPE.*recipe=1", 6); time.sleep(1); shot("recipe-ingredients"); check("a recipe pasted on a phone opens on the display", r["ok"] and a, r["message"])
+    closed = "000" in sh(f"curl -s -m 4 -o /dev/null -w '%{{http_code}}' {link.split('#')[0]}"); check("and the page closes behind it", closed)
+    tap(700, 412); time.sleep(1); shot("recipe-step"); mark(); tap(120, 332); a, _ = wait("RUNNING:(600|595)", 5); check("the time in a step starts a timer with one tap", a, now_state()[40:150])
+    old = pid(); sh("am force-stop " + APP); mark(); start("--es screen RECIPES"); a, _ = wait("screen=RECIPES.*recipe=1", 10); time.sleep(1); shot("recipes"); check("recipes are still there after a restart", a and pid() != old)
+    mark(); start("--es phone recipe"); wait("http", 8, "EchoRebornPhone"); sh("input keyevent KEYCODE_HOME"); time.sleep(2); start(); a, _ = wait("screen=HOME", 8); check("leaving the app closes the page", a)
+    start("--ez reset true --es screen HOME")
+
+
+def hands_free():
+    mark(); start("--ez wake true"); start("--ei ringIn 3"); rang, _ = wait("ringing=true.*wake=Ready|wake=Ready.*ringing=true", 15); time.sleep(1); shot("alarm"); check("the wake word is listened for while an alarm rings", rang, now_state()[-90:])
+    start("--ez wakeWord true"); time.sleep(.5); mark(); time.sleep(3); start("--ez wakeWord true"); off, _ = wait("ringing=false", 6); time.sleep(1); shot("alarm-stopped"); check("and stops it", off and "voice=OFF" in now_state()); start("--ez wake false")
+    mark(); start("--ei ringIn 3"); wait("ringing=true", 10); time.sleep(3); tap(60, 60); off, _ = wait("ringing=false", 5); check("a tap anywhere stops an alarm", off)
+    adb("reverse", "tcp:8765", "tcp:8765"); live = "--es live ws://127.0.0.1:8765/"
+    Gemini.now.play = "recipe"; mark(); start(live); a, _ = wait("screen=RECIPE", 12); wait("voice=OFF", 15); shot("recipe-from-pepe"); check("Pepe puts a recipe on the display", a)
+    Gemini.now.play = "remind"; mark(); start(live + " --es screen HOME"); a, _ = wait("timers=.RUNNING:7", 12); wait("voice=OFF", 15); start("--es screen HOME"); time.sleep(1); shot("home-reminder"); check("Pepe sets a reminder for a time of day", a, now_state()[40:150])
+    move = lambda s: sh(f"date @{int(sh('date +%s').strip()) + s}"); mark(); move(3600); time.sleep(2); start(); a, _ = wait("timers=.RUNNING:3[56]", 6); check("a corrected clock leaves the reminder at its hour", a, now_state()[40:150]); move(-3600); start("--ez reset true")
+    sh(f"pm clear {APP}"); sh(f"pm grant {APP} android.permission.RECORD_AUDIO"); mark(); start("--ez welcome true"); a, _ = wait("screen=PHONE", 12); time.sleep(1.5); shot("welcome"); check("a new display starts with what there is to set up", a)
+    mark(); start("--ez reset true --es screen HOME"); wait("screen=HOME", 6); time.sleep(1)
+
+
 def coming_and_going(_):
     start("--es screen HOME"); time.sleep(2); base, names = numbers(), threads()
     for _ in range(25): sh("input keyevent KEYCODE_HOME"); start(); time.sleep(.15)
-    for s in ("TIMERS", "MUSIC", "LIGHTS", "WEATHER", "SETTINGS", "RECIPE", "SHOPPING", "KITCHEN", "VOICE", "CONTROLS", "HOME") * 2: start(f"--es screen {s}")
+    for s in ("TIMERS", "MUSIC", "LIGHTS", "WEATHER", "SETTINGS", "PHONE", "RECIPES", "RECIPE", "SHOPPING", "KITCHEN", "VOICE", "CONTROLS", "HOME") * 2: start(f"--es screen {s}")
     time.sleep(2); n = numbers(); check("leaving and returning 25 times leaks nothing", n["activities"] <= 1 and n["threads"] <= base["threads"] + 8 and n["files"] <= base["files"] + 25 and n["pss_mb"] <= base["pss_mb"] + 15, f"{base} -> {n}")
     print("INFO  new threads", grown(names, threads()))
 
@@ -403,8 +503,8 @@ def main():
     server = Gemini(); server.start()
     prepare(); opening(); time.sleep(3); base = numbers(); print("INFO  at start", base, flush=True)
     only = sys.argv[2] if len(sys.argv) > 2 else ""
-    if only == "songs": steps = (lambda: songs(3),)
-    else: steps = (alarms, away, recovery, clock, video, lambda: talking(server), offline, lambda: coming_and_going(base), lambda: songs(15 if LONG else 1), lambda: random_touches(0), lambda: random_touches(1), overnight)
+    if only == "songs": steps = (radio, lambda: songs(3),)
+    else: steps = (alarms, away, recovery, clock, video, lambda: talking(server), radio, phone, hands_free, offline, lambda: coming_and_going(base), lambda: songs(15 if LONG else 1), lambda: random_touches(0), lambda: random_touches(1), overnight)
     for step in steps:
         try: print("INFO  seed", SEED) if step is overnight else None; step()
         except Exception as e: check(getattr(step, "__name__", "step"), False, f"the check itself failed: {e!r}")

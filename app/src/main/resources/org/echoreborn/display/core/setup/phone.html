@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="{{LANG}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Echo Reborn</title>
+<style nonce="{{NONCE}}">
+:root{--bg:#eae4d9;--card:#f6f2ea;--ink:#302e28;--soft:#6b6455;--line:#d3cab9;--go:#4a5246;--on:#fff;--bad:#9b3f2b;--good:#4a6a3f}
+@media(prefers-color-scheme:dark){:root{--bg:#232521;--card:#2d2f2a;--ink:#ece6da;--soft:#aaa492;--line:#45473f;--go:#b3bfa3;--on:#232521;--bad:#e6a996;--good:#b3cfa3}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 system-ui,sans-serif}
+main{max-width:34rem;margin:0 auto;padding:1.5rem 1rem 4rem}h1{font-weight:400;font-size:1.7rem;margin:0 0 .3rem}h2{font-size:.95rem;font-weight:600;color:var(--soft);margin:1.8rem 0 .6rem}
+p{margin:.3rem 0;color:var(--soft)}details{background:var(--card);border:1px solid var(--line);border-radius:14px;margin:.6rem 0}
+summary{padding:1rem 1.1rem;cursor:pointer;font-size:1.08rem;list-style:none;display:flex;justify-content:space-between;gap:1rem}summary::-webkit-details-marker{display:none}
+summary::after{content:"+";color:var(--soft);font-size:1.4rem;line-height:1}details[open] summary::after{content:"–"}
+form{padding:0 1.1rem 1.1rem}label{display:block;margin:.8rem 0 0;font-size:.95rem}input,textarea,select{display:block;width:100%;margin-top:.3rem;padding:.8rem;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:10px}
+textarea{min-height:11rem;resize:vertical}button{width:100%;margin-top:1rem;padding:.9rem;font:inherit;font-weight:600;border:0;border-radius:12px;background:var(--go);color:var(--on)}button:disabled{opacity:.55}
+input:focus-visible,textarea:focus-visible,select:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid var(--go);outline-offset:2px}
+output{display:block;margin-top:.8rem;min-height:1.4em}.bad{color:var(--bad)}.good{color:var(--good)}ol{margin:.4rem 0;padding-left:1.3rem;color:var(--soft)}a{color:inherit}#code{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:1rem 1.1rem;margin:1rem 0}
+</style></head><body><main>
+<h1 data-es="Pantalla de la cocina">Kitchen display</h1>
+<p data-es="Lo que envíes aparece en la pantalla.">Whatever you send appears on the display.</p>
+<noscript><p class="bad">JavaScript is needed to protect what you send. / Hace falta JavaScript para proteger lo que envías.</p></noscript>
+<div id="code" hidden><label><span data-es="Código que muestra la pantalla">Code shown on the display</span><input id="typed" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX"></label></div>
+
+<h2 data-es="Cocina">Kitchen</h2>
+<details id="recipe"><summary data-es="Receta">Recipe</summary><form data-kind="recipe">
+<p data-es="Pega cualquier receta con sus ingredientes y pasos.">Paste any recipe with its ingredients and steps.</p>
+<label><span data-es="Receta">Recipe</span><textarea name="text" required maxlength="24000"></textarea></label><button data-es="Enviar receta">Send recipe</button><output></output></form></details>
+<details id="shopping"><summary data-es="Lista de la compra">Shopping list</summary><form data-kind="shopping">
+<label><span data-es="Una cosa por línea, o separadas por comas">One item per line, or separated by commas</span><textarea name="text" required maxlength="6000"></textarea></label><button data-es="Añadir a la lista">Add to list</button><output></output></form></details>
+
+<h2 data-es="Configuración">Setting up</h2>
+<details id="town"><summary data-es="Tu localidad, para el tiempo">Home town, for the weather</summary><form data-kind="town">
+<label><span data-es="Localidad, región, país">Town, region, country</span><input name="town" required maxlength="100" placeholder="Guildford, Surrey, UK"></label><button data-es="Guardar">Save</button><output></output></form></details>
+<details id="gemini"><summary data-es="Pepe, el asistente">Pepe, the assistant</summary><form data-kind="gemini">
+<ol><li data-es="Abre aistudio.google.com/apikey">Open <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">aistudio.google.com/apikey</a></li><li data-es="Crea una clave gratuita y cópiala">Create a free key and copy it</li></ol>
+<label><span data-es="Clave de Gemini">Gemini key</span><input name="key" type="password" required maxlength="200" autocomplete="off"></label><button data-es="Guardar clave">Save key</button><output></output></form></details>
+<details id="youtube"><summary data-es="Canciones de YouTube">Songs from YouTube</summary><form data-kind="youtube">
+<ol><li data-es="Abre console.cloud.google.com">Open <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener noreferrer">console.cloud.google.com</a></li><li data-es="Biblioteca → YouTube Data API v3 → Habilitar">Library → YouTube Data API v3 → Enable</li><li data-es="Credenciales → Crear credenciales → Clave de API">Credentials → Create credentials → API key</li><li data-es="Limítala a YouTube Data API v3">Restrict it to YouTube Data API v3</li></ol>
+<label><span data-es="Clave de YouTube">YouTube key</span><input name="key" type="password" required maxlength="200" autocomplete="off"></label><button data-es="Guardar clave">Save key</button><output></output></form></details>
+<details id="tapo"><summary data-es="Luces y enchufes Tapo">Tapo lights and plugs</summary><form data-kind="tapo">
+<p data-es="Antes, en la app Tapo: Yo → Servicios de terceros → activa «Compatibilidad con terceros».">First, in the Tapo app: Me → Third-Party Services → turn on Third-Party Compatibility.</p>
+<label><span data-es="Correo de Tapo">Tapo e-mail</span><input name="email" type="email" required maxlength="200" autocomplete="off"></label><label><span data-es="Contraseña de Tapo">Tapo password</span><input name="password" type="password" required maxlength="200" autocomplete="off"></label>
+<p data-es="La pantalla no guarda la contraseña.">The display doesn't keep the password.</p><button data-es="Conectar Tapo">Connect Tapo</button><output></output></form></details>
+<details id="smartlife"><summary data-es="Luces y enchufes Smart Life">Smart Life lights and plugs</summary><form data-kind="smartlife">
+<p data-es="Estos datos están en tu proyecto de platform.tuya.com, enlazado con la app Smart Life.">These come from your project at platform.tuya.com, once it is linked to the Smart Life app.</p>
+<label><span data-es="Centro de datos">Data centre</span><select name="region"><option value="central">Central Europe</option><option value="west">Western Europe</option></select></label>
+<label>Access ID<input name="id" required maxlength="100" autocomplete="off" autocapitalize="off"></label><label>Access Secret<input name="secret" type="password" required maxlength="200" autocomplete="off"></label><label>UID<input name="uid" required maxlength="100" autocomplete="off" autocapitalize="off"></label><button data-es="Conectar Smart Life">Connect Smart Life</button><output></output></form></details>
+<p data-es="Lo que envías va cifrado con el código de la pantalla. Úsalo solo en tu propia Wi-Fi.">What you send is encrypted with the code on the display. Use it on your own Wi-Fi only.</p>
+</main><script nonce="{{NONCE}}">
+'use strict';
+const es=document.documentElement.lang==='es',$=q=>document.querySelector(q);
+if(es)document.querySelectorAll('[data-es]').forEach(e=>e.textContent=e.dataset.es);
+const T=es?{wait:'Enviando…',lost:'No hay respuesta. Comprueba que la pantalla sigue mostrando el código.',code:'Escribe el código que muestra la pantalla.'}:{wait:'Sending…',lost:'No answer. Check the display is still showing the code.',code:'Enter the code shown on the display.'};
+// SHA-256 (FIPS 180-4). Browsers offer theirs only on https pages, and a display at home cannot have one.
+const K=[],H0=[];(()=>{const f=x=>(x-Math.floor(x))*4294967296|0;for(let n=2;K.length<64;n++){let p=true;for(let i=2;i*i<=n;i++)if(n%i===0){p=false;break}if(p){if(H0.length<8)H0.push(f(Math.sqrt(n)));K.push(f(Math.cbrt(n)))}}})();
+function sha(b){const n=b.length,m=new Uint8Array((n+72>>6)*64),v=new DataView(m.buffer),h=H0.slice(),w=new Int32Array(64);m.set(b);m[n]=128;v.setUint32(m.length-8,Math.floor(n/536870912));v.setUint32(m.length-4,n<<3);
+for(let o=0;o<m.length;o+=64){for(let i=0;i<16;i++)w[i]=v.getInt32(o+4*i);for(let i=16;i<64;i++){const x=w[i-15],y=w[i-2];w[i]=w[i-16]+w[i-7]+((x>>>7|x<<25)^(x>>>18|x<<14)^x>>>3)+((y>>>17|y<<15)^(y>>>19|y<<13)^y>>>10)|0}
+let[a,b2,c,d,e,f,g,q]=h;for(let i=0;i<64;i++){const t=q+((e>>>6|e<<26)^(e>>>11|e<<21)^(e>>>25|e<<7))+(e&f^~e&g)+K[i]+w[i]|0,u=((a>>>2|a<<30)^(a>>>13|a<<19)^(a>>>22|a<<10))+(a&b2^a&c^b2&c)|0;q=g;g=f;f=e;e=d+t|0;d=c;c=b2;b2=a;a=t+u|0}
+[a,b2,c,d,e,f,g,q].forEach((x,i)=>h[i]=h[i]+x|0)}const r=new Uint8Array(32),z=new DataView(r.buffer);h.forEach((x,i)=>z.setInt32(4*i,x));return r}
+const cat=(...a)=>{const r=new Uint8Array(a.reduce((n,x)=>n+x.length,0));let o=0;for(const x of a){r.set(x,o);o+=x.length}return r},utf=s=>new TextEncoder().encode(s);
+function hmac(k,...d){const p=new Uint8Array(64);p.set(k.length>64?sha(k):k);return sha(cat(p.map(x=>x^92),sha(cat(p.map(x=>x^54),...d))))}
+const b64=b=>{let s='';for(const x of b)s+=String.fromCharCode(x);return btoa(s)};
+function seal(code,text){const k=sha(utf('echo-reborn/1/'+code)),ek=hmac(k,utf('encrypt')),mk=hmac(k,utf('verify')),n=crypto.getRandomValues(new Uint8Array(16)),c=utf(text);
+for(let i=0;i*32<c.length;i++){const s=hmac(ek,n,new Uint8Array([i>>>24,i>>>16,i>>>8,i]));for(let j=0;j<32&&i*32+j<c.length;j++)c[i*32+j]^=s[j]}
+return JSON.stringify({n:b64(n),c:b64(c),t:b64(hmac(mk,n,c))})}
+const clean=s=>s.toUpperCase().replace(/O/g,'0').replace(/[IL]/g,'1').replace(/[^0-9A-Z]/g,'');
+const[scanned,first]=location.hash.slice(1).split('.');let code=clean(scanned||'');history.replaceState(null,'',location.pathname);
+if(code.length!==12){code='';$('#code').hidden=false}
+if(first&&/^[a-z]+$/.test(first)&&$('#'+first)){$('#'+first).open=true;$('#'+first).scrollIntoView()}
+document.querySelectorAll('form').forEach(f=>f.addEventListener('submit',async e=>{e.preventDefault();const out=f.querySelector('output'),go=f.querySelector('button'),say=(t,c)=>{out.textContent=t;out.className=c||''};
+const k=code||clean($('#typed').value);if(k.length!==12){say(T.code,'bad');$('#code').hidden=false;$('#typed').focus();return}
+go.disabled=true;say(T.wait);const fields={};new FormData(f).forEach((v,n)=>fields[n]=v);
+try{const r=await fetch('/send',{method:'POST',headers:{'Content-Type':'application/json'},body:seal(k,JSON.stringify({kind:f.dataset.kind,fields}))});const a=await r.json();say(a.message,a.ok?'good':'bad');if(a.ok)f.reset()}catch(x){say(T.lost,'bad')}go.disabled=false}));
+</script></body></html>

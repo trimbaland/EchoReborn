@@ -58,6 +58,22 @@ public final class TimerBook {
         return t;
     }
 
+    public static final long MAX_AHEAD_MS = 14L * 24 * 60 * 60 * 1000;
+    /** Rings once at a time of day, up to two weeks ahead, and says what it was for. */
+    public NamedTimer remind(String text, long at, long now) {
+        if (at <= now) throw new IllegalArgumentException("That time has already passed.");
+        if (at - now > MAX_AHEAD_MS) throw new IllegalArgumentException("Reminders can be at most two weeks ahead.");
+        if (timers.size() >= MAX_TIMERS) removeOldestFinished();
+        if (timers.size() >= MAX_TIMERS) throw new IllegalStateException(MAX_TIMERS + " timers and reminders are already set. Cancel one first.");
+        String clean = text == null ? "" : text.trim().replaceAll("\\s+", " ");
+        if (clean.length() > 80) clean = clean.substring(0, 79).trim() + "…";
+        if (clean.isEmpty()) clean = "Reminder";
+        NamedTimer t = new NamedTimer(nextId++, clean.substring(0, 1).toUpperCase(Locale.ROOT) + clean.substring(1), at - now, now);
+        t.reminder = true;
+        timers.add(t);
+        return t;
+    }
+
     private void removeOldestFinished() {
         for (int i = 0; i < timers.size(); i++) {
             NamedTimer t = timers.get(i);
@@ -115,8 +131,9 @@ public final class TimerBook {
     /** The only unfinished timer, if exactly one exists (for "how long is left?"). */
     public NamedTimer onlyActive() {
         NamedTimer found = null;
-        for (NamedTimer t : timers) {
-            if (isFinished(t) || t.state == NamedTimer.State.DONE) continue;
+        for (int pass = 0; pass < 2 && found == null; pass++) for (NamedTimer t : timers) {
+            // "How long is left?" is about the pasta, not about tomorrow's bins.
+            if (t.state == NamedTimer.State.DONE || t.reminder != (pass == 1)) continue;
             if (found != null) return null;
             found = t;
         }
@@ -125,7 +142,7 @@ public final class TimerBook {
 
     public boolean pause(int id, long now) {
         NamedTimer t = byId(id);
-        if (t == null || t.state != NamedTimer.State.RUNNING) return false;
+        if (t == null || t.reminder || t.state != NamedTimer.State.RUNNING) return false;
         t.remainingMs = Math.max(0, t.endAtMs - now);
         t.state = NamedTimer.State.PAUSED;
         return true;
@@ -145,7 +162,7 @@ public final class TimerBook {
         if (t == null || extraMs <= 0) return false;
         switch (t.state) {
             case RUNNING:
-                t.endAtMs = Math.min(t.endAtMs + extraMs, now + MAX_DURATION_MS);
+                t.endAtMs = Math.min(t.endAtMs + extraMs, now + (t.reminder ? MAX_AHEAD_MS : MAX_DURATION_MS));
                 t.durationMs += extraMs;
                 break;
             case PAUSED:
@@ -195,7 +212,7 @@ public final class TimerBook {
     public boolean clockChanged(long from, long to) {
         boolean moved = false;
         for (NamedTimer t : timers) {
-            if (t.state != NamedTimer.State.RUNNING) continue;
+            if (t.state != NamedTimer.State.RUNNING || t.reminder) continue;
             long left = t.endAtMs - from;
             if (left < 0 || left > t.durationMs + 1000) continue;
             t.endAtMs = to + left;
@@ -215,8 +232,9 @@ public final class TimerBook {
         return false;
     }
 
+    /** A countdown is under way. Reminders do not count: they may be days off. */
     public boolean anyRunning() {
-        for (NamedTimer t : timers) if (t.state == NamedTimer.State.RUNNING) return true;
+        for (NamedTimer t : timers) if (t.state == NamedTimer.State.RUNNING && !t.reminder) return true;
         return false;
     }
 

@@ -14,6 +14,9 @@ public final class WeatherSnapshot {
     public final List<Day> days;
     public final Double nextHourRain;
     public final boolean rainComplete;
+    private List<RainOutlook.Slot> quarters=Collections.emptyList(),amounts=Collections.emptyList();
+    /** Worked out afresh each time, so "in about 20 min" counts down between forecasts. Nothing once the forecast is old. */
+    public RainOutlook rain(long now){return now-fetchedAt>90*60_000L||now<fetchedAt-60_000L?RainOutlook.NONE:RainOutlook.of(quarters,amounts,now);}
     public static final class Hour {
         public final LocalDateTime time;
         public final Double temperature;
@@ -59,10 +62,14 @@ public final class WeatherSnapshot {
             List<Object> rain=Json.arr(data.get("next_hour_rain_intervals"));double max=0;boolean complete=rain!=null&&rain.size()>=4;
             if(rain!=null)for(Object item:rain){Double v=num(Json.path(item,"value"));if(v==null||v<0)complete=false;else max=Math.max(max,v);}
             long fetched=data.get("fetched_at") instanceof Number?((Number)data.get("fetched_at")).longValue():now;
-            return new WeatherSnapshot(town,zone,fetched,temp,num(Json.path(current,"apparent_temperature")),num(Json.path(current,"wind_speed_10m")),
+            WeatherSnapshot w=new WeatherSnapshot(town,zone,fetched,temp,num(Json.path(current,"apparent_temperature")),num(Json.path(current,"wind_speed_10m")),
                 integer(Json.path(current,"weather_code")),integer(Json.path(current,"is_day")),hours,days,complete?max:null,complete);
+            long until=now+20*3600_000L;
+            w.quarters=soon(RainOutlook.slots(data.get("quarter_hours"),15*60_000L,ZoneId.of(zone)),now,until);w.amounts=soon(RainOutlook.slots(h,60*60_000L,ZoneId.of(zone)),now,until);
+            return w;
         }catch(RuntimeException e){return null;}
     }
+    private static List<RainOutlook.Slot> soon(List<RainOutlook.Slot> all,long from,long to){List<RainOutlook.Slot> out=new ArrayList<>();for(RainOutlook.Slot s:all)if(s.to>from&&s.from<to)out.add(s);return out;}
     private static Object at(Object v,String key,int i){List<Object> a=Json.arr(Json.path(v,key));return a!=null&&i<a.size()?a.get(i):null;}
     private static Double num(Object v){return v instanceof Number&&Double.isFinite(((Number)v).doubleValue())?((Number)v).doubleValue():null;}
     private static Integer integer(Object v){Double n=num(v);return n==null?null:n.intValue();}
