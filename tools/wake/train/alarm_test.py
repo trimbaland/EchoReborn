@@ -31,7 +31,7 @@ for n,s in en:
     for g in ("hˈeɪ pˈɛpeɪ","ˈɔɪjeɪ pˈɛpeɪ"): clips.append(get(n).ph(g,s,r).astype(np.float64))
 for k in range(24): clips.append(get("es_ES-miro-high" if k%2 else "es_MX-claude-high").text(("Oye Pepe,","Hola Pepe,")[k//2%2],0,r).astype(np.float64))
 print("clips",len(clips))
-TH=(.5,.6,.7)
+TH=(.5,.8,.95) # High, Balanced, Low
 for name,a in A.items():
     for peak in (3000,8000,20000):
         lp=np.tile(a,int(np.ceil(8*SR/len(a)))+1)

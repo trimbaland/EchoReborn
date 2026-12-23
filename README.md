@@ -20,7 +20,9 @@ It also runs on any Android 8+ phone in landscape for testing.
 | Bilingual typed commands (timers, shopping) routed locally | Implemented, unit-tested |
 | Gemini voice assistant (EN/ES, can set timers, edit the list, play songs) | Implemented, protocol unit-tested; needs a free API key and a phone test |
 | Music | Any song by voice or search through YouTube's official player, with synchronised lyrics; free, needs one search key ([setup](docs/SETUP-GEMINI-AND-MUSIC.md)). Unit-tested; needs the real Echo. Spotify optional |
-| Recipe cook-along | Reader, TTS and temporary local transfer implemented; permanent pairing/direct share is P0, not complete |
+| Radio | Free live stations by name, no key or account; plays, reconnects and gives way to alarms and Pepe on an Android 11 emulator; needs the real Echo |
+| Recipes | From Pepe, or any recipe pasted on a phone; step timers and ingredients to the shopping list ([how](docs/RECIPES.md)). Pairing once for direct sharing is not built |
+| Set up from a phone | Scan a code, paste keys and logins; encrypted with the code on the screen |
 | Lights and plugs | Smart Life and Tapo in one list, by touch and voice, no hub; protocol-tested, needs real devices ([setup](docs/SETUP-LIGHTS.md)) |
 | Weather, shared list | Not connected |
 
@@ -76,5 +78,5 @@ tools/preview/render.sh                             # JDK only: renders PNG prev
 
 ## Privacy
 
-Local timers, shopping data and recipe progress are stored on the device. Optional network features include Gemini voice, YouTube search and playback, lyrics lookup (LRCLIB), Spotify if chosen, configured Home Assistant and explicitly opened recipe transfer. The microphone streams only while a conversation is open. The temporary recipe endpoint uses unencrypted local HTTP only during its explicit receiving window; permanent encrypted pairing is planned. Never commit API keys, household details, addresses or device
+Local timers, shopping data and recipe progress are stored on the device. Optional network features include Gemini voice, YouTube search and playback, lyrics lookup (LRCLIB), Spotify if chosen, configured Home Assistant and explicitly opened recipe transfer. The microphone streams only while a conversation is open. The page for phones is open only while its code is on the screen, and what is sent to it is encrypted with that code. Radio looks stations up in the public radio-browser.info directory. Never commit API keys, household details, addresses or device
 serial numbers to this public repository.

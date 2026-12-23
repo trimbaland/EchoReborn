@@ -160,7 +160,8 @@ public class EverydayTest {
         ui.timers.start("Pasta", 60_000, host.now); sleep(5 * 60_000 + 60_000); sees("Time's up  ·  5 min ago"); sees("say “Hey Pepe” to stop");
         ui.wakeWord(); assertTrue("always heard first", ui.timers.anyRinging()); sleep(3000);
         ui.wakeWord(); draw(); assertFalse(ui.timers.anyRinging()); assertEquals("stops, and starts no conversation", 0, v.starts);
-        sees("Pasta · stopped"); sleep(61_000); assertFalse(said().contains("stopped"));
+        sees("Pasta · stopped"); sleep(20_000); sees("Pasta · stopped"); ui.show(AppUi.Screen.MUSIC); draw(); assertFalse("not over other screens' buttons", said().contains("stopped"));
+        ui.show(AppUi.Screen.HOME); draw(); sees("Pasta · stopped"); sleep(61_000); assertFalse(said().contains("stopped"));
         ui.wakeWord(); assertEquals(1, v.starts);
     }
     @Test public void moreTimeFromTheAlarm() {

@@ -10,8 +10,8 @@ The display talks to Tapo bulbs, plugs and switches directly over your Wi-Fi.
 
 1. On your phone, in the Tapo app: **Me → Third-Party Services → Third-Party
    Compatibility → on**. If it is already on, turn it off and on again.
-2. On the Echo: **Devices → Connect Tapo**, then your Tapo e-mail and password.
-   Both are case-sensitive.
+2. On the Echo: **Devices → Connect Tapo → From my phone**, scan the code and enter
+   your Tapo e-mail and password there. Both are case-sensitive.
 3. The Echo and the Tapo devices must be on the same Wi-Fi network.
 
 The password is turned into a one-way hash and discarded. The hash is encrypted
@@ -30,8 +30,8 @@ Smart Life has no direct local login, so it needs a free Tuya developer project.
 1. At iot.tuya.com create a Cloud project for **Smart Home** in the data centre
    your account uses, then **Devices → Link App Account** and scan the QR code
    with the Smart Life app.
-2. On the Echo: **Devices → Connect Smart Life**, choose the same data centre,
-   and enter the Access ID, linked UID and Access Secret.
+2. On the Echo: **Devices → Connect Smart Life → From my phone**, scan the code,
+   choose the same data centre, and paste the Access ID, Access Secret and UID.
 
 The free Tuya service is a trial that has to be extended from time to time under
 **Cloud → Cloud Services → IoT Core**. When it lapses every request fails and

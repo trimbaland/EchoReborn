@@ -2,12 +2,18 @@
 
 All of it is free. Nothing here is stored in this repository.
 
+**The easy way:** Settings → General → **Set up from your phone** (or the welcome
+screen on a new display). Scan the code and paste each key there. Every key is
+checked with Google before it is saved. The list beside the code shows what is
+left. Radio needs no setup.
+
 ## Gemini voice assistant
 
 1. Go to **Google AI Studio** (aistudio.google.com) with a Google account.
 2. Create an API key (*Get API key → Create API key*). No billing is needed
    for the free tier.
-3. In Echo Reborn: **Settings → Gemini API key → Add**, paste the key.
+3. Scan the code under **Set up from your phone** and paste it under *Pepe, the
+   assistant*. Or type it on the display: **Settings → Pepe → Gemini API key**.
 4. Tap the microphone on the home screen and talk. Allow microphone access
    the first time.
 
@@ -37,8 +43,8 @@ Google limits those to Gemini.
 3. **APIs & Services → Credentials → Create credentials → API key**. When
    asked, restrict it to **YouTube Data API v3**. Leave application
    restrictions at *None*. Copy the key.
-4. On the Echo: **Music → Set up → Send from phone**. Open the address shown,
-   enter the one-time code and paste the key. It is checked before it is saved.
+4. On the Echo: **Music → Any song → Send from phone**. Scan the code and paste
+   the key.
 
 **Things to know**
 
@@ -54,6 +60,15 @@ Google limits those to Gemini.
   Other options** (or **Manage**) **→ Check this Echo** shows the installed
   version as "Video engine".
 - The key is stored in the app's private storage and excluded from backups.
+
+## Radio
+
+**Music → Live radio**, or "Hey Pepe, play Radio 2", "pon Los 40". No key and no
+account. Stations are looked up in radio-browser.info, a free public directory
+kept by volunteers, and the sound comes straight from the broadcaster. A station
+played once is remembered and no longer needs the directory. If one drops out it
+is tried again for up to 15 minutes. Some broadcasters limit stations to their own
+country.
 
 ## Spotify instead
 

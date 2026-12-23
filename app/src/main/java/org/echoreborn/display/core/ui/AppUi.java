@@ -175,7 +175,9 @@ public final class AppUi {
     private Qr qr;
     private int qrItems;
     private String notice = "";
-    private long noticeUntil;
+    private long noticeFrom, noticeUntil;
+    /** Anywhere but on the clock it would be in the way of the buttons along the top, so there it is brief. */
+    private boolean noticed(long now) { return now >= noticeFrom && now < (screen == Screen.HOME ? noticeUntil : Math.min(noticeUntil, noticeFrom + 5000)); }
     private long ringingSince = -1;
     private boolean draftAtTime;
     private long draftAt;
@@ -229,7 +231,7 @@ public final class AppUi {
     public void restoreRecipes(RecipeBook saved) { book = saved; }
     public RecipeBook recipes() { return book; }
     /** A line at the top of the screen that goes away by itself. */
-    public void notice(String text, long forMs) { notice = text; noticeUntil = host.now() + forMs; host.requestRedraw(); }
+    public void notice(String text, long forMs) { notice = text; noticeFrom = host.now(); noticeUntil = noticeFrom + forMs; host.requestRedraw(); }
     /** "Hey Pepe" was heard. Over a ringing alarm it means "stop"; hands in a kitchen are often wet or full. */
     public void wakeWord() {
         if (!timers.anyRinging()) talk();
@@ -462,7 +464,7 @@ public final class AppUi {
                 && (screen == Screen.HOME || screen == Screen.TIMERS || screen == Screen.RECIPE);
         if (screen == Screen.LIGHTS && lights.configured()) delay = Math.min(delay, 5000);
         if (music.radio() != null) { long due = music.radio().due(now); if (due >= 0) delay = Math.min(delay, due + 20); }
-        if (noticeUntil > now) delay = Math.min(delay, noticeUntil - now + 10);
+        if (noticed(now)) delay = Math.min(delay, (screen == Screen.HOME ? noticeUntil : Math.min(noticeUntil, noticeFrom + 5000)) - now + 10);
         if (screen == Screen.MUSIC && music.track().playing && !radioMode) delay = Math.min(delay, music.youtube() != null
                 ? (browse || music.lyrics().lines.isEmpty() ? 5000 : 500) : lyricsMode ? 500 : 1000);
         if (secondsVisible) delay = Math.min(delay, 1000 - (now % 1000) + 10);
@@ -635,7 +637,7 @@ public final class AppUi {
                 case RECIPES: drawRecipes(p,c); break;
                 case PHONE: drawPhone(p,c); break;
             }
-            if (!overlay && noticeUntil > host.now()) drawNotice(p, c);
+            if (!overlay && noticed(host.now())) drawNotice(p, c);
             if (overlay) drawPepe(p);
             W=width;
             if(docked)drawDock(p,c,!overlay);

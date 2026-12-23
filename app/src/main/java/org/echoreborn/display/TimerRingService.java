@@ -148,8 +148,8 @@ public final class TimerRingService extends Service {
     }
     /**
      * Three rising notes, twice, then a rest of a second and a half. In
-     * tools/wake/train/alarm_test.py the wake word was heard over this 82 to 98%
-     * of the time and never set off by it; over ordinary digital beeps, 25 to 85%.
+     * tools/wake/train/alarm_test.py the wake word was heard over this 78 to 94%
+     * of the time and never set off by it; over ordinary digital beeps, 16 to 87%.
      */
     private void startTone() {
         if (tone != null) return;

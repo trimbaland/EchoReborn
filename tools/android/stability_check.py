@@ -414,11 +414,13 @@ def radio():
     # Real broadcasters and the real station directory. Reported, not required: a build must not fail because a station is off the air.
     heard = []
     for name in ("LOS40", "Cadena SER", "CADENA 100", "Radio Clásica", "Radio 3", "Kiss FM", "BBC Radio 2", "BBC Radio 4", "BBC Radio 6 Music", "Classic FM", "Heart", "Smooth Radio"):
-        mark(); start(f"--es tune '{name}'"); a, took = wait("radio=true/NONE", 22); time.sleep(5); ok = a and sounding() and "radio=true/NONE" in now_state(); heard.append(bool(ok))
-        print(f"INFO  station {name}: {'plays after %.0f s' % took if ok else 'no'}; {(log('EchoRebornRadio') or ['nothing found'])[-1].split(': ', 1)[-1][:120]}", flush=True)
-        if name == "LOS40": start("--es screen MUSIC"); time.sleep(1); shot("radio-real")
+        start("--ez reset true"); time.sleep(2); silent = not sounding(); mark(); start(f"--es tune '{name}'"); playing, took = wait(r"playing \d+", 25, "EchoRebornRadio"); time.sleep(6)
+        lines = "\n".join(log("EchoRebornRadio")); number = re.search(r"playing (\d+)", playing or ""); source = re.search(rf"opening {number.group(1)} (\S+)", lines) if number else None
+        ok = silent and source and "127.0.0.1" not in source.group(1) and sounding() and "radio=true/NONE" in now_state(); heard.append(bool(ok))
+        print(f"INFO  station {name}: {'plays within %.0f s from %s' % (took, source.group(1)) if ok else 'no; ' + (now_state()[-60:] + ' ' + lines[-160:]).replace(chr(10), ' ')}", flush=True)
+        if name in ("LOS40", "BBC Radio 2"): start("--es screen MUSIC"); time.sleep(1); shot("radio-real-" + name.replace(" ", "-").lower())
     print(f"INFO  station {sum(heard)} of {len(heard)} real stations played", flush=True)
-    start("--es radio http://127.0.0.1:9/none")
+    start("--ez reset true")
 
 
 def sealed(code, kind, **fields):
@@ -434,21 +436,27 @@ def sealed(code, kind, **fields):
 RECIPE = "Lemon pasta\nServes 2\nIngredients\n- 250 g pasta\n- 1 lemon\nMethod\n1. Boil the pasta for 10 minutes.\n2. Toss with the lemon.\n"
 
 
+def web(link, request):
+    """One request to the page, over the emulator's own network address as a phone would reach it. Android 11 has no curl."""
+    open("/tmp/request.txt", "wb").write(request.encode()); adb("push", "/tmp/request.txt", "/data/local/tmp/request.txt")
+    host, port = link.split("//")[1].split("/")[0].split(":"); return sh(f"nc -w 5 {host} {port} < /data/local/tmp/request.txt", timeout=90)
+
+
 def phone():
     def post(link, body):
-        open("/tmp/body.json", "w").write(body); adb("push", "/tmp/body.json", "/data/local/tmp/body.json")
-        r = sh(f"curl -s -m 60 --data-binary @/data/local/tmp/body.json {link.split('#')[0]}send"); return json.loads(r) if r.strip().startswith("{") else {"ok": None, "message": r.strip()[:120]}
+        r = web(link, f"POST /send HTTP/1.1\r\nHost: display\r\nContent-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n{body}").split("\n\n", 1)[-1]
+        return json.loads(r) if r.strip().startswith("{") else {"ok": None, "message": r.strip()[:120]}
     start("--ez reset true"); mark(); start("--es phone ''"); link, _ = wait("http", 8, "EchoRebornPhone"); link = (re.search(r"http://\S+", link or "") or [""])[0]
     if not link: check("the phone page opens", False, now_state()[:80]); return
     code = link.split("#")[1].split(".")[0]; time.sleep(1); shot("set-up")
-    page = sh(f"curl -s -m 10 {link.split('#')[0]}"); check("the phone page opens", "Kitchen display" in page and code not in page, f"{len(page) // 1024} KB")
+    page = web(link, "GET / HTTP/1.1\r\nHost: display\r\n\r\n"); check("the phone page opens", "Kitchen display" in page and code not in page, f"{len(page) // 1024} KB")
     r = post(link, sealed(code, "shopping", text="milk\n- eggs, bread")); a, _ = wait("list=3", 6); check("shopping sent from a phone arrives", r["ok"] and a, r["message"])
     r = post(link, sealed("000000000000", "shopping", text="junk")); check("a wrong code is refused", r["ok"] is False and "list=3" in now_state(), r["message"])
     for kind, fields in (("town", {"town": "Elche, Spain"}), ("town", {"town": "Qwxzy"}), ("gemini", {"key": "AIza" + "x" * 35}), ("youtube", {"key": "AIza" + "x" * 35}), ("tapo", {"email": "a@example.com", "password": "x"})):
         begun = time.time(); r = post(link, sealed(code, kind, **fields)); print(f"INFO  phone {kind} {list(fields.values())[0][:12]}: {r['ok']} {r['message'][:150]!r} in {time.time() - begun:.0f} s", flush=True)
         if kind in ("gemini", "youtube"): check(f"a made-up {kind} key is not accepted", r["ok"] is False, r["message"][:90])
     shot("set-up-after"); r = post(link, sealed(code, "recipe", text=RECIPE)); a, _ = wait("screen=RECIPE.*recipe=1", 6); time.sleep(1); shot("recipe-ingredients"); check("a recipe pasted on a phone opens on the display", r["ok"] and a, r["message"])
-    closed = "000" in sh(f"curl -s -m 4 -o /dev/null -w '%{{http_code}}' {link.split('#')[0]}"); check("and the page closes behind it", closed)
+    closed = "HTTP/1.1" not in web(link, "GET / HTTP/1.1\r\nHost: display\r\n\r\n"); check("and the page closes behind it", closed)
     tap(700, 412); time.sleep(1); shot("recipe-step"); mark(); tap(120, 332); a, _ = wait("RUNNING:(600|595)", 5); check("the time in a step starts a timer with one tap", a, now_state()[40:150])
     old = pid(); sh("am force-stop " + APP); mark(); start("--es screen RECIPES"); a, _ = wait("screen=RECIPES.*recipe=1", 10); time.sleep(1); shot("recipes"); check("recipes are still there after a restart", a and pid() != old)
     mark(); start("--es phone recipe"); wait("http", 8, "EchoRebornPhone"); sh("input keyevent KEYCODE_HOME"); time.sleep(2); start(); a, _ = wait("screen=HOME", 8); check("leaving the app closes the page", a)

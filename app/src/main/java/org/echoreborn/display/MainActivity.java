@@ -977,6 +977,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         if (!intent.getBooleanExtra("welcome", false)) greeted = true; else { greeted = false; store.settings.welcomed = false; }
         if (greeted && !store.settings.welcomed) { store.settings.welcomed = true; store.saveSettings(); }
         if (intent.getBooleanExtra("reset", false)) {
+            radio.radio().stop();
             for (NamedTimer t : new ArrayList<>(store.timers.all())) store.timers.cancel(t.id);
             for (ShoppingList.Item i : new ArrayList<>(store.shopping.all())) store.shopping.remove(i.id);
             store.saveTimers();
