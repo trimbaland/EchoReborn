@@ -695,6 +695,7 @@ public final class AppUi {
         p.text(dateText(now), PAD + 4, below ? 96 : 108, 27, Painter.Weight.REGULAR, c.accent, Painter.LEFT, 0.02f);
         String[] tp = timeParts(now);
         float maxClockW = W * (docked ? 0.72f : 0.53f);
+        if (video && !docked) maxClockW = W - 2 * PAD - 336 - (tp[1].isEmpty() ? 0 : p.measure(tp[1], 34, Painter.Weight.REGULAR, 0.02f) + 12);
         float size = Draw.shrinkToFit(p, tp[0], below ? 158 : 212, Painter.Weight.LIGHT, -0.01f, maxClockW, 100);
         float clockBaseline = below ? 232 : 296;
         p.text(tp[0], PAD - size * 0.04f, clockBaseline, size, Painter.Weight.LIGHT, c.text, Painter.LEFT, -0.01f);

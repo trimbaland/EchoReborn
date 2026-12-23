@@ -180,6 +180,7 @@ public final class RenderPreviews {
         m.playing("Evening Light","Demo artist");u.show(AppUi.Screen.MUSIC);u.tick();
         video("21-youtube-playing-day",u,h);
         u.show(AppUi.Screen.HOME);video("21-youtube-home-day",u,h);
+        u.settings.clock=Settings.Clock.H12;long noon=h.now;h.now=at(22,48);u.settings.themeOverride=1;video("21-youtube-home-12h-day",u,h);h.now=noon;u.settings.themeOverride=-1;u.settings.clock=Settings.Clock.SYSTEM;
         u.timers.start("Pasta",12*60_000L,h.now-90_000L);u.timers.start("Garlic bread",20*60_000L,h.now-90_000L);
         video("21-youtube-home-timers-day",u,h);
         u.settings.clock=Settings.Clock.H12;video("21-youtube-home-timers-12h-day",u,h);u.settings.clock=Settings.Clock.SYSTEM;

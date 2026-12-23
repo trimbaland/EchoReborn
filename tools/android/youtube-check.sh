@@ -23,7 +23,7 @@ pss() { for p in $(adb shell ps -A -o PID,NAME | grep -E "$APP|webview" | awk '{
 start; sleep 6; echo "--- memory before"; pss
 start --es screen MUSIC --es youtube M7lc1UVf-VE; sleep 20; shot music
 PID=$(adb shell pidof $APP | tr -d '\r')
-adb forward tcp:9222 localabstract:webview_devtools_remote_$PID; python3 "$HERE/youtube-inspect.py" 9222 app || true
+adb forward tcp:9222 localabstract:webview_devtools_remote_$PID; python3 "$HERE/youtube-inspect.py" 9222 app "$OUT/inside-app.png" || true
 start --es screen HOME; sleep 4; shot home
 start --es screen TIMERS; sleep 4; shot docked
 echo "--- memory with the player open"; pss
@@ -43,11 +43,11 @@ H
 (cd "$OUT/web" && exec python3 -m http.server 8123 >/dev/null 2>&1) & WEB=$!
 google-chrome --headless=new --no-sandbox --remote-debugging-port=9333 --remote-allow-origins='*' --user-data-dir="$(mktemp -d)" http://localhost:8123/ >/dev/null 2>&1 & CHROME=$!
 sleep 15; curl -s http://127.0.0.1:9333/json | grep '"title"' | head -3
-python3 "$HERE/youtube-inspect.py" 9333 chrome || true
+python3 "$HERE/youtube-inspect.py" 9333 chrome "$OUT/inside-chrome.png" || true
 kill $WEB $CHROME 2>/dev/null
 
 # Small copies in the log, because artifacts are not reachable from everywhere this project is worked on.
-for n in music home docked; do
+for n in music home docked inside-app inside-chrome; do
   python3 - "$OUT/$n.png" <<'P' || true
 import base64, io, sys
 from PIL import Image
