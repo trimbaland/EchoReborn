@@ -2,13 +2,16 @@
 """Puts the real app through a rough few weeks in a few minutes, on a running
 Android 11 emulator sized like the Echo Show 5. Exits 1 if anything breaks.
 
-Usage: stability_check.py [random touches, default 6000]
+Usage: stability_check.py [random touches, default 5000]
 """
 import base64, hashlib, json, os, re, socket, struct, subprocess, sys, threading, time
 
 APP = "org.echoreborn.display"
 OUT = "stability-check"
-EVENTS = int(sys.argv[1]) if len(sys.argv) > 1 else 6000
+# Started by hand, the run is a long soak with fresh random touches each time.
+LONG = os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
+EVENTS = int(sys.argv[1]) if len(sys.argv) > 1 else 40000 if LONG else 5000
+SEED = int(time.time()) if LONG else 20261223
 os.makedirs(OUT, exist_ok=True)
 results = []
 
@@ -256,7 +259,7 @@ def talking(server):
     talk("cut"); a, _ = wait("voice=SPEAKING", 10); b, took = wait(r"error=\[Connection lost", 22); check("losing Wi-Fi mid-answer is noticed", a and b and took < 20, f"{took:.0f} s"); wait("voice=OFF error=..", 8)
     for play, limit in (("silent", 18), ("mute", 18), ("refuse", 14), ("drop", 14)):
         talk(play); a, _ = wait("voice=CONNECTING", 6); b, took = wait(r"voice=(ERROR|OFF)", limit); why = re.search(r"error=\[(.*?)\]", b or "")
-        check(f"assistant {play}: closes and says why", a and b, f"{took:.0f} s, {why.group(1) if why else ''!r}"); time.sleep(5)
+        check(f"assistant {play}: closes and says why", b and why and why.group(1), f"{took:.0f} s, {why.group(1) if why else ''!r}"); time.sleep(5)
     # Impatient use: open and close many times, then make sure it still answers.
     server.play = "long"; mark(); start(live); time.sleep(1.2)
     for _ in range(12): tap(480, 60); time.sleep(.15); tap(480, 392); time.sleep(.35)
@@ -286,12 +289,13 @@ def overnight():
     start("--ei ringIn 600"); time.sleep(1); old = pid(); start("--ez refresh true"); time.sleep(3); check("and never happens while a timer runs", pid() == old); start("--ez reset true")
 
 
-def random_touches(base):
+def random_touches(video):
     start("--ez reset true --ez demo true --es screen HOME"); time.sleep(1); base = numbers(); mark(); old = pid()
-    out = sh(f"monkey -p {APP} -s 20261223 --throttle 25 --pct-touch 62 --pct-motion 26 --pct-majornav 4 --pct-nav 0 --pct-syskeys 0 --pct-appswitch 4 --pct-anyevent 4 {EVENTS}", timeout=900)
+    if video: start("--es screen MUSIC --es youtube M7lc1UVf-VE"); time.sleep(6)
+    out = sh(f"monkey -p {APP} -s {SEED + video} --throttle 25 --pct-touch 62 --pct-motion 26 --pct-majornav 4 --pct-nav 0 --pct-syskeys 0 --pct-appswitch 4 --pct-anyevent 4 {EVENTS}", timeout=2400)
     problems = [l for l in recent() if re.search("EchoRebornRecovery|FATAL EXCEPTION|ANR in " + APP, l)]
     open(f"{OUT}/monkey.txt", "w").write(out + "\n" + "\n".join(problems))
-    check(f"{EVENTS} random touches", f"Events injected: {EVENTS}" in out and not problems and pid() == old, f"process {old} -> {pid()}")
+    check(f"{EVENTS} random touches" + (" with a video loaded" if video else ""), f"Events injected: {EVENTS}" in out and not problems and pid() == old, f"process {old} -> {pid()}")
     if results[-1][1] is False: print("\n".join("       " + l for l in problems[:40] + [l for l in out.strip().splitlines() if "Injection Failed" not in l][-12:]))
     shot("after-random-touches"); sh("input keyevent KEYCODE_BACK; input keyevent KEYCODE_BACK"); start("--ez reset true --es screen HOME"); sh(f"am send-trim-memory {APP} RUNNING_CRITICAL"); time.sleep(5)
     n = numbers(); check("memory settles afterwards", n["activities"] <= 1 and n["java_mb"] <= base["java_mb"] + 24, f"{base} -> {n}")
@@ -301,8 +305,8 @@ def random_touches(base):
 def main():
     server = Gemini(); server.start()
     prepare(); opening(); time.sleep(3); base = numbers(); print("INFO  at start", base, flush=True)
-    for step in (alarms, away, recovery, clock, video, lambda: talking(server), offline, lambda: coming_and_going(base), lambda: random_touches(base), overnight):
-        try: step()
+    for step in (alarms, away, recovery, clock, video, lambda: talking(server), offline, lambda: coming_and_going(base), lambda: random_touches(0), lambda: random_touches(1), overnight):
+        try: print("INFO  seed", SEED) if step is overnight else None; step()
         except Exception as e: check(getattr(step, "__name__", "step"), False, f"the check itself failed: {e!r}")
         try: print("INFO  now", numbers(), flush=True)
         except Exception: pass

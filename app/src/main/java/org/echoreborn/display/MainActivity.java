@@ -838,7 +838,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
      */
     /** Lets the emulator check follow what the app believes, without disturbing it. Contains no keys or spoken words. */
     private void trace() {
-        if (traced != null) return;
+        if (traced != null) { traced = ""; return; } // say where things stand again
         traced = "";
         view.post(new Runnable() {
             @Override public void run() {

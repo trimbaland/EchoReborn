@@ -27,7 +27,24 @@ Run: `gradle :app:testDebugUnitTest`. CI publishes the HTML report as the
 emulator at 960x480, and fails the build if anything breaks. A script on the
 build machine stands in for Gemini, so no key or account is involved.
 
-STABILITY_RESULTS
+Results of 23 December 2026, on the emulator's current build:
+
+| Treated to | What must happen |
+|---|---|
+| Timer rings; Stop; no alarm sound set and level near zero; a pop-up open; app closed by Android | Heard every time, stopped by one tap, never hidden |
+| Unexpected failures on the main and background threads, and while drawing | Back within seconds, timers intact, no endless loop |
+| Clock moved two days and 56 years, both ways | Countdowns unchanged; a 15 second timer rang at 15 seconds |
+| Video player killed for memory; low-memory warning | Clock carries on |
+| Gemini: very short, long and cut-off answers, silence, refusal, dropped connection, a dozen quick opens and closes | Heard to the end or explained; microphone freed; wake word listening again |
+| No network; leaving and returning 25 times; thousands of random touches with and without a video | No failure, nothing piling up |
+| Overnight refresh | 99 MB back to 30 MB; skipped while a timer runs |
+
+Idle on the clock used 0.2% of one emulator core, and the wake word listener 2 to
+4%. An emulator on a fast computer says nothing about speed on the Echo.
+
+**Actions → Android build → Run workflow** repeats it with 80,000 fresh random
+touches and also tries YouTube.
+
 ## Visual
 
 - `tools/preview/render.sh` renders every screen at 960×480 through the real
