@@ -142,4 +142,20 @@ public class TimerBookTest {
     @Test(expected = IllegalArgumentException.class) public void rejectsZeroDuration() {
         new TimerBook().start("x", 0, T0);
     }
+
+    @Test public void correctingTheClockDoesNotChangeACountdown() {
+        TimerBook b = new TimerBook(); long wrong = 1_000_000L, right = 1_798_000_000_000L;
+        NamedTimer pasta = b.start("Pasta", 600_000, wrong), rice = b.start("Rice", 300_000, wrong); b.pause(rice.id, wrong + 1000);
+        assertTrue(b.clockChanged(wrong + 60_000, right));
+        assertEquals(540_000, pasta.remaining(right)); assertEquals(299_000, rice.remaining(right));
+        assertTrue("nothing rings early", b.completeDue(right).isEmpty());
+        assertTrue(b.clockChanged(right, right - 3_600_000)); assertEquals(540_000, pasta.remaining(right - 3_600_000));
+    }
+    @Test public void aTimerFromBeforeAPowerCutWaitsForTheRightClock() {
+        long set = 1_798_000_000_000L, booted = 1_000_000L;
+        TimerBook b = new TimerBook(); NamedTimer oven = b.start("Oven", 600_000, set);
+        assertEquals("never shows years", 600_000, oven.remaining(booted));
+        assertFalse("its end time was already right", b.clockChanged(booted, set + 700_000));
+        assertEquals("rings once the time is known", 1, b.completeDue(set + 700_000).size());
+    }
 }

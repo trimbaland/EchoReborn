@@ -191,4 +191,20 @@ public class YouTubeTest {
         assertTrue(YouTube.plausibleKey("AIzaSyA-example_key_0123456789abcdefghi")); assertFalse(YouTube.plausibleKey("hello world"));
         assertEquals("quotaExceeded", YouTube.reason(Json.o("error", Json.o("errors", Json.a(Json.o("reason", "quotaExceeded"))))));
     }
+    @Test public void musicDoesNotBurstIntoLifeAfterALongTimeAway() {
+        playing(); yt.hold("background", true); now += 5 * 60_000; yt.tick(); yt.hold("background", false); assertEquals("back soon: carries on", "play", last());
+        yt.hold("background", true); now += YouTubeSession.PAUSED_KEEP_MS + 1; yt.hold("background", false);
+        assertEquals("back much later: waits to be asked", "pause", last()); assertFalse(yt.wanted());
+        yt.play(); yt.hold("background", true); now += YouTubeSession.PAUSED_KEEP_MS + 1; yt.tick();
+        assertEquals("memory is freed while away", "close", last()); assertTrue(yt.canResume());
+    }
+    @Test public void nothingStartsAfterTheSourceIsSwitched() {
+        List<Runnable> slow = new ArrayList<>();
+        yt = new YouTubeSession(new YouTubeSession.Player() {
+            @Override public void load(String id, double at) { commands.add(id); } @Override public void play() {} @Override public void pause() {} @Override public void volume(int p) {} @Override public void close() {}
+        }, this::answer, slow::add, Runnable::run, () -> now, () -> {}, "", s -> {});
+        yt.setKeyed(true); found = Collections.singletonList(video("first", "First", "A - Topic", "PT3M"));
+        yt.playSong("First", "A"); yt.dispose(); slow.forEach(Runnable::run); assertFalse(yt.playSong("First", "A")); yt.play(); yt.playItem(named("Second", "B - Topic"));
+        assertTrue(commands.toString(), commands.isEmpty()); assertFalse(yt.alive());
+    }
 }

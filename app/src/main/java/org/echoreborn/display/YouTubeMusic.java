@@ -58,10 +58,16 @@ final class YouTubeMusic implements MusicPort {
     }
     void place(int l, int t, int w, int h) { player.place(l, t, w, h); }
     boolean exitFullscreen() { return player.exitFullscreen(); }
-    void start() { lyrics.active(true); player.background(false); session.hold("background", false); lyrics.follow(track()); }
+    /** Nothing is drawn while another app is in front, so the long pause is watched for here. */
+    private final Runnable idle = this::idle;
+    private void idle() { if (!closed) session.tick(); }
+    /** The device is short of memory: give back what can be fetched again. */
+    void trim() { art.clear(); if (session.alive() && (away || !session.wanted())) session.release(); }
+    private boolean away;
+    void start() { away = false; main.removeCallbacks(idle); lyrics.active(true); player.background(false); session.hold("background", false); lyrics.follow(track()); }
     /** YouTube may not play in the background, so leaving the app always pauses it. */
-    void stop() { player.exitFullscreen(); session.hold("background", true); player.background(true); lyrics.active(false); }
-    void destroy() { closed = true; session.release(); lyrics.close(); io.shutdownNow(); pictures.shutdownNow(); art.clear(); }
+    void stop() { away = true; player.exitFullscreen(); session.hold("background", true); player.background(true); lyrics.active(false); main.postDelayed(idle, 10 * 60_000L + 1000); }
+    void destroy() { closed = true; main.removeCallbacks(idle); session.dispose(); lyrics.close(); io.shutdownNow(); pictures.shutdownNow(); art.clear(); }
     void keyChanged() { session.setKeyed(!store.youTubeKey().isEmpty()); }
     /** Emulator check of the real player without a search key; debug builds only. */
     void playForTest(String id) { android.webkit.WebView.setWebContentsDebuggingEnabled(true); if (YouTube.videoId(id)) session.playItem(new YouTube.Song(id, "Player test", "YouTube", "Player test", "YouTube", 0, false)); }

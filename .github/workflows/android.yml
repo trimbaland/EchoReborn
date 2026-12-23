@@ -18,7 +18,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -115,6 +115,7 @@ jobs:
             adb shell am instrument -w org.echoreborn.display.test/org.echoreborn.display.PepeRuntimeInstrumentation | tee pepe-runtime.txt
             grep -q 'PEPE_RUNTIME_PASS' pepe-runtime.txt
             ! grep -q 'PEPE_RUNTIME_FAIL' pepe-runtime.txt
+            python3 tools/android/stability_check.py
             [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] || bash tools/android/youtube-check.sh || echo "YouTube did not play here (report only)"
 
       - uses: actions/upload-artifact@v4
@@ -126,6 +127,7 @@ jobs:
             app/build/reports/lint-results-debug.html
             pepe-runtime.txt
             youtube-check/
+            stability-check/
 
       - uses: actions/upload-artifact@v4
         with:

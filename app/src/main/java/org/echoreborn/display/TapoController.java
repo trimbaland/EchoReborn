@@ -48,6 +48,7 @@ final class TapoController implements LightPort {
     private final Map<String,Slot> slots=Collections.synchronizedMap(new LinkedHashMap<>());
     private volatile List<byte[]> accounts;
     private volatile boolean closed,loaded;
+    private volatile int account;
     private volatile long polledAt=-POLL_MS, searchedAt=-SEARCH_AGAIN_MS;
     private volatile String error="";
 
@@ -86,7 +87,7 @@ final class TapoController implements LightPort {
         synchronized(slots){for(Slot s:slots.values())d.add(Json.o("id",s.id,"ip",s.ip,"port",s.port,"name",s.light.name,"plug",s.light.plug));}
         if(!prefs.edit().putString("home",vault.encrypt(Json.write(Json.o("accounts",a,"devices",d)))).commit())throw new IOException("Cannot save");
     }
-    void forget(){prefs.edit().clear().commit();slots.clear();accounts=null;loaded=false;error="";polledAt=-POLL_MS;searchedAt=-SEARCH_AGAIN_MS;}
+    void forget(){++account;prefs.edit().clear().commit();slots.clear();accounts=null;loaded=false;error="";polledAt=-POLL_MS;searchedAt=-SEARCH_AGAIN_MS;}
     void close(){closed=true;io.shutdownNow();}
 
     // ------------------------------------------------------------ connecting
@@ -113,6 +114,7 @@ final class TapoController implements LightPort {
         });}catch(RejectedExecutionException e){searching.set(false);}
     }
     private void search(List<byte[]> a,boolean replace,Outcome o) throws Exception {
+        final int started=account;
         List<TapoDiscovery.Found> seen=TapoDiscovery.search(3200);
         Map<String,Slot> next=new LinkedHashMap<>();
         for(TapoDiscovery.Found f:seen){
@@ -125,9 +127,11 @@ final class TapoController implements LightPort {
                 if(l!=null){next.put(l.id,new Slot(l.id,f.ip,f.port,link,l));o.connected++;}
             }catch(TapoKlap.LoginException e){o.refused++;}
             catch(TapoKlap.BlockedException e){o.needSwitch++;}
-            catch(IOException e){o.unreachable++;}
+            catch(IOException|RuntimeException e){o.unreachable++;}
         }
         searchedAt=SystemClock.elapsedRealtime();
+        // Disconnected while searching: do not bring the account back.
+        if(started!=account)return;
         if(next.isEmpty()&&(replace||slots.isEmpty()))return;
         // Keep known devices that did not answer; they may only be switched off at the wall.
         if(replace)slots.clear();
@@ -165,7 +169,7 @@ final class TapoController implements LightPort {
     private void poll(Slot s){
         try{Light l=s.link.read();if(l!=null&&l.id.equals(s.id)&&!s.busy)s.light=l;else if(l==null||!l.id.equals(s.id))offline(s);}
         catch(TapoKlap.BlockedException e){offline(s);error="Turn on Third-Party Compatibility for "+s.light.name;}
-        catch(IOException e){offline(s);}
+        catch(IOException|RuntimeException e){offline(s);} // an odd reply from one device must not stop the display
     }
     private static void offline(Slot s){s.light=new Light(s.id,s.light.name,"unavailable",s.light.plug,"Tapo");}
 
@@ -181,7 +185,7 @@ final class TapoController implements LightPort {
             Light l=s.link.set(on);
             if(l==null||!l.id.equals(s.id)){offline(s);return false;}
             s.light=l;error="";return l.on()==on;
-        }catch(IOException e){offline(s);error=s.light.name+" did not respond";return false;}
+        }catch(IOException|RuntimeException e){offline(s);error=s.light.name+" did not respond";return false;}
         finally{s.busy=false;}
     }
     @Override public List<Light> readNow(){

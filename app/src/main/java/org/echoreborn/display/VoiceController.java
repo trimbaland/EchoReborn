@@ -66,6 +66,13 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
     private volatile int activation;
     private volatile boolean writing;
     private volatile long writtenFrames;
+    /** Half a second, as long as the speaker's buffer. Counted apart from speech, so it never delays the next turn. */
+    private static final byte[] SILENCE = new byte[OUT_RATE];
+    private volatile long silentFrames, toppedUp = -1;
+    private boolean startWhenReleased;
+    /** Test servers on this device only; the household's key is never sent to them. */
+    private String testServer = "";
+    void useTestServer(String url) { if (url.matches("ws://127\\.0\\.0\\.1:\\d+/?")) testServer = url; }
     private final java.util.concurrent.atomic.AtomicLong pendingBytes = new java.util.concurrent.atomic.AtomicLong();
     private static final long MAX_REPLY_BYTES=2L*1024*1024; // 43.7 s PCM, bounded burst buffer
     private long drainedAt;
@@ -89,7 +96,8 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
             long elapsed=android.os.SystemClock.elapsedRealtime();
             // A goodbye closes after a short pause, without sending the rest to be answered.
             s.confirmDismissal(now);
-            boolean playback = playbackPending();
+            boolean playback = playbackPending() && !speakerFinished(s, elapsed);
+            if (s.stalled(now, playback)) { lastError = "Connection lost"; stop(); return; }
             if (s.turnComplete() && s.state() == LiveSession.State.LISTENING && !playback) {
                 if (drainedAt == 0) drainedAt = elapsed;
                 if (elapsed - drainedAt >= 400) {
@@ -149,12 +157,33 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
         catch(IllegalStateException e){return writing||pendingBytes.get()>0;}
     }
 
+    private long seenHead = -1, seenHeadAt;
+    /**
+     * Android only starts a stream once its buffer is full, so a very short
+     * reply, or the tail of one after a network gap, would wait unheard forever
+     * and hold the conversation open. Top it up with silence; if the speaker
+     * still does not move, stop waiting for it.
+     */
+    private boolean speakerFinished(LiveSession s, long elapsed) {
+        AudioTrack t = track;
+        if (t == null || writing || pendingBytes.get() > 0 || !playQueue.isEmpty()) { seenHead = -1; return false; }
+        long head;
+        try { head = Integer.toUnsignedLong(t.getPlaybackHeadPosition()); } catch (IllegalStateException e) { return true; }
+        if (head != seenHead) { seenHead = head; seenHeadAt = elapsed; return false; }
+        if (elapsed - seenHeadAt < 250) return false;
+        if (toppedUp != writtenFrames && s.turnComplete()) { toppedUp = writtenFrames; seenHeadAt = elapsed; playQueue.offer(SILENCE); return false; }
+        if (elapsed - seenHeadAt < 1500) return false;
+        android.util.Log.w("EchoRebornVoice", "Speaker stopped at " + head + " of " + writtenFrames);
+        writtenFrames = head;
+        return true;
+    }
+
     // ------------------------------------------------------------ VoicePort
 
-    @Override public boolean configured() { return !store.geminiKey().isEmpty(); }
+    @Override public boolean configured() { return !store.geminiKey().isEmpty() || !testServer.isEmpty(); }
 
     @Override public LiveSession.State state() {
-        if (pending||waitingForMicPermission) return LiveSession.State.CONNECTING;
+        if (pending||waitingForMicPermission||startWhenReleased) return LiveSession.State.CONNECTING;
         if (session == null) return lastError.isEmpty() ? LiveSession.State.OFF : LiveSession.State.ERROR;
         return session.state()==LiveSession.State.LISTENING&&playbackPending()?LiveSession.State.SPEAKING:session.state();
     }
@@ -168,7 +197,9 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
     @Override public String error() { return session != null ? session.error() : lastError; }
 
     @Override public void start() {
-        if (!configured() || !foreground || pending || cleaning || store.timers.anyRinging() || (session != null && session.isActive())) return;
+        // Tapped while the last conversation is still letting go of the microphone: begin as soon as it has.
+        if (cleaning && configured() && foreground) { startWhenReleased = true; return; }
+        if (!configured() || !foreground || pending || store.timers.anyRinging() || (session != null && session.isActive())) return;
         lastError="";pending=true;
         if (context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             waitingForMicPermission=true;
@@ -209,7 +240,7 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
 
         URI uri;
         try {
-            uri = new URI(LiveSession.ENDPOINT + "?key=" + URLEncoder.encode(store.geminiKey(), "UTF-8"));
+            uri = testServer.isEmpty() ? new URI(LiveSession.ENDPOINT + "?key=" + URLEncoder.encode(store.geminiKey(), "UTF-8")) : new URI(testServer);
         } catch (Exception e) {
             lastError = "Invalid API key format";
             session = null;
@@ -239,7 +270,7 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
     }
 
     @Override public void stop() {
-        ++activation;pending=false;
+        ++activation;pending=false;startWhenReleased=false;
         main.removeCallbacks(watchdog);
         LiveSession s = session;
         if (s != null) {
@@ -259,7 +290,12 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
                 AudioTrack playing=track;
                 if(playing!=null)try{playing.pause();playing.flush();}catch(RuntimeException ignored){}
                 stopRecording();stopPlayback();
-                main.post(()->{cleaning=false;abandonFocus();refreshWake();redraw.run();});
+                main.post(()->{
+                    cleaning=false;abandonFocus();
+                    boolean again=startWhenReleased;startWhenReleased=false;
+                    if(again&&foreground)ui.talk();else refreshWake();
+                    redraw.run();
+                });
             },"pepe-release").start();
         }else if(!cleaning){abandonFocus();refreshWake();}
         redraw.run();
@@ -375,14 +411,16 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build();
         track.play();
-        playQueue.clear();pendingBytes.set(0);writtenFrames=0;writing=false;
+        playQueue.clear();pendingBytes.set(0);writtenFrames=0;writing=false;silentFrames=0;toppedUp=-1;seenHead=-1;
         final AudioTrack t = track;
         playerThread = new Thread(() -> {
             try {
                 while (true) {
                     byte[] pcm = playQueue.take();
                     if (pcm.length == 0) break; // poison pill
+                    if (pcm == SILENCE) { int n = t.write(pcm, 0, pcm.length); if (n > 0) silentFrames += n / 2; continue; }
                     writing=true;
+                    writtenFrames += silentFrames; silentFrames = 0;
                     try {
                         int offset=0;
                         while(offset<pcm.length && track==t && !Thread.currentThread().isInterrupted()){
@@ -407,7 +445,7 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
             try {
                 t.pause();
                 t.flush();
-                writtenFrames=Integer.toUnsignedLong(t.getPlaybackHeadPosition());
+                writtenFrames=Integer.toUnsignedLong(t.getPlaybackHeadPosition());silentFrames=0;
                 t.play();
             } catch (IllegalStateException ignored) { }
         }

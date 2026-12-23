@@ -45,16 +45,37 @@ final class DisplayView extends View {
     @Override
     protected void onDraw(Canvas canvas) {
         if (ui == null || getHeight() == 0) return;
-        ui.tick();
         unit = getHeight() / 480f;
-        canvas.save();
+        int level = canvas.save();
         canvas.scale(unit, unit);
         painter.setCanvas(canvas);
-        ui.draw(painter, getWidth() / unit, 480f);
-        canvas.restore();
+        try {
+            if (fault) { fault = false; throw new IllegalStateException("Test fault"); }
+            ui.tick();
+            ui.draw(painter, getWidth() / unit, 480f);
+            failures = 0;
+        } catch (RuntimeException e) {
+            // One bad screen must not take the clock and timers with it. Go home; if even that fails, show the time.
+            Recovery.note(getContext(), "Drawing " + ui.screen(), e);
+            canvas.restoreToCount(level); level = canvas.save(); canvas.scale(unit, unit);
+            ui.recover();
+            if (++failures > 2) plainClock();
+            else postInvalidate();
+        }
+        canvas.restoreToCount(level);
         if (frameListener != null) frameListener.onFrameDrawn();
         removeCallbacks(frame);
         if (active) postDelayed(frame, ui.nextRedrawDelay());
+    }
+
+    private int failures;
+    /** Set by the emulator check only. */
+    boolean fault;
+    private void plainClock() {
+        float w = getWidth() / unit;
+        painter.fillRect(0, 0, w, 480, 0xff24251f);
+        String now = android.text.format.DateFormat.getTimeFormat(getContext()).format(new java.util.Date());
+        painter.text(now, w / 2, 290, 150, org.echoreborn.display.core.ui.Painter.Weight.LIGHT, 0xffefe7d8, org.echoreborn.display.core.ui.Painter.CENTER, 0);
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -62,13 +83,20 @@ final class DisplayView extends View {
     public boolean onTouchEvent(MotionEvent e) {
         if (ui == null) return false;
         float x = e.getX() / unit, y = e.getY() / unit;
-        switch (e.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN: ui.onDown(x, y); return true;
-            case MotionEvent.ACTION_MOVE: ui.onMove(x, y); return true;
-            case MotionEvent.ACTION_UP: ui.onUp(x, y); performClick(); return true;
-            case MotionEvent.ACTION_CANCEL: ui.onCancel(); return true;
-            default: return true;
+        try {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN: ui.onDown(x, y); break;
+                case MotionEvent.ACTION_MOVE: ui.onMove(x, y); break;
+                case MotionEvent.ACTION_UP: ui.onUp(x, y); performClick(); break;
+                case MotionEvent.ACTION_CANCEL: ui.onCancel(); break;
+                default: break;
+            }
+        } catch (RuntimeException problem) {
+            Recovery.note(getContext(), "Touch on " + ui.screen(), problem);
+            ui.recover();
+            invalidate();
         }
+        return true;
     }
 
     @Override

@@ -21,3 +21,7 @@ secrets.properties
 *.env
 .env*
 household.*
+
+# Emulator check output
+stability-check/
+youtube-check/

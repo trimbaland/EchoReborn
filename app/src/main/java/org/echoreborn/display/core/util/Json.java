@@ -64,11 +64,18 @@ public final class Json {
             return s.charAt(i);
         }
 
+        /** Deeper than any real reply; without a limit, malformed data could exhaust the stack and stop the app. */
+        int depth;
+
         Object value() {
             char c = peek();
+            if (c == '{' || c == '[') {
+                if (++depth > 100) throw new IllegalArgumentException("Nested too deeply");
+                Object v = c == '{' ? object() : array();
+                depth--;
+                return v;
+            }
             switch (c) {
-                case '{': return object();
-                case '[': return array();
                 case '"': return string();
                 case 't': expect("true"); return Boolean.TRUE;
                 case 'f': expect("false"); return Boolean.FALSE;

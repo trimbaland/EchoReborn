@@ -63,8 +63,8 @@ public final class YouTubeSession {
     private final Set<String> holds = new HashSet<>();
     private int index = -1, failures, work;
     private String more = "", resultsFor = "", lastRequest = "";
-    private boolean want, playing, keyed, extending, ducked;
-    private long pausedAt, loadedAt = -1, positionAt, durationMs;
+    private boolean want, playing, keyed, extending, ducked, disposed;
+    private long heldAt, pausedAt, loadedAt = -1, positionAt, durationMs;
     private double position;
     private Problem problem = Problem.NONE;
     /** Where to carry on after the player was closed to free memory. */
@@ -143,11 +143,13 @@ public final class YouTubeSession {
         return find(query.trim(), found -> { results = found; resultsFor = query.trim(); problem = found.isEmpty() ? Problem.NOT_FOUND : Problem.NONE; changed.run(); });
     }
     /** Plays one from a list the person can see, then more by the same artist. */
-    public void playItem(YouTube.Song s) { if (s == null) return; ++work; lastRequest = s.title; begin(Collections.singletonList(s), 0, Collections.emptyList(), s.artist); }
+    public void playItem(YouTube.Song s) { if (s == null || disposed) return; ++work; lastRequest = s.title; begin(Collections.singletonList(s), 0, Collections.emptyList(), s.artist); }
 
-    private boolean ready() { if (keyed) return true; fail(Problem.NO_KEY); return false; }
+    private boolean ready() { if (disposed) return false; if (keyed) return true; fail(Problem.NO_KEY); return false; }
     private int start() { problem = Problem.SEARCHING; changed.run(); return ++work; }
-    private void finish(int job, Runnable then) { main.execute(() -> { if (job == work) { if (problem == Problem.SEARCHING) problem = Problem.NONE; then.run(); } }); }
+    /** The source was switched or the app closed: nothing still on its way may start a player again. */
+    public void dispose() { ++work; release(); disposed = true; }
+    private void finish(int job, Runnable then) { main.execute(() -> { if (job == work && !disposed) { if (problem == Problem.SEARCHING) problem = Problem.NONE; then.run(); } }); }
     private void fail(Problem p) { problem = p; changed.run(); }
 
     private boolean find(String query, Consumer<List<YouTube.Song>> then) {
@@ -185,6 +187,7 @@ public final class YouTubeSession {
         load(from, 0);
     }
     private void load(int i, double at) {
+        if (disposed) return;
         index = i; want = true; playing = false; closed = false; position = at; positionAt = loadedAt = clock.getAsLong(); durationMs = 0; resumeAt = at;
         if (problem != Problem.SEARCHING) problem = Problem.NONE;
         // The player starts once the interface has given it a visible place.
@@ -241,7 +244,10 @@ public final class YouTubeSession {
     /** Pauses for a reason other than the person's choice, and carries on when every reason has gone. */
     public void hold(String reason, boolean on) {
         boolean before = holds.isEmpty();
-        if (on) { if (before) settle(); holds.add(reason); } else holds.remove(reason);
+        long now = clock.getAsLong();
+        if (on) { if (before) { settle(); heldAt = now; } holds.add(reason); } else holds.remove(reason);
+        // Coming back after a long time away, music should not burst into life by itself.
+        if (!before && holds.isEmpty() && want && now - heldAt >= PAUSED_KEEP_MS) { want = false; pausedAt = now; }
         if (before == holds.isEmpty() || closed) return;
         if (!holds.isEmpty()) player.pause();
         else if (want) { if (playing || positionMoved()) player.play(); else player.load(queue.get(index).id, position); loadedAt = clock.getAsLong(); }
@@ -255,7 +261,7 @@ public final class YouTubeSession {
     public void tick() {
         if (closed) return;
         long now = clock.getAsLong();
-        if (!want && now - pausedAt >= PAUSED_KEEP_MS) release();
+        if (!want && now - pausedAt >= PAUSED_KEEP_MS || !holds.isEmpty() && now - heldAt >= PAUSED_KEEP_MS) release();
         else if (want && !playing && holds.isEmpty() && problem == Problem.NONE && now - loadedAt >= STUCK_MS) fail(Problem.STUCK);
     }
     /** Closes the player but remembers the song and place. */

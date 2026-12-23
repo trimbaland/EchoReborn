@@ -35,7 +35,8 @@ public final class NamedTimer {
 
     public long remaining(long now) {
         switch (state) {
-            case RUNNING: return Math.max(0, endAtMs - now);
+            // Never more than its length, even while the clock is wrong after a power cut.
+            case RUNNING: return Math.max(0, Math.min(Math.max(durationMs, 0), endAtMs - now));
             case PAUSED: return remainingMs;
             default: return 0;
         }

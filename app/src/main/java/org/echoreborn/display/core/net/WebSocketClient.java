@@ -40,18 +40,24 @@ public final class WebSocketClient {
     private static final String GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
     private static final int MAX_MESSAGE = 16 * 1024 * 1024;
     private static final int CONNECT_TIMEOUT_MS = 10_000;
+    /** How long a server that accepted the connection may stay silent before the upgrade is given up. */
+    private final int handshakeTimeoutMs;
 
     private final URI uri;
     private final Listener listener;
     private final SecureRandom random = new SecureRandom();
-    private Socket socket;
-    private OutputStream out;
+    private volatile Socket socket;
+    private volatile OutputStream out;
     private volatile boolean closed;
+    private final java.util.concurrent.locks.ReentrantLock sending = new java.util.concurrent.locks.ReentrantLock();
     private Thread reader;
 
-    public WebSocketClient(URI uri, Listener listener) {
+    public WebSocketClient(URI uri, Listener listener) { this(uri, listener, CONNECT_TIMEOUT_MS); }
+
+    WebSocketClient(URI uri, Listener listener, int handshakeTimeoutMs) {
         this.uri = uri;
         this.listener = listener;
+        this.handshakeTimeoutMs = handshakeTimeoutMs;
     }
 
     /** Connects on a background thread; onOpen or onError follows. */
@@ -64,14 +70,14 @@ public final class WebSocketClient {
     private void run() {
         try {
             open();
+            if (closed) { closeQuietly(); return; }
             listener.onOpen();
             readLoop();
         } catch (Exception e) {
-            if (!closed) {
-                closed = true;
-                closeQuietly();
-                listener.onError(e);
-            }
+            boolean expected = closed;
+            closed = true;
+            closeQuietly();
+            if (!expected) listener.onError(e);
         }
     }
 
@@ -83,8 +89,12 @@ public final class WebSocketClient {
         int port = uri.getPort() > 0 ? uri.getPort() : (tls ? 443 : 80);
 
         Socket raw = new Socket();
+        // Known to close() from the start, so giving up while connecting never leaves a socket or thread behind.
+        socket = raw;
+        if (closed) throw new IOException("Closed");
         raw.connect(new InetSocketAddress(host, port), CONNECT_TIMEOUT_MS);
         raw.setTcpNoDelay(true);
+        raw.setSoTimeout(handshakeTimeoutMs);
         if (tls) {
             SSLSocket ssl = (SSLSocket) ((SSLSocketFactory) SSLSocketFactory.getDefault())
                     .createSocket(raw, host, port, true);
@@ -94,11 +104,8 @@ public final class WebSocketClient {
                 throw new IOException("TLS hostname verification failed for " + host);
             }
             socket = ssl;
-        } else {
-            socket = raw;
         }
-        socket.setSoTimeout(0);
-        out = socket.getOutputStream();
+        OutputStream out = socket.getOutputStream();
         InputStream in = socket.getInputStream();
 
         byte[] keyBytes = new byte[16];
@@ -132,6 +139,8 @@ public final class WebSocketClient {
             }
         }
         if (!ok) throw new IOException("Bad Sec-WebSocket-Accept");
+        socket.setSoTimeout(0);
+        this.out = out;
     }
 
     static String accept(String key) {
@@ -238,7 +247,13 @@ public final class WebSocketClient {
         sendFrame(0x1, text.getBytes(StandardCharsets.UTF_8));
     }
 
-    private synchronized void sendFrame(int opcode, byte[] payload) throws IOException {
+    private void sendFrame(int opcode, byte[] payload) throws IOException {
+        sending.lock();
+        try { writeFrame(opcode, payload); } finally { sending.unlock(); }
+    }
+
+    private void writeFrame(int opcode, byte[] payload) throws IOException {
+        OutputStream out = this.out;
         if (out == null) throw new IOException("Not connected");
         int len = payload.length;
         byte[] header;
@@ -266,15 +281,18 @@ public final class WebSocketClient {
     public void close(int code, String reason) {
         if (closed) return;
         closed = true;
-        try {
+        // On a dead connection a send can block for minutes; do not wait politely behind it.
+        boolean free = false;
+        try { free = sending.tryLock(500, java.util.concurrent.TimeUnit.MILLISECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        if (free) try {
             byte[] r = reason.getBytes(StandardCharsets.UTF_8);
             byte[] p = new byte[2 + Math.min(r.length, 120)];
             p[0] = (byte) (code >>> 8);
             p[1] = (byte) code;
             System.arraycopy(r, 0, p, 2, p.length - 2);
-            sendFrame(0x8, p);
+            writeFrame(0x8, p);
         } catch (IOException ignored) {
-        }
+        } finally { sending.unlock(); }
         closeQuietly();
     }
 

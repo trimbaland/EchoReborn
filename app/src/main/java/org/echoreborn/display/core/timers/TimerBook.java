@@ -51,7 +51,7 @@ public final class TimerBook {
         if (durationMs <= 0) throw new IllegalArgumentException("duration must be positive");
         durationMs = Math.min(durationMs, MAX_DURATION_MS);
         if (timers.size() >= MAX_TIMERS) removeOldestFinished();
-        if (timers.size() >= MAX_TIMERS) throw new IllegalStateException("too many timers");
+        if (timers.size() >= MAX_TIMERS) throw new IllegalStateException(MAX_TIMERS + " timers are already set. Cancel one first.");
         String clean = cleanName(name);
         NamedTimer t = new NamedTimer(nextId++, uniqueName(clean), durationMs, now);
         timers.add(t);
@@ -185,6 +185,23 @@ public final class TimerBook {
         }
         done.sort((a, b) -> Long.compare(a.endAtMs, b.endAtMs));
         return done;
+    }
+
+    /**
+     * The device clock was corrected from one time to another. A countdown is a
+     * length of time, so it carries on unchanged. Timers that never matched the
+     * old time were set before a restart, against a right clock, and stay as they are.
+     */
+    public boolean clockChanged(long from, long to) {
+        boolean moved = false;
+        for (NamedTimer t : timers) {
+            if (t.state != NamedTimer.State.RUNNING) continue;
+            long left = t.endAtMs - from;
+            if (left < 0 || left > t.durationMs + 1000) continue;
+            t.endAtMs = to + left;
+            moved = true;
+        }
+        return moved;
     }
 
     public List<NamedTimer> ringing() {

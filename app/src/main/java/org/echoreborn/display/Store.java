@@ -2,6 +2,7 @@ package org.echoreborn.display;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.SystemClock;
 
 import org.echoreborn.display.core.settings.Settings;
 import org.echoreborn.display.core.shopping.ShoppingList;
@@ -35,8 +36,12 @@ final class Store {
         return instance;
     }
 
+    /** Wall clock minus time since start-up. It only moves when the clock is corrected. */
+    private long clockOffset;
+
     private Store(Context app) {
         this.app = app;
+        Recovery.install(app);
         this.prefs = app.getSharedPreferences("echo_reborn", Context.MODE_PRIVATE);
         this.secrets = app.getSharedPreferences("echo_reborn_secrets", Context.MODE_PRIVATE);
         this.timers = TimerBook.decode(prefs.getString("timers", null));
@@ -55,6 +60,24 @@ final class Store {
             if(settings.homeTown.isEmpty())settings.homeTown=preset.town;
             prefs.edit().putBoolean("household_preset_applied",true).putString("settings",settings.encode()).apply();
         }
+        // The app may have been started by the correction itself; compare with what was last known since this boot.
+        long offset = System.currentTimeMillis() - SystemClock.elapsedRealtime();
+        clockOffset = prefs.getInt("clock_boot", -1) == boot() ? prefs.getLong("clock_offset", offset) : offset;
+        prefs.edit().putInt("clock_boot", boot()).putLong("clock_offset", clockOffset).apply();
+    }
+
+    private int boot() { return android.provider.Settings.Global.getInt(app.getContentResolver(), android.provider.Settings.Global.BOOT_COUNT, 0); }
+
+    /**
+     * An Echo has no battery-backed clock, so the time can jump years when the
+     * network supplies it. Running countdowns keep the time they had left.
+     */
+    void checkClock() {
+        long up = SystemClock.elapsedRealtime(), offset = System.currentTimeMillis() - up, was = clockOffset;
+        if (Math.abs(offset - was) < 1500) return;
+        clockOffset = offset;
+        prefs.edit().putInt("clock_boot", boot()).putLong("clock_offset", offset).apply();
+        if (timers.clockChanged(up + was, up + offset)) saveTimers();
     }
 
     void addListener(Listener l) { if (!listeners.contains(l)) listeners.add(l); }
@@ -121,6 +144,7 @@ final class Store {
 
     /** Marks due timers as finished; used by the alarm and boot receivers. */
     void completeDueAndSync() {
+        checkClock();
         timers.completeDue(System.currentTimeMillis());
         saveTimers();
     }

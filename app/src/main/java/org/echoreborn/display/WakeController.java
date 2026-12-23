@@ -129,7 +129,11 @@ final class WakeController {
             requested=false;lastError=problem==null?"":problem;
             if(testMode){testing=false;WakeTest cb=wakeTest;wakeTest=null;status("Off");if(cb!=null)cb.finished(problem);}
             else if(hit)activate.run();
-            else status(problem==null?"Off":"Unavailable");
+            else{
+                status(problem==null?"Off":"Unavailable");
+                // Left alone for weeks, it must come back by itself once the microphone does.
+                if(problem!=null)main.postDelayed(()->{if(g==generation&&!closed&&!requested)arm(sensitivity);},micFailure?30_000L:5*60_000L);
+            }
         });
     }
     void pauseThen(Runnable after){

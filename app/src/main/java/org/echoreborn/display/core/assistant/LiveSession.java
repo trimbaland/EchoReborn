@@ -117,6 +117,11 @@ public final class LiveSession {
         lastActivity=now;changed();return true;
     }
     private void clearTurn(){dismissAt=0;commandDone=keepOpen=spoke=false;}
+    static final long STALL_MS=12_000;
+    /** The answer stopped arriving part-way: Wi-Fi or the connection went without saying so. */
+    public boolean stalled(long now,boolean playback){
+        return isActive()&&replyStarted&&!turnComplete&&!toolPending&&!playback&&now-lastActivity>STALL_MS;
+    }
     /** Suppress captured sound as soon as the model responds. */
     public boolean acceptsMicrophone() {
         return !dismissRequested && !replyStarted && !turnComplete && !transportClosed && !serverGoingAway && !toolPending
@@ -359,8 +364,11 @@ public final class LiveSession {
         if(HouseholdTools.END_CONVERSATION.equals(name)){closing=true;handleNext(calls,index+1,responses);return;}
         if(tools.isLookup(name)){
             try{lookupWorker.execute(()->{
-                Map<String,Object> result=tools.lookup(name,args,System.currentTimeMillis());
-                main.execute(()->completeTool(calls,index,responses,call,name,result));
+                Map<String,Object> result;
+                try{result=tools.lookup(name,args,System.currentTimeMillis());}
+                catch(RuntimeException e){result=Json.o("ok",false,"error","That did not work. Try again.");}
+                final Map<String,Object> answer=result;
+                main.execute(()->completeTool(calls,index,responses,call,name,answer));
             });}catch(java.util.concurrent.RejectedExecutionException ignored){}
         }else completeTool(calls,index,responses,call,name,tools.execute(name==null?"":name,args));
     }

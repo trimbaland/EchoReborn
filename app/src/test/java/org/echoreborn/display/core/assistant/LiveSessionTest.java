@@ -291,4 +291,37 @@ public class LiveSessionTest {
         session.onMessage("[]", home.now);
         assertEquals(LiveSession.State.CONNECTING, session.state());
     }
+
+    @Test public void anAnswerCutOffByLostWifiIsNoticed() {
+        long t=home.now;
+        session.onOpen();session.onMessage("{\"setupComplete\":{}}",t);
+        assertFalse("listening is not a stall",session.stalled(t+60_000,false));
+        session.onMessage(Json.write(Json.o("serverContent",Json.o("outputTranscription",Json.o("text","The capital of")))),t+1000);
+        assertFalse(session.stalled(t+5000,false));
+        assertFalse("still speaking what arrived",session.stalled(t+60_000,true));
+        assertTrue(session.stalled(t+1000+LiveSession.STALL_MS+1,false));
+        session.onMessage(Json.write(Json.o("serverContent",Json.o("turnComplete",true))),t+2000);
+        assertFalse("a finished answer is not a stall",session.stalled(t+60_000,false));
+    }
+    @Test public void aFailingLookupIsReportedInsteadOfStoppingTheApp() throws Exception {
+        LiveSession broken=new LiveSession("m","p",new HouseholdTools(new FakeHouseholdWithBrokenLights()),new LiveSession.AudioOut(){
+            @Override public void play(byte[] pcm){}
+            @Override public void flush(){}
+        },Runnable::run,s->{});
+        broken.begin(new LiveSession.Transport(){@Override public void send(String json){sent.add(json);}@Override public void close(){}},home.now);
+        broken.onOpen();broken.onMessage("{\"setupComplete\":{}}",home.now);
+        broken.onMessage(Json.write(Json.o("toolCall",Json.o("functionCalls",Json.a(Json.o("id","c1","name","list_devices","args",Json.o()))))),home.now);
+        assertTrue(lastSent(2).contains("\"ok\":false"));
+    }
+    private static final class FakeHouseholdWithBrokenLights implements HouseholdTools.Household {
+        @Override public TimerBook timers(){return new TimerBook();}
+        @Override public ShoppingList shopping(){return new ShoppingList();}
+        @Override public MusicPort music(){return MusicPort.NONE;}
+        @Override public long now(){return 0;}
+        @Override public void timersChanged(){}
+        @Override public void shoppingChanged(){}
+        @Override public org.echoreborn.display.core.home.LightPort lights(){return new org.echoreborn.display.core.home.LightPort(){
+            @Override public Map<String,Object> describe(){throw new IllegalStateException("odd reply");}
+        };}
+    }
 }

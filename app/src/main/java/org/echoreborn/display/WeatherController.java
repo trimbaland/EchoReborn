@@ -11,7 +11,11 @@ import java.util.concurrent.Executors;
 
 /** Foreground-only, shared-cache weather fetcher. No continuous polling or GPS. */
 final class WeatherController {
-    private static final long REFRESH=30*60_000L, RETRY=5*60_000L;
+    /** Kept recent enough to answer "is it about to rain?" at a glance; opening the forecast asks for newer still. */
+    private static final long REFRESH=15*60_000L, LOOKING=5*60_000L, RETRY=5*60_000L;
+    private int failures;
+    /** Sooner at first, since after a power cut the display is usually up before the Wi-Fi. */
+    private long wait(){return error.isEmpty()?REFRESH:Math.min(RETRY,20_000L<<Math.min(failures,5));}
     private final LocalInfo service;
     private final Runnable redraw;
     private final Handler main=new Handler(Looper.getMainLooper());
@@ -33,28 +37,32 @@ final class WeatherController {
     void setTown(String value){
         String clean=LocalInfo.cleanTown(value);
         if(clean.equals(town))return;
-        town=clean;snapshot=null;error="";loading=false;lastAttempt=-1;++generation;
+        town=clean;snapshot=null;error="";failures=0;loading=false;lastAttempt=-1;++generation;
         main.removeCallbacks(scheduled);
         if(active)refresh(false);
     }
+    /** The forecast has been opened. */
+    void look(){refresh(lastAttempt<0||SystemClock.elapsedRealtime()-lastAttempt>=LOOKING);}
     void refresh(boolean force){
         if(!active||closed||loading||town.isEmpty())return;
-        long elapsed=SystemClock.elapsedRealtime(),interval=error.isEmpty()?REFRESH:RETRY;
+        long elapsed=SystemClock.elapsedRealtime(),interval=wait();
         if(!force&&lastAttempt>=0&&elapsed-lastAttempt<interval){
             main.removeCallbacks(scheduled);main.postDelayed(scheduled,interval-(elapsed-lastAttempt));return;
         }
         lastAttempt=elapsed;loading=true;int g=++generation;String place=town;redraw.run();
         worker.execute(()->{
             long now=System.currentTimeMillis();
-            Map<String,Object> data=service.lookup("get_weather_display","",place,now);
-            WeatherSnapshot next=WeatherSnapshot.parse(data,now);
+            WeatherSnapshot found=null;
+            try{Map<String,Object> data=service.lookup("get_weather_display","",place,now);found=WeatherSnapshot.parse(data,now);}
+            catch(RuntimeException odd){/* an unexpected reply counts as unavailable */}
+            final WeatherSnapshot next=found;
             main.post(()->{
                 if(closed||g!=generation)return;
                 loading=false;
-                if(next!=null){snapshot=next;error="";}
-                else error="Weather unavailable";
+                if(next!=null){snapshot=next;error="";failures=0;}
+                else{error="Weather unavailable";failures++;}
                 redraw.run();
-                if(active){main.removeCallbacks(scheduled);main.postDelayed(scheduled,error.isEmpty()?REFRESH:RETRY);}
+                if(active){main.removeCallbacks(scheduled);main.postDelayed(scheduled,wait());}
             });
         });
     }

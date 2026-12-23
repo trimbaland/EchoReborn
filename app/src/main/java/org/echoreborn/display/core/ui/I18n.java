@@ -169,6 +169,10 @@ public final class I18n {
         return spanish ? "Hecho" : "Done";
     }
 
+    public String tooManyTimers() {
+        return spanish ? "Ya hay 12 temporizadores. Cancela uno primero" : "There are already 12 timers. Cancel one first";
+    }
+
     public String noSuchTimer() {
         return spanish ? "No encuentro ese temporizador" : "I can't find that timer";
     }

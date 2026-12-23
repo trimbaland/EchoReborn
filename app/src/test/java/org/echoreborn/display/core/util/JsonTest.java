@@ -38,4 +38,11 @@ public class JsonTest {
     @Test(expected = IllegalArgumentException.class) public void rejectsGarbage() {
         Json.parse("{\"a\":1,}x");
     }
+
+    @Test public void absurdNestingIsRefusedNotFatal() {
+        StringBuilder deep = new StringBuilder(); for (int i = 0; i < 200_000; i++) deep.append('[');
+        try { Json.parse(deep.toString()); org.junit.Assert.fail(); } catch (IllegalArgumentException expected) { /* refused */ }
+        Json.parse("[[[[{\"a\":[[1]]}]]]]");
+        StringBuilder wide = new StringBuilder("["); for (int i = 0; i < 500; i++) wide.append("[],"); Json.parse(wide.append("[]]").toString());
+    }
 }

@@ -149,4 +149,38 @@ public class WebSocketClientTest {
         // RFC 6455 section 1.3 example.
         assertEquals("s3pPLMBiTxaQ9kYGzzhZRbK+xOo=", WebSocketClient.accept("dGhlIHNhbXBsZSBub25jZQ=="));
     }
+
+    private static final class Heard implements WebSocketClient.Listener {
+        final CountDownLatch open = new CountDownLatch(1), error = new CountDownLatch(1);
+        @Override public void onOpen() { open.countDown(); }
+        @Override public void onMessage(String text) { }
+        @Override public void onClosed(int code, String reason) { }
+        @Override public void onError(Exception e) { error.countDown(); }
+    }
+
+    @Test public void serverThatNeverAnswersIsGivenUp() throws Exception {
+        try (ServerSocket server = new ServerSocket(0)) {
+            Heard heard = new Heard();
+            new WebSocketClient(new URI("ws://127.0.0.1:" + server.getLocalPort() + "/"), heard, 300).connectAsync();
+            try (Socket s = server.accept()) {
+                assertTrue("reported", heard.error.await(4, TimeUnit.SECONDS));
+                s.setSoTimeout(4000);
+                InputStream in = s.getInputStream(); byte[] b = new byte[4096]; while (in.read(b) >= 0) { /* until the app's side closes */ }
+            }
+        }
+    }
+    @Test public void stoppingWhileConnectingClosesTheSocketAndSaysNothing() throws Exception {
+        try (ServerSocket server = new ServerSocket(0)) {
+            Heard heard = new Heard();
+            WebSocketClient c = new WebSocketClient(new URI("ws://127.0.0.1:" + server.getLocalPort() + "/"), heard);
+            c.connectAsync();
+            try (Socket s = server.accept()) {
+                Thread.sleep(150); c.close(1000, "bye");
+                s.setSoTimeout(4000);
+                InputStream in = s.getInputStream(); byte[] b = new byte[4096];
+                try { while (in.read(b) >= 0) { /* until closed */ } } catch (java.net.SocketException reset) { /* also closed */ }
+                assertFalse(heard.error.await(200, TimeUnit.MILLISECONDS)); assertEquals(1, heard.open.getCount());
+            }
+        }
+    }
 }

@@ -66,6 +66,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         }
     };
     private int appliedBackground;
+    private boolean wasRinging;
 
     private AlertDialog dialog;
     private VoiceController voice;
@@ -131,6 +132,8 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         voice.attachWake(wake);
         setContentView(root, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        // After Android has ended the app, the old intent comes back; acting on it again would repeat an old share.
+        if(savedInstanceState!=null)return;
         handleDebugExtras(getIntent());
         if(music==null||!music.account.callback(getIntent().getData()))handleRecipeShare(getIntent());
     }
@@ -141,6 +144,14 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         setIntent(intent);
         handleDebugExtras(intent);
         if(music==null||!music.account.callback(intent.getData()))handleRecipeShare(intent);
+    }
+
+    @Override protected void onStart(){super.onStart();Recovery.visible=true;}
+    @Override protected void onStop(){Recovery.visible=false;super.onStop();}
+    @Override public void onTrimMemory(int level){
+        super.onTrimMemory(level);
+        if(level==TRIM_MEMORY_UI_HIDDEN)return; // only means another app came to the front
+        if(youtube!=null)youtube.trim();
     }
 
     @Override
@@ -219,7 +230,8 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     @Override
     public void onBackPressed() {
         if (youtube != null && youtube.exitFullscreen()) return;
-        if (!ui.onBack()) super.onBackPressed();
+        // Leaves the app without tearing it down; as the home screen, back simply does nothing.
+        if (!ui.onBack()) moveTaskToBack(true);
     }
 
     // ------------------------------------------------------------ brightness
@@ -229,6 +241,9 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     public void onFrameDrawn() {
         Palette p = ui.palette();
         org.echoreborn.display.core.theme.DisplayCare.Mode mode=ui.displayMode();
+        boolean ringing=store.timers.anyRinging();
+        if(ringing&&!wasRinging)view.post(this::clearTheWayForAlarm);
+        wasRinging=ringing;
         float target=DeviceControls.effective(mode,brightnessPercent(),store.timers.anyRinging());
         if (target != appliedBrightness) {
             WindowManager.LayoutParams lp = getWindow().getAttributes();
@@ -298,7 +313,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
 
     // ------------------------------------------------------------ AppUi.Host
 
-    @Override public long now() { return System.currentTimeMillis(); }
+    @Override public long now() { store.checkClock(); return System.currentTimeMillis(); }
     @Override public long elapsed() { return android.os.SystemClock.elapsedRealtime(); }
 
     @Override public void timersChanged() { store.saveTimers();voice.refreshWake(); }
@@ -316,7 +331,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     @Override public void requestRedraw() { view.invalidate(); }
     @Override public org.echoreborn.display.core.weather.WeatherSnapshot weather(){return weather==null?null:weather.snapshot();}
     @Override public String weatherStatus(){return weather==null?"":weather.status();}
-    @Override public void refreshWeather(boolean force){if(weather!=null){weather.setTown(store.settings.homeTown);weather.refresh(force);}}
+    @Override public void refreshWeather(boolean force){if(weather!=null){weather.setTown(store.settings.homeTown);if(force)weather.refresh(true);else weather.look();}}
 
     @Override public boolean systemUses24h() { return android.text.format.DateFormat.is24HourFormat(this); }
 
@@ -347,7 +362,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     }
     @Override public void setupYouTube(){
         boolean es=ui.i18n().spanish,set=!store.youTubeKey().isEmpty();
-        AlertDialog.Builder d=new AlertDialog.Builder(this).setTitle(es?"Música gratis con YouTube":"Free music from YouTube")
+        AlertDialog.Builder d=dialogs().setTitle(es?"Música gratis con YouTube":"Free music from YouTube")
             .setMessage(es?"Para buscar canciones hace falta una clave gratuita de Google (100 búsquedas al día, sin tarjeta).\n\nEn el móvil o el ordenador, abre console.cloud.google.com:\n1. Biblioteca → YouTube Data API v3 → Habilitar\n2. Credenciales → Crear credenciales → Clave de API\n3. Limítala a YouTube Data API v3\n\nDespués envíala aquí."
                 :"Finding songs needs a free Google key (100 searches a day, no card).\n\nOn your phone or computer, open console.cloud.google.com:\n1. Library → YouTube Data API v3 → Enable\n2. Credentials → Create credentials → API key\n3. Restrict it to YouTube Data API v3\n\nThen send it here.")
             .setPositiveButton(es?"Enviar desde el móvil":"Send from phone",(x,w)->receiveYouTubeKey())
@@ -370,12 +385,12 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
                 return ()->runOnUiThread(()->{if(receiver==ref[0])closeReceiver();tryYouTubeKey(key);});
             },()->runOnUiThread(()->{if(receiver==ref[0])closeReceiver();}));
             showReceiver(r,ref,es?"Enviar la clave":"Send the key",es);
-        }catch(Exception e){closeReceiver();new AlertDialog.Builder(this).setMessage(es?"Conecta primero el Echo a tu Wi-Fi.":"Connect this Echo to your home Wi-Fi first.").setPositiveButton("OK",null).show();}
+        }catch(Exception e){closeReceiver();dialogs().setMessage(es?"Conecta primero el Echo a tu Wi-Fi.":"Connect this Echo to your home Wi-Fi first.").setPositiveButton("OK",null).show();}
     }
     private void tryYouTubeKey(String text){
         boolean es=ui.i18n().spanish;String key=text.trim();
         if(youtube==null)return;
-        if(!org.echoreborn.display.core.music.YouTube.plausibleKey(key)){new AlertDialog.Builder(this).setMessage(es?"No parece una clave. Cópiala entera.":"That does not look like a key. Copy the whole key.").setPositiveButton("OK",null).show();return;}
+        if(!org.echoreborn.display.core.music.YouTube.plausibleKey(key)){dialogs().setMessage(es?"No parece una clave. Cópiala entera.":"That does not look like a key. Copy the whole key.").setPositiveButton("OK",null).show();return;}
         android.widget.Toast.makeText(this,es?"Comprobando la clave…":"Checking the key…",android.widget.Toast.LENGTH_SHORT).show();
         youtube.checkKey(key,problem->{
             if(isFinishing()||isDestroyed()||youtube==null)return;
@@ -384,19 +399,19 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
                 :problem.contains("accessNotConfigured")||problem.contains("SERVICE_DISABLED")?(es?"La clave es válida, pero falta habilitar YouTube Data API v3 en ese proyecto. Tarda unos minutos en activarse.":"The key is real, but YouTube Data API v3 is not enabled for its project yet. It can take a few minutes after enabling.")
                 :problem.contains("BLOCKED")?(es?"La clave está limitada a otro servicio. Permite YouTube Data API v3 en sus restricciones.":"The key is limited to something else. Allow YouTube Data API v3 in its restrictions.")
                 :(es?"Google no aceptó la clave.":"Google did not accept the key.")+"\n\n"+problem;
-            new AlertDialog.Builder(this).setTitle("YouTube").setMessage(why).setPositiveButton("OK",null).show();
+            dialogs().setTitle("YouTube").setMessage(why).setPositiveButton("OK",null).show();
         });
     }
 
     private void configureSpotify(){
         boolean es=ui.i18n().spanish;
         if(music.account.connected()){
-            new AlertDialog.Builder(this).setTitle("Spotify")
+            dialogs().setTitle("Spotify")
                 .setItems(new String[]{es?"Elegir reproductor":"Choose player",es?"Actualizar biblioteca":"Refresh library",es?"Desconectar cuenta":"Disconnect account"},
                     (d,which)->{if(which==0)chooseSpotifyPlayer();else if(which==1)music.account.loadLibrary(true);else music.account.disconnect();}).show();
             return;
         }
-        new AlertDialog.Builder(this).setTitle(es?"Conectar Spotify":"Connect Spotify")
+        dialogs().setTitle(es?"Conectar Spotify":"Connect Spotify")
             .setMessage(es?"Necesitas Premium y un Client ID de Spotify Developer. Añade esta URI de redirección:\n"+org.echoreborn.display.core.music.SpotifyProtocol.REDIRECT:
                 "One-time setup: use a Spotify Premium developer account, create a Web API app, register this redirect URI, then enter its Client ID. No password or client secret needed.\n"+org.echoreborn.display.core.music.SpotifyProtocol.REDIRECT)
             .setPositiveButton(es?"Introducir ID":"Enter Client ID",(d,w)->showTextDialog("Spotify Client ID","32-character Client ID",music.account.clientId(),InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,music.account::authorize))
@@ -405,11 +420,11 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     private void chooseSpotifyPlayer(){
         music.account.findDevices(error->{
             if(isFinishing()||isDestroyed())return;
-            if(!error.isEmpty()){new AlertDialog.Builder(this).setMessage(error).setPositiveButton("OK",null).show();return;}
+            if(!error.isEmpty()){dialogs().setMessage(error).setPositiveButton("OK",null).show();return;}
             java.util.List<org.echoreborn.display.core.music.SpotifyProtocol.Device> players=music.account.devices();
             String[] labels=new String[players.size()];
             for(int i=0;i<labels.length;i++)labels[i]=players.get(i).name+" · "+players.get(i).type;
-            new AlertDialog.Builder(this).setTitle("Select this Echo's Spotify player").setItems(labels,(d,i)->music.account.selectDevice(players.get(i))).setNegativeButton("Cancel",null).show();
+            dialogs().setTitle("Select this Echo's Spotify player").setItems(labels,(d,i)->music.account.selectDevice(players.get(i))).setNegativeButton("Cancel",null).show();
         });
     }
     private boolean installed(String packageName){
@@ -423,8 +438,8 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     private void checkHomeCompatibility(){
         boolean services=installed("com.google.android.gms"),store=installed("com.android.vending"),home=installed("com.google.android.apps.chromecast.app");
         boolean browser=new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://accounts.google.com/")).resolveActivity(getPackageManager())!=null;
-        String msg="Android "+android.os.Build.VERSION.RELEASE+" (API "+android.os.Build.VERSION.SDK_INT+")\nGoogle Play services: "+(services?"installed":"not detected")+"\nGoogle Play Store: "+(store?"installed":"not detected")+"\nGoogle Home: "+(home?"installed":"not detected")+"\nBrowser: "+(browser?"available":"not detected")+"\nSpotify: "+(installed(SpotifyMusic.PACKAGE)?"installed":"not detected")+"\nVideo engine: "+YouTubePlayerView.engine(this)+"\n\n"+(services?"Google services are present; Google Home authorization and supported lights must still be tested.":"Direct Google Home SDK needs working Google Play services. Simply installing the Google Home APK is not enough.");
-        new AlertDialog.Builder(this).setTitle("Echo compatibility").setMessage(msg).setPositiveButton("OK",null).show();
+        String msg="Android "+android.os.Build.VERSION.RELEASE+" (API "+android.os.Build.VERSION.SDK_INT+")\nGoogle Play services: "+(services?"installed":"not detected")+"\nGoogle Play Store: "+(store?"installed":"not detected")+"\nGoogle Home: "+(home?"installed":"not detected")+"\nBrowser: "+(browser?"available":"not detected")+"\nSpotify: "+(installed(SpotifyMusic.PACKAGE)?"installed":"not detected")+"\nVideo engine: "+YouTubePlayerView.engine(this)+"\nEcho Reborn "+appVersion()+"\nLast problem: "+(Recovery.last(this).isEmpty()?"none":Recovery.last(this))+"\n\n"+(services?"Google services are present; Google Home authorization and supported lights must still be tested.":"Direct Google Home SDK needs working Google Play services. Simply installing the Google Home APK is not enough.");
+        dialogs().setTitle("Echo compatibility").setMessage(msg).setPositiveButton("OK",null).show();
     }
 
     @Override public String geminiKeyStatus() { return store.geminiKeyHint(); }
@@ -450,7 +465,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
 
     @Override public void configureWake(){
         boolean es=ui.i18n().spanish;
-        new AlertDialog.Builder(this).setTitle("Pepe")
+        dialogs().setTitle("Pepe")
             .setItems(new String[]{es?"Probar micrófono y Pepe":"Test microphone and Pepe",
                 store.wakeEnabled()?(es?"Desactivar":"Turn off"):(es?"Activar":"Enable")},(d,i)->{
                 if(i==0)testWake();
@@ -471,7 +486,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
             requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},REQUEST_WAKE_MIC);return;
         }
         String instruction=es?"Di “Oye Pepe”, “Hola Pepe” o “Hey Pepe” desde tu distancia habitual. “Pepe” solo ya no lo activa.":"Say “Hey Pepe”, “Oye Pepe” or “Hola Pepe” from your usual distance. “Pepe” on its own no longer wakes it.";
-        AlertDialog test=new AlertDialog.Builder(this).setTitle(es?"Probar Pepe":"Test Pepe")
+        AlertDialog test=dialogs().setTitle(es?"Probar Pepe":"Test Pepe")
             .setMessage(instruction+"\n\n"+(es?"Preparando…":"Preparing…"))
             .setNegativeButton(es?"Cerrar":"Close",(d,w)->wake.disarm()).create();
         test.setOnCancelListener(d->wake.disarm());test.show();
@@ -480,7 +495,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
             public void finished(String error){
                 if(test.isShowing())test.dismiss();
                 if(error!=null&&!error.equals("Cancelled")&&!isFinishing()&&!isDestroyed())
-                    new AlertDialog.Builder(MainActivity.this).setMessage(error).setPositiveButton("OK",null).show();
+                    dialogs().setMessage(error).setPositiveButton("OK",null).show();
                 view.post(()->{voice.refreshWake();requestRedraw();});
             }
         });
@@ -530,7 +545,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     }
     private void showRecipeSpeechUnavailable(String language){
         boolean es="es".equals(language);
-        new AlertDialog.Builder(this).setMessage(es?"No hay una voz española disponible. Instala la voz de texto a voz o usa Gemini.":"No English text-to-speech voice is available. Install a TTS voice or use Gemini.").setPositiveButton("OK",null).show();
+        dialogs().setMessage(es?"No hay una voz española disponible. Instala la voz de texto a voz o usa Gemini.":"No English text-to-speech voice is available. Install a TTS voice or use Gemini.").setPositiveButton("OK",null).show();
     }
     private void handleRecipeShare(Intent intent){
         if(intent==null||!Intent.ACTION_SEND.equals(intent.getAction()))return;
@@ -538,9 +553,9 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         if(raw==null)return;
         try{
             Recipe r=Recipe.parse(raw.toString());
-            new AlertDialog.Builder(this).setTitle(r.title).setMessage("Open this recipe on the display?")
+            dialogs().setTitle(r.title).setMessage("Open this recipe on the display?")
                     .setPositiveButton("Open",(d,w)->ui.importRecipe(r)).setNegativeButton("Cancel",null).show();
-        }catch(IllegalArgumentException e){new AlertDialog.Builder(this).setMessage("Share a recipe in ECHO RECIPE 1 format.").setPositiveButton("OK",null).show();}
+        }catch(IllegalArgumentException e){dialogs().setMessage("Share a recipe in ECHO RECIPE 1 format.").setPositiveButton("OK",null).show();}
     }
     @Override public void receiveRecipe(){
         closeReceiver();
@@ -552,11 +567,11 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
                 if(receiver==ref[0]){closeReceiver();ui.importRecipe(recipe);}
             }),()->runOnUiThread(()->{if(receiver==ref[0])closeReceiver();}));
             showReceiver(r,ref,ui.i18n().spanish?"Recibir receta":"Receive recipe",ui.i18n().spanish);
-        }catch(Exception e){closeReceiver();new AlertDialog.Builder(this).setMessage("Unable to open recipe transfer. Check your Wi-Fi.").setPositiveButton("OK",null).show();}
+        }catch(Exception e){closeReceiver();dialogs().setMessage("Unable to open recipe transfer. Check your Wi-Fi.").setPositiveButton("OK",null).show();}
     }
     private void showReceiver(RecipeReceiver r,RecipeReceiver[] ref,String title,boolean es){
         ref[0]=r;receiver=r;
-        AlertDialog d=new AlertDialog.Builder(this).setTitle(title)
+        AlertDialog d=dialogs().setTitle(title)
               .setMessage((es?"Abre en tu móvil:":"Open on your phone:")+"\n"+r.address()+"\n\n"+(es?"Código: ":"One-time code: ")+r.pin()
                 +"\n\n"+(es?"Solo Wi-Fi privado. Caduca en 5 minutos.":"Trusted home Wi-Fi only. Expires in 5 minutes."))
               .setNegativeButton(es?"Cancelar":"Cancel",null).create();
@@ -575,13 +590,13 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
             android.widget.Toast.makeText(this,es?"Espera un momento":"Please wait for Smart Life",android.widget.Toast.LENGTH_SHORT).show();
             return;
         }
-        AlertDialog.Builder b=new AlertDialog.Builder(this).setTitle("Smart Life · Tuya")
+        AlertDialog.Builder b=dialogs().setTitle("Smart Life · Tuya")
             .setMessage(es?"En Tuya Developer, enlaza Smart Life con el código QR del proyecto. Necesitas el centro de datos, ID, UID y secreto del proyecto. No uses tu contraseña."
                 :"Link Smart Life by scanning your project's QR code on Tuya Developer. Have the data centre, Access ID, linked UID and Access Secret ready. Do not enter your Smart Life password.")
             .setNegativeButton(es?"Cancelar":"Cancel",null)
             .setPositiveButton(es?"Centro de datos":"Choose region",(di,w)->chooseRegion(es));
         if(smartLife.configured())b.setNeutralButton(es?"Desconectar":"Disconnect",(di,w)->
-            new AlertDialog.Builder(this).setTitle(es?"¿Desconectar Smart Life?":"Disconnect Smart Life?")
+            dialogs().setTitle(es?"¿Desconectar Smart Life?":"Disconnect Smart Life?")
                 .setMessage(es?"Se borrará la conexión local. Revoca el acceso al proyecto en Tuya.":"Remove credentials from this display? Revoke project access separately in Tuya.")
                 .setNegativeButton(es?"Cancelar":"Cancel",null)
                 .setPositiveButton(es?"Desconectar":"Disconnect",(d,i)->{
@@ -590,7 +605,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         b.show();
     }
     private void chooseRegion(boolean es){
-        new AlertDialog.Builder(this).setTitle(es?"Centro de datos del proyecto":"Project data centre")
+        dialogs().setTitle(es?"Centro de datos del proyecto":"Project data centre")
             .setItems(new String[]{"Central Europe","Western Europe"},(d,i)->{
                 String region=i==0?org.echoreborn.display.core.home.TuyaCloud.CENTRAL:org.echoreborn.display.core.home.TuyaCloud.WEST;
                 int type=InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
@@ -600,7 +615,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
                             android.widget.Toast.makeText(this,es?"Verificando…":"Checking Smart Life…",android.widget.Toast.LENGTH_SHORT).show();
                             smartLife.link(region,id,secret,uid,ok->{
                                 if(ok)requestRedraw();
-                                else new AlertDialog.Builder(this).setTitle("Smart Life")
+                                else dialogs().setTitle("Smart Life")
                                     .setMessage(es?"No se pudo verificar. Revisa la región, UID, claves y permisos de Tuya.":"Could not verify the connection. Check the region, linked UID, project keys, network and Tuya API permissions.")
                                     .setPositiveButton("OK",null).show();
                             });
@@ -612,7 +627,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     private void manageDevices(){
         boolean es=ui.i18n().spanish;
         String on=es?"  ·  conectado":"  ·  connected";
-        new AlertDialog.Builder(this).setTitle(es?"Tus dispositivos":"Your devices")
+        dialogs().setTitle(es?"Tus dispositivos":"Your devices")
             .setItems(new String[]{"Smart Life"+(smartLife.configured()?on:""),"Tapo"+(tapo.configured()?on:""),
                 "Home Assistant"+(lights.configured()?on:""),es?"Compatibilidad del Echo":"Check this Echo's compatibility"},(d,i)->{
                 if(i==0)setupSmartLife();else if(i==1)setupTapo();else if(i==2)setupHomeAssistant();else checkHomeCompatibility();
@@ -621,7 +636,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     private void setupHomeAssistant(){
         if(!lights.configured()){configureLights();return;}
         boolean es=ui.i18n().spanish;
-        new AlertDialog.Builder(this).setTitle("Home Assistant")
+        dialogs().setTitle("Home Assistant")
             .setItems(new String[]{es?"Cambiar la conexión":"Change connection",es?"Desconectar":"Disconnect"},(d,i)->{
                 if(i==0)configureLights();else{lights.forget();requestRedraw();}
             }).setNegativeButton(es?"Cancelar":"Cancel",null).show();
@@ -630,7 +645,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         boolean es=ui.i18n().spanish;
         if(tapo.busy()){android.widget.Toast.makeText(this,es?"Buscando dispositivos Tapo…":"Already looking for Tapo devices…",android.widget.Toast.LENGTH_SHORT).show();return;}
         if(tapo.configured()){
-            new AlertDialog.Builder(this).setTitle("Tapo")
+            dialogs().setTitle("Tapo")
                 .setItems(new String[]{es?"Buscar dispositivos nuevos":"Look for new devices",es?"Cambiar de cuenta":"Change account",es?"Desconectar":"Disconnect"},(d,i)->{
                     if(i==0){lookingForTapo(es);tapo.searchAgain(o->tapoResult(o,es));}
                     else if(i==1)tapoAccount(es);
@@ -638,7 +653,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
                 }).setNegativeButton(es?"Cancelar":"Cancel",null).show();
             return;
         }
-        new AlertDialog.Builder(this).setTitle("Tapo")
+        dialogs().setTitle("Tapo")
             .setMessage(es?"Antes, en la app Tapo del móvil: Yo → Servicios de terceros → activa «Compatibilidad con terceros».\n\nDespués introduce aquí el correo y la contraseña de Tapo. La contraseña no se guarda; el Echo habla con las bombillas y enchufes por tu Wi-Fi."
                 :"First, in the Tapo app on your phone: Me → Third-Party Services → turn on Third-Party Compatibility.\n\nThen enter your Tapo e-mail and password here. The password isn't kept, and this display talks to your bulbs and plugs over your own Wi-Fi.")
             .setPositiveButton(es?"Continuar":"Continue",(d,w)->tapoAccount(es))
@@ -666,7 +681,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         if(m.length()==0)m.append(es?"No se encontró ningún dispositivo Tapo. Comprueba que están encendidos y en la misma red Wi-Fi que el Echo."
             :"No Tapo devices were found. Check they are powered on and use the same Wi-Fi network as this Echo.");
         requestRedraw();
-        new AlertDialog.Builder(this).setTitle("Tapo").setMessage(m.toString().trim()).setPositiveButton("OK",null).show();
+        dialogs().setTitle("Tapo").setMessage(m.toString().trim()).setPositiveButton("OK",null).show();
     }
 
     private void configureLights() {
@@ -678,7 +693,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
                     final String url;
                     try { url=HaProtocol.validateBase(value); }
                     catch (IllegalArgumentException e) {
-                        new AlertDialog.Builder(this).setMessage(es?"Usa HTTPS o una dirección local privada.":"Use HTTPS or a private local network address.").setPositiveButton("OK",null).show();
+                        dialogs().setMessage(es?"Usa HTTPS o una dirección local privada.":"Use HTTPS or a private local network address.").setPositiveButton("OK",null).show();
                         return;
                     }
                     Runnable tokenEntry=()->showTextDialog(es?"Token de acceso de Home Assistant":"Home Assistant access token",
@@ -686,7 +701,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
                             InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
                             secret->lights.connect(url,secret));
                     if(url.toLowerCase(Locale.ROOT).startsWith("http:")) {
-                        new AlertDialog.Builder(this).setTitle(es?"Red local sin cifrar":"Unencrypted local connection")
+                        dialogs().setTitle(es?"Red local sin cifrar":"Unencrypted local connection")
                                 .setMessage(es?"El token se transmite sin cifrar. Usa solo tu Wi-Fi privado o configura HTTPS.":"The token travels unencrypted. Only use a trusted private home network, or configure HTTPS instead.")
                                 .setNegativeButton(es?"Cancelar":"Cancel",null)
                                 .setPositiveButton(es?"Continuar":"Continue",(d,w)->tokenEntry.run()).show();
@@ -709,6 +724,28 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         }
     }
 
+    /** Every pop-up, so that none is left covering a ringing timer or shown after the screen has gone. */
+    private final class Dialogs extends AlertDialog.Builder {
+        Dialogs(int theme){super(MainActivity.this,theme);}
+        @Override public AlertDialog create(){
+            AlertDialog d=super.create();
+            open.removeIf(x->!x.isShowing());open.add(d);
+            return d;
+        }
+        @Override public AlertDialog show(){
+            if(isFinishing()||isDestroyed())return create();
+            return super.show();
+        }
+    }
+    private final java.util.List<AlertDialog> open=new ArrayList<>();
+    private AlertDialog.Builder dialogs(){return new Dialogs(0);}
+    private AlertDialog.Builder dialogs(int theme){return new Dialogs(theme);}
+    private void clearTheWayForAlarm(){
+        for(AlertDialog d:new ArrayList<>(open))if(d.isShowing())d.dismiss();
+        open.clear();dialog=null;
+        if(youtube!=null)youtube.exitFullscreen();
+    }
+
     private void showTextDialog(String title, String hint, String initial, int inputType, AppUi.TextCallback cb) {
         if (dialog != null) dialog.dismiss();
         EditText input = new EditText(this);
@@ -725,7 +762,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         box.addView(input);
         String ok = ui.i18n().spanish ? "Aceptar" : "OK";
         String cancel = ui.i18n().spanish ? "Cancelar" : "Cancel";
-        AlertDialog d = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        AlertDialog d = dialogs(android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle(title)
                 .setView(box)
                 .setPositiveButton(ok, (di, which) -> submit(input, cb))
@@ -771,6 +808,25 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
      * e.g. adb shell am start -n org.echoreborn.display/.MainActivity
      *      --es screen TIMERS --ei theme 2 --ez demo true --es lang ES
      */
+    /** Lets the emulator check follow what the app believes, without disturbing it. Contains no keys or spoken words. */
+    private void trace() {
+        if (traced != null) return;
+        traced = "";
+        view.post(new Runnable() {
+            @Override public void run() {
+                if (isDestroyed()) return;
+                StringBuilder left = new StringBuilder();
+                for (NamedTimer t : store.timers.all()) left.append(left.length() == 0 ? "" : ",").append(t.state).append(':').append(t.remainingSeconds(System.currentTimeMillis()) / 5 * 5);
+                String now = "screen=" + ui.screen() + " voice=" + voice.state() + " error=[" + voice.error() + "] follow=" + voice.followUp() + " ringing=" + store.timers.anyRinging()
+                        + " timers=[" + left + "] wake=" + wake.status() + " dialogs=" + open.stream().filter(AlertDialog::isShowing).count() + " music=" + (youtube == null ? "off" : youtube.youtube().alive() + "/" + youtube.youtube().problem());
+                if (!now.equals(traced)) android.util.Log.i("EchoRebornTrace", now);
+                traced = now;
+                view.postDelayed(this, 100);
+            }
+        });
+    }
+    private String traced;
+
     private void handleDebugExtras(Intent intent) {
         boolean debuggable = (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
         if (!debuggable || intent == null || intent.getExtras() == null) return;
@@ -798,6 +854,14 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         }
         String video = intent.getStringExtra("youtube");
         if (video != null && youtube != null) youtube.playForTest(video);
+        String test = intent.getStringExtra("fault");
+        if ("crash".equals(test)) view.postDelayed(() -> { throw new IllegalStateException("Test crash"); }, 300);
+        if ("thread".equals(test)) new Thread(() -> { throw new IllegalStateException("Test crash"); }, "test").start();
+        if ("draw".equals(test)) { view.fault = true; requestRedraw(); }
+        if (intent.getBooleanExtra("trace", false)) trace();
+        if (intent.hasExtra("wake")) { store.setWakeEnabled(intent.getBooleanExtra("wake", false)); }
+        String live = intent.getStringExtra("live");
+        if (live != null) { voice.useTestServer(live); view.postDelayed(ui::talk, 700); }
         String command = intent.getStringExtra("command");
         if (command != null) ui.runCommand(command);
         String screen = intent.getStringExtra("screen");
