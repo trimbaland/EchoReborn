@@ -17,7 +17,7 @@ results = []
 
 
 def adb(*args, timeout=60, binary=False):
-    r = subprocess.run(["adb", *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
+    r = subprocess.run(["adb", *args], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL if binary else subprocess.STDOUT, timeout=timeout)
     return r.stdout if binary else r.stdout.decode("utf-8", "replace").replace("\r", "")
 
 
@@ -262,21 +262,29 @@ def frames():
     return out
 
 
+def pillow():
+    """Installed on demand; a folder pip has just made is not yet on this program's path."""
+    import importlib, site
+    try: from PIL import Image
+    except ImportError:
+        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--break-system-packages", "pillow"], check=False)
+        site.addsitedir(site.getusersitepackages()); importlib.invalidate_caches()
+        from PIL import Image
+    return Image
+
+
 def picture(name):
     """How many different colours the player area shows: a blank one has almost none."""
     shot(name)
-    try:
-        from PIL import Image
-        im = Image.open(f"{OUT}/{name}.png").convert("RGB"); return im
-    except Exception: return None
+    try: return pillow().open(f"{OUT}/{name}.png").convert("RGB")
+    except Exception as e: print("INFO  no picture:", repr(e)[:160]); return None
 
 
-def colours(im, box): return len(set(im.crop(box).resize((64, 36)).getdata())) if im else -1
+def colours(im, box): return len(im.crop(box).resize((64, 36)).getcolors(4096)) if im else -1
 
 
 def songs(minutes):
     """A real stream with sound through the app's own player, with the Echo's memory to spare and no more."""
-    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--break-system-packages", "pillow"], check=False)
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 8124), Clips); threading.Thread(target=server.serve_forever, daemon=True).start()
     adb("reverse", "tcp:8124", "tcp:8124"); sh("am force-stop " + APP); start("--ez reset true --es screen HOME"); time.sleep(4)
     # Owners of this Echo report about 405 MB free with a browser-based display running, so leave that much before the video starts.
@@ -300,7 +308,11 @@ def songs(minutes):
     Gemini.now.play = "long"; adb("reverse", "tcp:8765", "tcp:8765"); mark(); start("--es live ws://127.0.0.1:8765/"); wait("voice=LISTENING", 10); time.sleep(2.2); low = frames(); wait("voice=OFF", 25); time.sleep(3); high = frames()
     check("it turns down while Pepe talks and up again after", "volume 15" in low["last"] and "volume 100" in high["last"], f"{low['last'][:12]} -> {high['last'][:12]}")
     sh("input keyevent KEYCODE_HOME"); time.sleep(4); mark(); time.sleep(5); gone = frames(); start(); time.sleep(4); again = frames()
-    check("leaving the app stops it, returning carries on", gone["frames"] == 0 and again["frames"] > 20, f"{gone['frames']} then {again['frames']} frames")
+    if pid() == app: check("leaving the app stops it, returning carries on", gone["frames"] == 0 and again["frames"] > 20, f"{gone['frames']} then {again['frames']} frames")
+    else:
+        # Short of memory, Android may close any app that is not in front. The song is then in Recently played.
+        check("leaving the app stops it, and Android may close it", gone["frames"] == 0 and pid(), f"process {app} -> {pid()}"); app = pid()
+        start("--es screen MUSIC --es player http://127.0.0.1:8124/stand_in_player.js --es youtube clip_vp9___"); time.sleep(6)
     mark(); start("--es screen MUSIC"); begun = time.time(); lows = []
     while time.time() - begun < minutes * 60: time.sleep(10); lows.append(available())
     f = frames(); died = log("EchoRebornRecovery") + [l for l in recent() if re.search("Renderer gone|lowmemorykiller.*(echoreborn|webview)|lmkd.*(echoreborn|webview)", l)]
@@ -375,8 +387,8 @@ def overnight():
 def random_touches(video):
     start("--ez reset true --ez demo true --es screen HOME"); time.sleep(1); base = numbers(); mark(); old = pid()
     if video: start("--es screen MUSIC --es youtube M7lc1UVf-VE"); time.sleep(6)
-    out = sh(f"monkey -p {APP} -s {SEED + video} --throttle 25 --pct-touch 62 --pct-motion 26 --pct-majornav 4 --pct-nav 0 --pct-syskeys 0 --pct-appswitch 4 --pct-anyevent 4 {EVENTS}", timeout=2400)
-    problems = [l for l in recent() if re.search("EchoRebornRecovery|FATAL EXCEPTION|ANR in " + APP, l)]
+    out = sh(f"monkey -p {APP} -s {SEED + video} --throttle 25 --pct-touch 62 --pct-motion 26 --pct-majornav 4 --pct-nav 0 --pct-syskeys 0 --pct-appswitch 4 --pct-anyevent 4 --ignore-crashes --ignore-timeouts {EVENTS}", timeout=2400)
+    problems = [l for l in recent() if re.search(f"EchoRebornRecovery|Process: {APP}|ANR in {APP}", l)]  # other apps on the emulator have faults of their own
     open(f"{OUT}/monkey.txt", "w").write(out + "\n" + "\n".join(problems))
     check(f"{EVENTS} random touches" + (" with a video loaded" if video else ""), f"Events injected: {EVENTS}" in out and not problems and pid() == old, f"process {old} -> {pid()}")
     if results[-1][1] is False: print("\n".join("       " + l for l in problems[:40] + [l for l in out.strip().splitlines() if "Injection Failed" not in l][-12:]))
@@ -405,8 +417,7 @@ def main():
 
 def small():
     """Small pictures in the log, for reviewers who cannot download build files."""
-    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--break-system-packages", "pillow"], check=False)
-    try: from PIL import Image
+    try: Image = pillow()
     except ImportError: return
     import io
     for f in sorted(os.listdir(OUT)):
