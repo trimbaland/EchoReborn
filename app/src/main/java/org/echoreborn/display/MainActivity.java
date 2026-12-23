@@ -886,6 +886,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         if ("crash".equals(test)) view.postDelayed(() -> { throw new IllegalStateException("Test crash"); }, 300);
         if ("thread".equals(test)) new Thread(() -> { throw new IllegalStateException("Test crash"); }, "test").start();
         if ("draw".equals(test)) { view.fault = true; requestRedraw(); }
+        if (intent.hasExtra("alarmLevel")) try { audio().setStreamVolume(AudioManager.STREAM_ALARM, intent.getIntExtra("alarmLevel", 1), 0); } catch (RuntimeException ignored) { }
         if (intent.getBooleanExtra("refresh", false)) view.postDelayed(() -> refreshOvernight(true), 500);
         if (intent.getBooleanExtra("trace", false)) trace();
         if (intent.hasExtra("wake")) { store.setWakeEnabled(intent.getBooleanExtra("wake", false)); }

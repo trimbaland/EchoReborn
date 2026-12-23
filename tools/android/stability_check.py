@@ -193,10 +193,12 @@ def alarms():
     left = "ServiceRecord" in sh(f"dumpsys activity services {APP}/.TimerRingService")
     check("Stop silences it", quiet and not left, f"{took:.1f} s")
     # A device with no alarm sound and the alarm level at nothing.
-    old = sh("settings get system alarm_alert").strip(); sh("settings delete system alarm_alert"); print("INFO ", sh("media volume --stream 4 --set 1").strip().replace("\n", " | ")[:200]); before = volume()
+    old = sh("settings get system alarm_alert").strip(); sh("settings delete system alarm_alert")
+    start("--ei alarmLevel 1"); time.sleep(1)
+    before = volume()
     mark(); start("--ei ringIn 3"); sound, _ = wait("ringing with the built-in tone", 12, "EchoRebornAlarm"); time.sleep(1); after = volume()
     playing = [l for l in sh("dumpsys audio").splitlines() if "state:started" in l and "USAGE_ALARM" in l]
-    check("still rings with no alarm sound set and the level near zero", sound and playing and after > 1, f"level {before} -> {after}; {sound}")
+    check("still rings with no alarm sound set and the level near zero", sound and playing and before == 1 and after > 1, f"level {before} -> {after}; {sound}")
     tap(338, 363); time.sleep(1)
     if old and old != "null": sh(f"settings put system alarm_alert '{old}'")
     # With a pop-up open.
