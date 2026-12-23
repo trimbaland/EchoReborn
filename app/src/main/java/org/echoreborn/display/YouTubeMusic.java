@@ -64,7 +64,7 @@ final class YouTubeMusic implements MusicPort {
     void destroy() { closed = true; session.release(); lyrics.close(); io.shutdownNow(); pictures.shutdownNow(); art.clear(); }
     void keyChanged() { session.setKeyed(!store.youTubeKey().isEmpty()); }
     /** Emulator check of the real player without a search key; debug builds only. */
-    void playForTest(String id) { if (YouTube.videoId(id)) session.playItem(new YouTube.Song(id, "Player test", "YouTube", "Player test", "YouTube", 0, false)); }
+    void playForTest(String id) { android.webkit.WebView.setWebContentsDebuggingEnabled(true); if (YouTube.videoId(id)) session.playItem(new YouTube.Song(id, "Player test", "YouTube", "Player test", "YouTube", 0, false)); }
 
     private void changed() { if (closed) return; lyrics.follow(track()); redraw.run(); }
 
