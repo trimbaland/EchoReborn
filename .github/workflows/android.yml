@@ -18,7 +18,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
 
@@ -95,28 +95,13 @@ jobs:
             app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk
             app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
 
-      - name: Enable KVM for Android runtime test
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-
-      - name: Execute Pepe on Android 11 native runtime
-        uses: reactivecircus/android-emulator-runner@v2
+      - uses: actions/upload-artifact@v4
         with:
-          api-level: 30
-          arch: x86_64
-          target: default
-          emulator-options: -no-window -gpu swiftshader_indirect -no-boot-anim -noaudio -camera-back none -camera-front none
-          disable-animations: true
-          script: |
-            adb install -r app/build/outputs/apk/debug/app-x86_64-debug.apk
-            adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-            adb shell am instrument -w org.echoreborn.display.test/org.echoreborn.display.PepeRuntimeInstrumentation | tee pepe-runtime.txt
-            grep -q 'PEPE_RUNTIME_PASS' pepe-runtime.txt
-            ! grep -q 'PEPE_RUNTIME_FAIL' pepe-runtime.txt
-            python3 tools/android/stability_check.py
-            [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] || bash tools/android/youtube-check.sh || echo "YouTube did not play here (report only)"
+          name: emulator-apk
+          path: |
+            app/build/outputs/apk/debug/app-x86_64-debug.apk
+            app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          retention-days: 3
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -125,9 +110,6 @@ jobs:
           path: |
             app/build/reports/tests/
             app/build/reports/lint-results-debug.html
-            pepe-runtime.txt
-            youtube-check/
-            stability-check/
 
       - uses: actions/upload-artifact@v4
         with:
@@ -149,10 +131,82 @@ jobs:
           name: android-packaging-tools
           path: packaging-tools/
 
+  android-11:
+    # The Echo's Android version: wake word runtime, rough treatment and music.
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: emulator-apk
+
+      - name: Enable KVM for Android runtime test
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Execute Pepe on Android 11 native runtime
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          target: default
+          emulator-options: -no-window -gpu swiftshader_indirect -no-boot-anim -noaudio -camera-back none -camera-front none
+          disable-animations: true
+          script: |
+            adb install -r debug/app-x86_64-debug.apk
+            adb install -r androidTest/debug/app-debug-androidTest.apk
+            adb shell am instrument -w org.echoreborn.display.test/org.echoreborn.display.PepeRuntimeInstrumentation | tee pepe-runtime.txt
+            grep -q 'PEPE_RUNTIME_PASS' pepe-runtime.txt
+            ! grep -q 'PEPE_RUNTIME_FAIL' pepe-runtime.txt
+            python3 tools/android/stability_check.py
+            [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] || bash tools/android/youtube-check.sh || echo "YouTube did not play here (report only)"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulator-reports
+          path: |
+            pepe-runtime.txt
+            youtube-check/
+            stability-check/
+
+  newer-video-engine:
+    # The Android 11 emulator has a browser engine from 2020. Echo owners report version 146,
+    # so by hand this repeats the music checks on a recent one, and tries YouTube itself.
+    if: github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: emulator-apk
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          emulator-options: -no-window -gpu swiftshader_indirect -no-boot-anim -noaudio -camera-back none -camera-front none
+          disable-animations: true
+          script: |
+            adb install -r debug/app-x86_64-debug.apk
+            python3 tools/android/stability_check.py 0 songs || touch songs-failed
+            bash tools/android/youtube-check.sh || echo "YouTube did not play here (report only)"
+            test ! -e songs-failed
+
   publish:
     # Only for a deliberate release branch, and never with a throwaway certificate.
     if: startsWith(github.ref, 'refs/heads/release/v')
-    needs: build
+    needs: [build, android-11]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

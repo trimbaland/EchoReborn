@@ -4,7 +4,7 @@ Android 11 emulator sized like the Echo Show 5. Exits 1 if anything breaks.
 
 Usage: stability_check.py [random touches, default 5000]
 """
-import base64, hashlib, json, os, re, socket, struct, subprocess, sys, threading, time
+import base64, hashlib, http.server, json, os, re, socket, struct, subprocess, sys, threading, time
 
 APP = "org.echoreborn.display"
 OUT = "stability-check"
@@ -108,7 +108,7 @@ class Gemini(threading.Thread):
     def __init__(self):
         super().__init__(daemon=True)
         self.s = socket.socket(); self.s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); self.s.bind(("127.0.0.1", 8765)); self.s.listen(8)
-        self.play = None; self.heard = []; self.closed = threading.Event()
+        self.play = None; self.heard = []; self.closed = threading.Event(); Gemini.now = self
 
     def run(self):
         while True:
@@ -239,6 +239,72 @@ def clock():
     check("a timer rings at the right moment across a clock change", not early and rang, f"after {time.time() - begun:.0f} s of 15"); tap(338, 363); move(-86400); time.sleep(1)
 
 
+MEDIA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "media")
+
+
+class Clips(http.server.SimpleHTTPRequestHandler):
+    def __init__(self, *a, **k): super().__init__(*a, directory=MEDIA, **k)
+    def end_headers(self):
+        self.send_header("Access-Control-Allow-Origin", "*"); self.send_header("Access-Control-Allow-Private-Network", "true"); super().end_headers()
+    def do_OPTIONS(self): self.send_response(204); self.end_headers()
+    def log_message(self, *a): pass
+
+
+def available(): return int(re.search(r"MemAvailable:\s+(\d+)", sh("cat /proc/meminfo")).group(1)) // 1024
+
+
+def frames():
+    """What the clip itself says: frames shown, dropped and stalls since the mark."""
+    out = {"seconds": 0.0, "frames": 0, "dropped": 0, "stalls": 0, "last": ""}
+    for l in recent("-s", "chromium:V", "EchoRebornMark:V"):
+        m = re.search(r"STANDIN seconds ([\d.]+) frames (-?\d+) dropped (-?\d+) stalls (\d+) (.*?)\"", l)
+        if m: out["seconds"] += float(m.group(1)); out["frames"] += max(0, int(m.group(2))); out["dropped"] += max(0, int(m.group(3))); out["stalls"] = int(m.group(4)); out["last"] = m.group(5)
+    return out
+
+
+def picture(name):
+    """How many different colours the player area shows: a blank one has almost none."""
+    shot(name)
+    try:
+        from PIL import Image
+        im = Image.open(f"{OUT}/{name}.png").convert("RGB"); return im
+    except Exception: return None
+
+
+def colours(im, box): return len(set(im.crop(box).resize((64, 36)).getdata())) if im else -1
+
+
+def songs(minutes):
+    """A real stream with sound through the app's own player, with the Echo's memory to spare and no more."""
+    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "pillow"], check=False)
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 8124), Clips); threading.Thread(target=server.serve_forever, daemon=True).start()
+    adb("reverse", "tcp:8124", "tcp:8124"); sh("am force-stop " + APP); start("--ez reset true --es screen HOME"); time.sleep(4)
+    # Owners of this Echo report about 405 MB free with a browser-based display running, so leave that much before the video starts.
+    sh("mkdir -p /data/local/tmp/ballast; mount -t tmpfs -o size=95% tmpfs /data/local/tmp/ballast"); free = available(); take = max(0, free - 405)
+    sh(f"dd if=/dev/urandom of=/data/local/tmp/ballast/fill bs=1048576 count={take}", timeout=240); time.sleep(3); print(f"INFO  memory available {free} MB, after ballast {available()} MB", flush=True)
+    app = pid()
+    for kind in ("vp9", "h264"):
+        mark(); start(f"--es screen MUSIC --es player http://127.0.0.1:8124/stand_in_player.js --es youtube clip_{kind}{'_' * (6 - len(kind))}"); on, took = wait("state 1", 30, "EchoRebornYouTube"); time.sleep(8)
+        a = picture(f"music-{kind}"); time.sleep(1.2); b = picture("again"); f = frames(); sound = [l for l in sh("dumpsys audio").splitlines() if "state:started" in l and "USAGE_MEDIA" in l]
+        box = (40, 96, 520, 366); moving = a and b and a.crop(box).tobytes() != b.crop(box).tobytes()
+        check(f"{kind}: the clip plays, is seen and moves", on and colours(a, box) > 200 and moving, f"starts in {took:.1f} s, {colours(a, box)} colours, {f}")
+        check(f"{kind}: its sound is playing", sound and "muted false" in f["last"], (sound or ["none"])[0].strip()[:120])
+        print(f"INFO  {kind}: available {available()} MB, app {numbers()['pss_mb']} MB", flush=True)
+    mark(); start("--es screen HOME"); time.sleep(3); a = picture("home-video"); start("--es screen RECIPE"); time.sleep(3); b = picture("docked-video")
+    check("and carries on beside the clock and a recipe", colours(a, (600, 104, 912, 306)) > 200 and colours(b, (744, 104, 946, 306)) > 200 and frames()["frames"] > 30, f"{colours(a, (600, 104, 912, 306))} and {colours(b, (744, 104, 946, 306))} colours")
+    mark(); start("--ei ringIn 3"); rang, _ = wait("ringing=true", 10); time.sleep(3); hushed = frames(); tap(338, 363); time.sleep(4); back = frames()
+    check("a timer pauses the song and it carries on afterwards", rang and "paused true" in hushed["last"] and "paused false" in back["last"], f"{hushed['last'][-60:]} -> {back['last'][-60:]}")
+    Gemini.now.play = "long"; adb("reverse", "tcp:8765", "tcp:8765"); mark(); start("--es live ws://127.0.0.1:8765/"); wait("voice=LISTENING", 10); time.sleep(2.2); low = frames(); wait("voice=OFF", 25); time.sleep(3); high = frames()
+    check("it turns down while Pepe talks and up again after", "volume 15" in low["last"] and "volume 100" in high["last"], f"{low['last'][:12]} -> {high['last'][:12]}")
+    sh("input keyevent KEYCODE_HOME"); time.sleep(4); mark(); time.sleep(5); gone = frames(); start(); time.sleep(4); again = frames()
+    check("leaving the app stops it, returning carries on", gone["frames"] == 0 and again["frames"] > 20, f"{gone['frames']} then {again['frames']} frames")
+    mark(); start("--es screen MUSIC"); begun = time.time(); lows = []
+    while time.time() - begun < minutes * 60: time.sleep(10); lows.append(available())
+    f = frames(); died = log("EchoRebornRecovery") + [l for l in recent() if re.search("Renderer gone|lowmemorykiller.*(echoreborn|webview)|lmkd.*(echoreborn|webview)", l)]
+    check(f"{minutes} minutes without a break", pid() == app and not died and "paused false" in f["last"], f"{f['frames'] / max(1, f['seconds']):.0f} frames a second shown, {f['dropped']} dropped, {f['stalls']} stalls, least memory {min(lows)} MB" + (f"; {died[0][:120]}" if died else ""))
+    sh("rm -f /data/local/tmp/ballast/fill; umount /data/local/tmp/ballast"); sh("am force-stop " + APP); start("--ez reset true --es screen HOME"); time.sleep(2)
+
+
 def video():
     mark(); start("--es screen MUSIC --es youtube M7lc1UVf-VE"); up, _ = wait("started|ready|error", 40, "EchoRebornYouTube"); time.sleep(2)
     app, page = pid(), sh("pidof com.android.webview:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:0").strip()
@@ -307,7 +373,10 @@ def random_touches(video):
 def main():
     server = Gemini(); server.start()
     prepare(); opening(); time.sleep(3); base = numbers(); print("INFO  at start", base, flush=True)
-    for step in (alarms, away, recovery, clock, video, lambda: talking(server), offline, lambda: coming_and_going(base), lambda: random_touches(0), lambda: random_touches(1), overnight):
+    only = sys.argv[2] if len(sys.argv) > 2 else ""
+    if only == "songs": steps = (lambda: songs(3),)
+    else: steps = (alarms, away, recovery, clock, video, lambda: talking(server), offline, lambda: coming_and_going(base), lambda: random_touches(0), lambda: random_touches(1), lambda: songs(15 if LONG else 1), overnight)
+    for step in steps:
         try: print("INFO  seed", SEED) if step is overnight else None; step()
         except Exception as e: check(getattr(step, "__name__", "step"), False, f"the check itself failed: {e!r}")
         try: print("INFO  now", numbers(), flush=True)

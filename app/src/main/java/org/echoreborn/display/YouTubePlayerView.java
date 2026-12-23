@@ -32,6 +32,10 @@ final class YouTubePlayerView implements YouTubeSession.Player {
     /** YouTube identifies embedding apps by this address: the package name as an https origin. */
     private static final String ORIGIN = "https://org.echoreborn.display";
     private static final String TAG = "EchoRebornYouTube";
+    private static final String SCRIPT = "https://www.youtube.com/iframe_api";
+    /** The emulator check may stand in for YouTube from this device itself, never from anywhere else. */
+    private static String script = SCRIPT;
+    static void standIn(String url) { script = url.matches("http://127\\.0\\.0\\.1:\\d+/[a-z_.]+") ? url : SCRIPT; }
 
     private final Context context;
     private final FrameLayout root;
@@ -104,6 +108,7 @@ final class YouTubePlayerView implements YouTubeSession.Player {
         s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false); // playback always follows a tap or a spoken request
         s.setAllowFileAccess(false); s.setAllowContentAccess(false); s.setGeolocationEnabled(false);
+        if (!script.equals(SCRIPT)) s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         web.setBackgroundColor(0xff000000);
         web.setHorizontalScrollBarEnabled(false); web.setVerticalScrollBarEnabled(false);
         // Only plain numbers arrive through this bridge, and it can only report on playback.
@@ -167,7 +172,7 @@ final class YouTubePlayerView implements YouTubeSession.Player {
             + "if(!timer)timer=setInterval(tell,1000);}"
             + "function tell(){try{if(player.getPlayerState()==1)Echo.time(player.getCurrentTime(),player.getDuration());}catch(e){}}"
             + "function onYouTubeIframeAPIReady(){Echo.ready();}"
-            + "</script><script src='https://www.youtube.com/iframe_api' onerror='Echo.error(-1)'></script></body></html>";
+            + "</script><script src='" + script + "' onerror='Echo.error(-1)'></script></body></html>";
     }
 
     private final class Bridge {

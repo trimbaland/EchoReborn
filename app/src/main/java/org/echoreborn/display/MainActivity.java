@@ -881,6 +881,8 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
             } catch (IllegalArgumentException ignored) { }
         }
         String video = intent.getStringExtra("youtube");
+        String player = intent.getStringExtra("player");
+        if (player != null) YouTubePlayerView.standIn(player);
         if (video != null && youtube != null) youtube.playForTest(video);
         String test = intent.getStringExtra("fault");
         if ("crash".equals(test)) view.postDelayed(() -> { throw new IllegalStateException("Test crash"); }, 300);
