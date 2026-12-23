@@ -397,7 +397,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
             requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},REQUEST_WAKE_MIC);return;
         }
-        String instruction=es?"Prueba “Pepe”, “Hola Pepe” y “Oye Pepe” desde tu distancia habitual.":"Try “Pepe”, “Hey Pepe” and “Hi Pepe” from your usual distance.";
+        String instruction=es?"Di “Oye Pepe”, “Hola Pepe” o “Hey Pepe” desde tu distancia habitual. “Pepe” solo ya no lo activa.":"Say “Hey Pepe”, “Oye Pepe” or “Hola Pepe” from your usual distance. “Pepe” on its own no longer wakes it.";
         AlertDialog test=new AlertDialog.Builder(this).setTitle(es?"Probar Pepe":"Test Pepe")
             .setMessage(instruction+"\n\n"+(es?"Preparando…":"Preparing…"))
             .setNegativeButton(es?"Cerrar":"Close",(d,w)->wake.disarm()).create();

@@ -20,15 +20,22 @@ It also runs on any Android 8+ phone in landscape for testing.
 | Bilingual typed commands (timers, shopping) routed locally | Implemented, unit-tested |
 | Gemini voice assistant (EN/ES, can set timers, edit the list, play songs) | Implemented, protocol unit-tested; needs a free API key and a phone test |
 | Music | Temporary Spotify Free search hand-off, observed state and available lyrics; phone feedback failed seamless playback; real account browsing and hidden playback are P0 |
-| Recipe cook-along | Reader, TTS and temporary local transfer implemented; permanent pairing/direct share is P0, not complete |\n| Lights | Home Assistant touch control proof of concept; actual household connection, voice and Google Home without server not yet verified |\n| Weather, shared list | Not connected |
+| Recipe cook-along | Reader, TTS and temporary local transfer implemented; permanent pairing/direct share is P0, not complete |
+| Lights and plugs | Smart Life and Tapo in one list, by touch and voice, no hub; protocol-tested, needs real devices ([setup](docs/SETUP-LIGHTS.md)) |
+| Weather, shared list | Not connected |
 
 See [CHANGELOG.md](CHANGELOG.md) for exactly what has been compiled and tested.
 
-## Current product contract\n\n[Day-one acceptance criteria](docs/DAY-ONE-ACCEPTANCE.md) define the one-time pairing, in-app music, physical 1 GB memory and latency requirements. Successful Android CI is not hardware validation. See [AGENTS.md](AGENTS.md) for persistent engineering instructions.\n\n## Screens
+## Current product contract
+
+[Day-one acceptance criteria](docs/DAY-ONE-ACCEPTANCE.md) define the one-time pairing, in-app music, physical 1 GB memory and latency requirements. Successful Android CI is not hardware validation. See [AGENTS.md](AGENTS.md) for persistent engineering instructions.
+
+## Screens
 
 | | |
 |---|---|
 | ![](docs/screenshots/01-home-morning.png) | ![](docs/screenshots/01-home-night.png) |
+| ![](docs/screenshots/19-home-music-day.png) | ![](docs/screenshots/11-devices-demo-day.png) |
 | ![](docs/screenshots/03-timers-evening.png) | ![](docs/screenshots/05-new-timer-day.png) |
 | ![](docs/screenshots/06-shopping-morning.png) | ![](docs/screenshots/10-ringing-two-timers-night.png) |
 
@@ -58,7 +65,9 @@ tools/preview/render.sh                             # JDK only: renders PNG prev
 ## Docs
 
 - [Set up Gemini and Spotify](docs/SETUP-GEMINI-AND-MUSIC.md)
-- [Day-one acceptance and performance budgets](docs/DAY-ONE-ACCEPTANCE.md)\n- [Architecture](docs/ARCHITECTURE.md)
+- [Connect lights and plugs](docs/SETUP-LIGHTS.md)
+- [Day-one acceptance and performance budgets](docs/DAY-ONE-ACCEPTANCE.md)
+- [Architecture](docs/ARCHITECTURE.md)
 - [Testing and evidence](docs/TESTING.md)
 - [Hardware plan (Echo Show 5)](docs/HARDWARE.md)
 - [Integrations roadmap](docs/ROADMAP.md)

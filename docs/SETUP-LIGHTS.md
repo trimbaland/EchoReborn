@@ -1,9 +1,54 @@
-# Lighting setup and first phone test
-Day-one dependency: Home Assistant on the same trusted network. It is not installed on the display. Test on a Windows VM first (https://www.home-assistant.io/installation/windows); for daily operation move the HA backup to an always-on host.
-1. In Home Assistant, add TP-Link Smart Home (Tapo, https://www.home-assistant.io/integrations/tplink/) and Tuya (Smart Life, https://www.home-assistant.io/integrations/tuya/). Use their official account setup, no secrets in chat/GitHub. Actual model compatibility must be checked. Leave Alexa devices and routines enabled until replacement routines pass.
-2. Make room light groups/helpers as needed. This initial build lists all HA `light.*` entities, including light groups; it does NOT list generic switches, or derive areas automatically. If a plug powers a light, configure a light helper in HA instead of exposing arbitrary switches. Use clear room labels; voice tools and bilingual aliases are a later gate.
-3. Use a dedicated non-admin HA user and create a long-lived access token in its profile. Prefer HTTPS with a valid certificate. For temporary local HTTP only an explicit private IPv4 address or homeassistant.local is accepted, with a warning; the token is not encrypted on the wire. Never port-forward an unprotected HA installation.
-4. Open Echo Reborn → Lights → Connect Home Assistant, enter the base URL and token in the app. It reads actual HA states every 5 seconds when the light screen is visible, with no optimistic toggles. Only light.turn_on and light.turn_off are accepted and only for a known available light.
-5. Test one room: turn on, verify actual bulb and UI after refresh, turn off. Change light in original app, verify state update. Disable WAN if the devices support local control and test. On error verify the network, auth and HA entity. Smart Life may depend on internet.
-6. Recreate and verify existing timed routines in HA before disabling Alexa versions. No automatic routine migration in this build.
-7. Voice control is still not implemented; do not retire Alexa until it works in both languages.
+# Connect lights and plugs
+
+Open **Devices**. Smart Life and Tapo appear together in one list, and voice
+works across both: "turn on the coffee machine", "apaga la luz del salón".
+Nothing else has to be left running.
+
+## Tapo
+
+The display talks to Tapo bulbs, plugs and switches directly over your Wi-Fi.
+
+1. On your phone, in the Tapo app: **Me → Third-Party Services → Third-Party
+   Compatibility → on**. If it is already on, turn it off and on again.
+2. On the Echo: **Devices → Connect Tapo**, then your Tapo e-mail and password.
+   Both are case-sensitive.
+3. The Echo and the Tapo devices must be on the same Wi-Fi network.
+
+The password is turned into a one-way hash and discarded. The hash is encrypted
+on the device. **Manage → Tapo → Look for new devices** finds later additions.
+
+If a device is reported as locked, step 1 has not reached it yet. If the whole
+search finds nothing, check that the router does not isolate Wi-Fi devices from
+each other (often called AP, client or guest isolation).
+
+Not covered: power strips, hubs, sensors and cameras.
+
+## Smart Life
+
+Smart Life has no direct local login, so it needs a free Tuya developer project.
+
+1. At iot.tuya.com create a Cloud project for **Smart Home** in the data centre
+   your account uses, then **Devices → Link App Account** and scan the QR code
+   with the Smart Life app.
+2. On the Echo: **Devices → Connect Smart Life**, choose the same data centre,
+   and enter the Access ID, linked UID and Access Secret.
+
+The free Tuya service is a trial that has to be extended from time to time under
+**Cloud → Cloud Services → IoT Core**. When it lapses every request fails and
+Devices shows "Check the connection and Tuya access"; Tapo keeps working.
+
+Bulbs, strips, sockets, power strips and wall switches are listed. Each outlet
+of a multi-socket is shown separately.
+
+## Home Assistant (optional)
+
+**Manage → Home Assistant** still accepts a local address and a long-lived token
+for a non-admin user. Its lights join the same list.
+
+## Behaviour worth knowing
+
+- A tile says "Turning on…" until the device itself reports the new state.
+- If two devices share a name, the app is added in brackets.
+- Asking for a *light* never switches a plug whose name is not a light, so
+  "garage light" cannot turn off "Garage fridge".
+- One app being offline does not hide the devices from the other.

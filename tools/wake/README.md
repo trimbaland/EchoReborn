@@ -1,8 +1,74 @@
-# Pepe engineering experiment
-Uses the openWakeWord v0.5.1 melspectrogram and speech embedding models (Apache-2.0 project; Google pretrained speech embedding described in the source). Models are fetched from the official release, with TensorFlow Lite 2.14 CPU interpreter. The compact logistic head uses only the last eight 96-feature vectors. Models and head are generated/fetched by CI; no household audio or credentials are used. Piper voice models at pinned revision are build-time-only, not distributed in the APK; voice model licenses are in their model cards. Real short-word negatives come from Google's mini speech commands (CC BY 4.0). Held-out voices are synthetic and cannot demonstrate real-world recall. 
-Each 80ms frame adds 1280 new samples, 480 overlap, 8 mel frames and one embedding. Require two consecutive scores above the calibrated threshold. The microphone test exposes RMS and confidence without sending data to the cloud. Low/balanced/high sensitivity trade misses for false positives. Do not claim ambient kitchen accuracy until measured on the actual Echo. Maintain 5 MiB APK gate, measure process PSS and CPU separately.
+# Pepe wake word
 
-First CI model gate: 49/54 held-out generated positives and 8/162 negative clips activated at balanced threshold 0.87. This is an early prototype, not a production false-trigger rate. Combined ARM APK was 5,781,935 bytes, so use single-ABI APKs to preserve the per-device 5 MiB cap.
+Wakes on a greeting followed by the name: **"Oye Pepe", "Hey Pepe", "Hola Pepe"**.
+"Pepe" alone no longer wakes the display. Two short syllables are too close to
+*papá*, *bebé*, *paper* and *pepper* to separate reliably: even when trained as
+a target, it was heard less than half the time.
 
-## 0.3.9 Android allocation fix
-The exact shipped v0.3.8 head (41/54 held-out synthetic positives; 8/162 held-out negatives) is pinned in model/head.bin, not regenerated. prepare_pepe.py fetches the two original feature models with SHA-256 checks, patches only the mel default input shape from [1,1] to [1,1760], compares the fixed graph with the dynamically resized training graph over 48 frames and produces a test-only reference PCM asset. Java Android eagerly allocates before resizeInput, unlike Python; see openWakeWord issue #223. The reference instrumentation test exercises the packaged models on the Android TensorFlow Lite native runtime and checks scores against the Python oracle. No samples from the household or account secrets are included.
+Audio stays on the device. Each 80 ms frame goes through openWakeWord's
+pretrained mel and speech-embedding models (Apache-2.0), then through a small
+head trained here (`model/head.bin`, 60 KB, read by `WakeHead.java`, about
+0.04 ms per frame on a desktop). Two consecutive frames above the threshold wake it.
+
+## Results
+
+Old = the 0.3.8–0.5.0 head at Balanced. New = this head at Balanced. Both heard
+exactly the same audio, using voices and sentences neither was trained on.
+
+| Heard "Oye/Hey/Hola Pepe" | Old English | Old Spanish | New English | New Spanish |
+|---|---|---|---|---|
+| Close, quiet | 71% | 66% | 100% | 100% |
+| Across the kitchen | 43% | 54% | 92% | 97% |
+| Music playing | 43% | 50% | 92% | 83% |
+| Tap or washing machine running | 28% | 14% | 71% | 58% |
+
+| False wakes per hour of non-stop speech | Old | New |
+|---|---|---|
+| Kitchen talk with lookalike words (0.6 h) | 327 | 3 |
+| News and book sentences (1.3 h) | 399 | 3 |
+| Real human recordings of other words (0.9 h) | 32 | 0 |
+| Household noise (0.6 h) | 20 | 0 |
+
+English n = 69 and Spanish n = 48 per condition.
+
+**What this does not show.** Every "Oye Pepe" above is a computer voice in a
+simulated room; Spanish rests on only two held-out voices. No recording from the
+Echo's microphone or from the household has been used. Treat the figures as a
+comparison between models, not a promise about the kitchen. Field check:
+**Settings → Pepe → Set up → Test microphone and Pepe**.
+
+## Data
+
+53 hours after mixing: about 18,000 wake-phrase clips from over 1,000 synthetic
+speakers, 8,700 lookalike phrases, continuous English and Spanish speech, 3,700
+real human recordings, 2,000 real household sounds, and simple generated music.
+Clips are varied by distance, echo, microphone colour, speed, pitch and noise.
+
+Sources: Piper and Kokoro voices; Brown, webtext and CoNLL-2002 text via NLTK;
+ESC-50 sounds (CC BY-NC 3.0, so this head is for personal, non-commercial use);
+Mycroft Precise community data; Picovoice wake-word benchmark. None of the audio
+is included in the app or the repository.
+
+## Retraining
+
+Needs about 8 GB of memory and three hours on two CPU cores.
+
+```bash
+pip install piper-tts kokoro-onnx onnxruntime soundfile scipy "jax[cpu]"
+cd tools/wake/train && bash fetch.sh
+for s in 0 1; do python3 generate.py $s; python3 generate_talk.py $s; python3 blend_voices.py $s 420; python3 prepare.py $s; done
+python3 - <<'PY'
+import pickle; from train import *
+D=Data(*load()); p=train(D,seed=1); show(*evaluate(p,D)); pickle.dump(p,open("/tmp/wake/pepe.pkl","wb"))
+PY
+python3 export.py /tmp/wake/pepe.pkl 0.95 0.80 0.50 ../model/head.bin
+```
+
+These are the scripts used for the shipped head, tidied afterwards and not rerun
+end to end; training is random, so check the results before shipping a new head.
+
+Then update `HEAD_SHA` in `prepare_pepe.py`. The cloud build repeats the Python
+calculation and compares it with the app's Java on an Android 11 emulator.
+
+`prepare_pepe.py` also changes the mel model's default input shape from [1,1] to
+[1,1760], because Android allocates before it can be resized (openWakeWord issue 223).

@@ -1,5 +1,17 @@
-## 0.4.1
-## 0.4.2
+# Changelog
+
+## 0.5.0 — simpler, one device list, polite exits (unreleased)
+- **Dismissal:** ordinary goodbyes close Pepe in English and Spanish ("thanks", "vale, gracias", "that's all", "déjalo"), after a 0.7 s pause so "thanks, and set a timer" is still heard. "Stop", "ok" and "no" count once Pepe has answered. Gemini can close the conversation itself with a new `end_conversation` tool, including when the speech it hears is not meant for it.
+- Finished commands (timers, devices, music, volume, brightness) close after the spoken confirmation instead of holding an 8-second microphone. Questions, lists, lookups and failed commands still get the follow-up window, now capped at 10 seconds.
+- Tapping anywhere closes the overlay; nothing underneath is pressed.
+- **Devices:** Smart Life, Tapo and Home Assistant appear together. Previously connecting Smart Life replaced everything else. Smart plugs, power strips and wall switches are listed as well as lights.
+- New direct Tapo connection over home Wi-Fi (KLAP v2) with discovery; no hub, server, cloud call or dependency. Stores a one-way account hash, never the password. Verified against a simulated device using python-kasa's own encryption; not yet against a real bulb or plug.
+- Voice: `set_device` and `list_devices`; an unknown name returns the real names so Gemini can match across languages. A request for a light never switches an unrelated plug.
+- **Wake word:** retrained from scratch, and now wakes on "Oye Pepe", "Hey Pepe" or "Hola Pepe" rather than "Pepe" alone. On held-out synthetic voices across a simulated kitchen it was heard 92% (English) and 97% (Spanish) of the time, up from 43% and 54%; false wakes fell from over 300 to about 3 per hour of non-stop speech. No real household or Echo-microphone recording has been tested. Details in tools/wake/README.md.
+- **Home:** five destinations (Music, Devices, Ask, Timers, Kitchen) instead of nine buttons. What is playing appears on the clock with pause and skip; weather stays one tap away. The shopping list and recipe share Kitchen. Volume, brightness and settings sit behind one icon.
+- Settings shows the installed version; it had said 0.3.7 since that release.
+- Build: optional permanent signing through repository secrets, and publishing on version tags only. Both inactive until the owner sets them up.
+## 0.4.1 and 0.4.2
 - Voice playlists, genre and mood playback; library search includes playlists.
 - Quick Controls: local media volume and persistent automatic/manual brightness; bilingual voice tools.
 - Light-sensor feedback when reported, schedule fallback otherwise; no new runtime dependencies.

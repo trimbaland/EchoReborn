@@ -1,4 +1,4 @@
-"""Reproduce the delivered v0.3.8 classifier, fix Android's eager tensor allocation.
+"""Package the pinned Pepe wake model and fix Android's eager tensor allocation.
 
 Model weights and preprocessing are unchanged. The upstream mel model has a
 dynamic input signature but default shape [1,1]. Android's Java interpreter
@@ -20,7 +20,7 @@ TEST.mkdir(parents=True, exist_ok=True)
 BASE = "https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/"
 MEL_SHA = "96fa0adccb6e8cf95cb14465409a1a2898ee4a96a85bb9ed3c7eb0e68bf163e8"
 EMBED_SHA = "c0aea21eb84a4ce90a08c870da41b7a7173b45269e6a3207c71d67c40f3a59d8"
-HEAD_SHA = "4ebeafd923153f196714ebf4807c405c1a052ce8fa279c327b1331fd801b5e21"
+HEAD_SHA = "f4136d1f19559ef54650ca5292c1a8b1ba12f581f51b862783f939f351bd5da5"
 
 def digest(data): return hashlib.sha256(data).hexdigest()
 
@@ -69,7 +69,7 @@ def invoke(interpreter, value):
 original = fetch("melspectrogram.tflite", MEL_SHA)
 embed_bytes = fetch("embedding_model.tflite", EMBED_SHA)
 head = Path("tools/wake/model/head.bin").read_bytes()
-assert digest(head) == HEAD_SHA and head[:4] == b"PEP1" and len(head)==3084
+assert digest(head) == HEAD_SHA and head[:4] == b"PEP2"
 (OUT/"head.bin").write_bytes(head)
 shutil.copyfile("tools/wake/model/validation.txt", OUT/"validation.txt")
 # Reproduce Java eager-allocation with original default.
@@ -100,9 +100,18 @@ samples=np.arange(48*1280,dtype=np.float64)/16000
 pcm=(9000*np.sin(2*np.pi*173*samples)*np.sin(np.pi*samples/3)**2+
     3400*np.sin(2*np.pi*811*samples)+rng.normal(0,500,len(samples))).astype("<i2")
 pcm[:1280*4]=0;pcm[1280*42:]=0
-history=np.ones((76,32),np.float32);features=np.zeros((8,96),np.float32);prev=np.zeros(480,np.float32)
-threshold,intercept=struct.unpack_from("<ff",head,4)
-weights=np.frombuffer(head,dtype="<f4",offset=12)
+history=np.ones((76,32),np.float32);prev=np.zeros(480,np.float32)
+# PEP2: frames, inner, hidden, three thresholds, then the weights in reading order.
+N,IN,HID=struct.unpack_from("<iii",head,4)
+flat=np.frombuffer(head,dtype="<f4",offset=28).astype(np.float64);at=0
+def take(*shape):
+    global at
+    n=int(np.prod(shape));at+=n
+    return flat[at-n:at].reshape(shape)
+mean,scale,frame_w,frame_b=take(96),take(96),take(96,IN),take(IN)
+hidden_w,hidden_b,out_w,out_b=take(N*IN,HID),take(HID),take(HID),take(1)[0]
+assert at==len(flat)
+summaries=np.zeros((N,IN))
 scores=[]
 for i in range(0,len(pcm),1280):
     frame=pcm[i:i+1280].astype(np.float32)
@@ -113,8 +122,8 @@ for i in range(0,len(pcm),1280):
     history=np.concatenate((history[8:],actual.reshape(8,32)/10+2));prev=frame[-480:]
     v=invoke(embed,history[None,:,:,None]).reshape(1,96)
     assert np.all(np.isfinite(v))
-    features=np.concatenate((features[1:],v))
-    z=float(np.dot(features.flatten().astype(np.float64),weights.astype(np.float64)))+intercept
+    summaries=np.concatenate((summaries[1:],np.maximum(0,((v-mean)*scale)@frame_w+frame_b)))
+    z=float(np.maximum(0,summaries.flatten()@hidden_w+hidden_b)@out_w+out_b)
     scores.append(1/(1+np.exp(-z)))
 assert np.all(np.isfinite(scores))
 with (TEST/"pepe-reference.bin").open("wb") as f:

@@ -1,1 +1,2 @@
-Holdout synthetic positive clips: 54, recall 75.9%; negative clips: 162, triggered 4.9%. No real positive or far-field validation.
+Pepe wake head PEP2, 23 December 2026. Held-out synthetic voices; simulated rooms; no real "Oye Pepe" recordings.
+Thresholds: low 0.95, balanced 0.80, high 0.50. See tools/wake/README.md.

@@ -1,6 +1,7 @@
 package org.echoreborn.display;
 
 import android.content.Context;
+import org.echoreborn.display.core.wake.WakeHead;
 import org.tensorflow.lite.Interpreter;
 import java.io.IOException;
 import java.io.InputStream;
@@ -8,13 +9,14 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Arrays;
 
-/** Local experimental keyword classifier; pretrained openWakeWord speech embeddings. */
+/** Local wake detector: pretrained openWakeWord speech embeddings, then a small head trained for "Oye/Hey/Hola Pepe". */
 final class PepeDetector implements AutoCloseable {
     static final int RATE=16000, FRAME=1280;
     private final Interpreter mel,embed;
     private final ByteBuffer audio=buffer(1760), mels=buffer(8*32), window=buffer(76*32), embedding=buffer(96);
-    private final float[] previous=new float[480], history=new float[76*32], features=new float[8*96], weights=new float[8*96];
-    private final float intercept, threshold;
+    private final float[] previous=new float[480], history=new float[76*32], latest=new float[WakeHead.SIZE];
+    private final WakeHead head;
+    private final float threshold;
     private int frames, consecutive;
     private float[] warmHistory, warmFeatures;
     private float score;
@@ -29,11 +31,8 @@ final class PepeDetector implements AutoCloseable {
         }
     }
     PepeDetector(Context c,int sensitivity) throws IOException {
-        ByteBuffer head=asset(c,"head.bin").order(ByteOrder.LITTLE_ENDIAN);
-        if(head.remaining()!=12+weights.length*4||head.get()!='P'||head.get()!='E'||head.get()!='P'||head.get()!='1')
-            throw new IOException("Invalid wake model");
-        float calibrated=head.getFloat();intercept=head.getFloat();for(int i=0;i<weights.length;i++)weights[i]=head.getFloat();
-        threshold=Math.max(.25f,Math.min(.995f,calibrated+(sensitivity==0?.10f:sensitivity==2?-.12f:0)));
+        ByteBuffer file=asset(c,"head.bin");byte[] raw=new byte[file.remaining()];file.get(raw);
+        head=new WakeHead(raw);threshold=head.threshold(sensitivity);
         Interpreter.Options options=new Interpreter.Options().setNumThreads(1);
         Interpreter a=null,b=null;
         try{
@@ -62,25 +61,23 @@ final class PepeDetector implements AutoCloseable {
         for(int i=68*32;i<history.length;i++)history[i]=mels.getFloat()/10+2;
         window.clear();for(float x:history)window.putFloat(x);
         window.rewind();embedding.clear();embed.run(window,embedding);embedding.rewind();
-        System.arraycopy(features,96,features,0,features.length-96);
-        for(int i=features.length-96;i<features.length;i++)features[i]=embedding.getFloat();
-        double z=intercept;for(int i=0;i<features.length;i++)z+=features[i]*weights[i];
-        score=(float)(1/(1+Math.exp(-z)));
-        if(++frames<10){consecutive=0;return false;}
+        for(int i=0;i<latest.length;i++)latest[i]=embedding.getFloat();
+        score=head.accept(latest);
+        if(++frames<head.frames+2){consecutive=0;return false;}
         if(score>=threshold)consecutive++;else consecutive=0;
         return consecutive==2;
     }
     /** Precompute neutral history once, then reset without a cold 800ms recognition gap. */
     void resetForWake(){
         if(warmHistory==null){
-            Arrays.fill(previous,0);Arrays.fill(history,1);Arrays.fill(features,0);frames=consecutive=0;
+            Arrays.fill(previous,0);Arrays.fill(history,1);frames=consecutive=0;
             short[] silence=new short[FRAME];
-            for(int i=0;i<24;i++)accept(silence);
-            warmHistory=history.clone();warmFeatures=features.clone();
+            for(int i=0;i<head.frames+10;i++)accept(silence);
+            warmHistory=history.clone();warmFeatures=head.snapshot();
         }
         Arrays.fill(previous,0);System.arraycopy(warmHistory,0,history,0,history.length);
-        System.arraycopy(warmFeatures,0,features,0,features.length);
-        frames=10;consecutive=0;score=0;
+        head.restore(warmFeatures);
+        frames=head.frames+2;consecutive=0;score=0;
     }
     float score(){return score;}
     float threshold(){return threshold;}
