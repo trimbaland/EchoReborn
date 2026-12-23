@@ -42,6 +42,7 @@ public final class Radio {
         public Station(String id, String name, String country, String url, int popularity) {
             this.id = id; this.name = name; this.country = country; this.url = url; this.popularity = popularity;
         }
+        Station as(String called) { return new Station(id, called, country, url, popularity); }
         boolean same(Station o) { return o != null && key(name).equals(key(o.name)); }
     }
 
@@ -64,10 +65,12 @@ public final class Radio {
     private final List<Station> recent;
     private final Set<String> holds = new HashSet<>();
     private List<Station> results = Collections.emptyList();
+    /** Other addresses for the station just chosen, for when the first turns out to be dead. */
+    private List<Station> spare = new ArrayList<>();
     private String resultsFor = "";
     private Station station;
     private Problem problem = Problem.NONE;
-    private boolean on, sounding, ducked, disposed;
+    private boolean heard, on, sounding, ducked, disposed;
     private int number, work, attempts;
     private long openedAt = -1, retryAt = -1, lostAt = -1;
     private volatile String host = "";
@@ -157,8 +160,9 @@ public final class Radio {
     }
     private void open(Station s) {
         ++work;
+        if (!s.same(station)) spare = new ArrayList<>();
         starting.run();
-        station = s; on = true; problem = Problem.NONE; attempts = 0; lostAt = -1;
+        station = s; on = true; heard = false; problem = Problem.NONE; attempts = 0; lostAt = -1;
         if (holds.isEmpty()) connect(); else shut();
         changed.run();
     }
@@ -169,7 +173,7 @@ public final class Radio {
 
     public void onPlaying(int n) {
         if (n != number || !on) return;
-        sounding = true; attempts = 0; openedAt = lostAt = -1; problem = Problem.NONE;
+        sounding = heard = true; attempts = 0; openedAt = lostAt = -1; problem = Problem.NONE;
         player.volume(ducked ? 15 : 100);
         changed.run();
     }
@@ -178,6 +182,12 @@ public final class Radio {
         if (n != number || !on) return;
         shut();
         long now = clock.getAsLong();
+        // Never heard since it was chosen: the directory often has the same station at another address.
+        if (!heard && !spare.isEmpty()) {
+            Station next = spare.remove(0);
+            for (int i = 0; i < recent.size(); i++) if (recent.get(i).same(station)) recent.set(i, next);
+            station = next; save.accept(encode()); retryAt = now; changed.run(); return;
+        }
         if (lostAt < 0) lostAt = now;
         if (now - lostAt >= GIVE_UP_MS) { on = false; problem = Problem.SILENT; }
         else { retryAt = now + RETRY_MS[Math.min(attempts++, RETRY_MS.length - 1)]; if (attempts > 2) problem = Problem.SILENT; }
@@ -210,8 +220,18 @@ public final class Radio {
             main.execute(() -> {
                 if (job != work || disposed) return;
                 problem = p;
-                if (p == Problem.NONE && play) { Station best = best(list, name); if (best != null) { begin(best); return; } problem = Problem.NOT_FOUND; }
-                if (p != Problem.OFFLINE) { results = list; resultsFor = name.trim(); }
+                List<Station> ranked = once(list);
+                if (p == Problem.NONE && play) {
+                    Station best = best(ranked, name);
+                    if (best != null) {
+                        String called = tidy(best.name, name);
+                        List<Station> others = new ArrayList<>();
+                        for (Station x : list) if (x != best && x.same(best) && x.country.equals(best.country) && !x.url.equals(best.url) && others.size() < 4) others.add(x.as(called));
+                        begin(best.as(called)); spare = others; return;
+                    }
+                    problem = Problem.NOT_FOUND;
+                }
+                if (p != Problem.OFFLINE) { results = ranked; resultsFor = name.trim(); }
                 changed.run();
             });
         });
@@ -261,7 +281,7 @@ public final class Radio {
     }
     private static String text(Object o, String field) { Object v = Json.path(o, field); return v instanceof String ? ((String) v).trim() : ""; }
 
-    /** Closest name first, then Spain and the UK, then whichever is listened to most. The same station listed twice is shown once. */
+    /** Closest name first, then Spain and the UK, then whichever is listened to most. */
     static List<Station> rank(List<Station> found, String asked, boolean spainFirst) {
         List<Station> out = new ArrayList<>(found);
         out.sort((a, b) -> {
@@ -269,9 +289,17 @@ public final class Radio {
             if (c == 0) c = Integer.compare(home(a.country, spainFirst), home(b.country, spainFirst));
             return c != 0 ? c : Integer.compare(b.popularity, a.popularity);
         });
+        return out;
+    }
+    private static List<Station> once(List<Station> all) {
         List<Station> once = new ArrayList<>();
-        for (Station s : out) if (once.stream().noneMatch(s::same)) once.add(s);
-        return once.size() > 20 ? new ArrayList<>(once.subList(0, 20)) : once;
+        for (Station s : all) if (once.size() < 20 && once.stream().noneMatch(s::same)) once.add(s);
+        return once;
+    }
+    /** The directory's own spelling varies ("cadena ser"); a well-known station keeps the name on its button. */
+    private static String tidy(String found, String asked) {
+        for (String[][] list : new String[][][]{SPAIN, UK}) for (String[] s : list) if (key(s[0]).equals(key(found)) || key(s[0]).equals(key(asked)) && closeness(found, asked) <= 2) return s[0];
+        return found;
     }
     /** Something is only started unasked when every word asked for is in its name. */
     static Station best(List<Station> ranked, String asked) { return ranked.isEmpty() || closeness(ranked.get(0).name, asked) > 2 ? null : ranked.get(0); }

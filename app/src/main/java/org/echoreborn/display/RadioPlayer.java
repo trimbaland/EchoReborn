@@ -56,7 +56,7 @@ final class RadioPlayer implements Radio.Player {
         player.post(() -> {
             release();
             if (number != wanted) return;
-            Log.i(TAG, "opening " + number + " " + Uri.parse(url).getHost());
+            Log.i(TAG, "opening " + number + " " + Uri.parse(url).getHost() + " " + Uri.parse(url).getPath());
             MediaPlayer m = new MediaPlayer();
             current = m;
             Runnable dry = () -> lost(m, number, "ran dry");
@@ -72,7 +72,7 @@ final class RadioPlayer implements Radio.Player {
                 m.setOnErrorListener((x, what, extra) -> { lost(m, number, "error " + what + "/" + extra); return true; });
                 m.setOnCompletionListener(x -> lost(m, number, "ended"));
                 m.setOnInfoListener((x, what, extra) -> {
-                    if (what == MediaPlayer.MEDIA_INFO_BUFFERING_START) { player.removeCallbacks(dry, m); player.postDelayed(dry, m, DRY_MS); }
+                    if (what == MediaPlayer.MEDIA_INFO_BUFFERING_START) { player.removeCallbacks(dry, m); player.postAtTime(dry, m, android.os.SystemClock.uptimeMillis() + DRY_MS); }
                     if (what == MediaPlayer.MEDIA_INFO_BUFFERING_END) player.removeCallbacks(dry, m);
                     return false;
                 });

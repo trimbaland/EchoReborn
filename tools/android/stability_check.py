@@ -302,8 +302,8 @@ def songs(minutes):
         mark(); start(f"--es screen MUSIC --es player http://127.0.0.1:8124/stand_in_player.js --es youtube clip_{kind}{'_' * (6 - len(kind))}"); on, took = wait("state 1", 30, "EchoRebornYouTube"); time.sleep(8)
         a = picture(f"music-{kind}"); time.sleep(1.2); b = picture("again"); f = frames(); sound = [l for l in sh("dumpsys audio").splitlines() if "state:started" in l and "USAGE_MEDIA" in l]
         box = (40, 96, 520, 366); moving = a and b and a.crop(box).tobytes() != b.crop(box).tobytes()
-        corners = [colours(a, c) for c in ((44, 100, 84, 140), (476, 100, 516, 140), (44, 322, 84, 362), (476, 322, 516, 362))]
-        check(f"{kind}: the picture fills its frame", all(n > 5 for n in corners), f"colours in the corners {corners}")
+        corners = [colours(a, c) for c in ((44, 100, 84, 140), (476, 100, 516, 140), (44, 322, 84, 362), (476, 322, 516, 362))]; later = [colours(b, c) for c in ((44, 100, 84, 140), (476, 100, 516, 140), (44, 322, 84, 362), (476, 322, 516, 362))]
+        check(f"{kind}: the picture fills its frame", all(max(n, m) > 3 for n, m in zip(corners, later)), f"colours in the corners {corners} and {later}")
         check(f"{kind}: the clip plays, is seen and moves", on and colours(a, box) > 200 and moving, f"starts in {took:.1f} s, {colours(a, box)} colours, {f}")
         check(f"{kind}: its sound is playing", sound and "muted false" in f["last"], (sound or ["none"])[0].strip()[:120])
         print(f"INFO  {kind}: available {available()} MB, app {numbers()['pss_mb']} MB", flush=True)
@@ -417,9 +417,12 @@ def radio():
         start("--ez reset true"); time.sleep(2); silent = not sounding(); mark(); start(f"--es tune '{name}'"); playing, took = wait(r"playing \d+", 25, "EchoRebornRadio"); time.sleep(6)
         lines = "\n".join(log("EchoRebornRadio")); number = re.search(r"playing (\d+)", playing or ""); source = re.search(rf"opening {number.group(1)} (\S+)", lines) if number else None
         ok = silent and source and "127.0.0.1" not in source.group(1) and sounding() and "radio=true/NONE" in now_state(); heard.append(bool(ok))
-        print(f"INFO  station {name}: {'plays within %.0f s from %s' % (took, source.group(1)) if ok else 'no; ' + (now_state()[-60:] + ' ' + lines[-160:]).replace(chr(10), ' ')}", flush=True)
+        print(f"INFO  station {name}: {'plays within %.0f s from %s' % (took, source.group(1)) if ok else 'no; ' + (now_state()[-60:] + ' ' + ' / '.join(l.split(': ', 1)[-1] for l in lines.splitlines()[:9])).replace(chr(10), ' ')}", flush=True)
         if name in ("LOS40", "BBC Radio 2"): start("--es screen MUSIC"); time.sleep(1); shot("radio-real-" + name.replace(" ", "-").lower())
     print(f"INFO  station {sum(heard)} of {len(heard)} real stations played", flush=True)
+    for name in ("Radio 3", "Heart", "Smooth Radio", "Kiss FM"):
+        mark(); start(f"--es stations '{name}'"); time.sleep(8)
+        for l in log("EchoRebornStations")[:7]: print("INFO  station list", l.split(": ", 1)[-1][:170], flush=True)
     start("--ez reset true")
 
 

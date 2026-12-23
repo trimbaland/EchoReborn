@@ -1007,6 +1007,11 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         if (station != null) ui.music().playStation(new org.echoreborn.display.core.music.Radio.Station("", "Test station", "GB", station, 0));
         String tuned = intent.getStringExtra("tune");
         if (tuned != null) ui.music().playRadio(tuned);
+        String stations = intent.getStringExtra("stations");
+        if (stations != null) {
+            radio.radio().search(stations);
+            view.postDelayed(() -> { for (org.echoreborn.display.core.music.Radio.Station x : radio.radio().results()) android.util.Log.i("EchoRebornStations", stations + ": " + x.name + " | " + x.country + " | " + x.popularity + " | " + x.url); }, 6000);
+        }
         String phone = intent.getStringExtra("phone");
         // The code would normally be scanned; only a debug build says it aloud.
         if (phone != null) { ui.showPhone(phone); android.util.Log.i("EchoRebornPhone", phonePage == null ? "closed" : phonePage.link); }

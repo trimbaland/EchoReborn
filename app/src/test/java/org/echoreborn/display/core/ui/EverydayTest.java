@@ -90,6 +90,13 @@ public class EverydayTest {
         offline = true; tap("LOS40"); sees("Can't reach the station directory");
         assertEquals("tries more than one server", true, asked.stream().filter(u -> u.contains("LOS40")).count() >= 2);
     }
+    @Test public void aDeadAddressGivesWayToAnotherForTheSameStation() {
+        directory = Json.a(station("heart", "GB", "http://dead/1", 900), station("Heart", "GB", "http://dead/2", 800), station("HEART", "US", "http://other/1", 700), station("Heart", "GB", "http://good/1", 10), station("Heart 80s", "GB", "http://wrong/1", 9999));
+        call("play_radio", "station", "Heart"); assertTrue(last().endsWith("dead/1")); assertEquals("the name on the button, not the directory's", "Heart", radio.station().name);
+        radio.onLost(number()); draw(); assertTrue(last().endsWith("dead/2")); radio.onLost(number()); draw(); assertTrue(last().endsWith("good/1")); radio.onPlaying(number());
+        radio.onLost(number()); sleep(600); assertTrue("once heard, it is worth waiting for", last().endsWith("good/1"));
+        offline = true; fresh(); radio.play(radio.stations().get(0)); assertTrue("and the good address is what is remembered", last().endsWith("good/1"));
+    }
     @Test public void unusableEntriesAreDropped() {
         List<Radio.Station> s = Radio.parse(Json.a(station("Good", "ES", "https://a/x", 1), station("Bad codec", "ES", "https://a/y", 1, "codec", "FLV"), station("Down", "ES", "https://a/z", 1, "lastcheckok", 0),
                 station("Odd address", "ES", "javascript:alert(1)", 1), station("", "ES", "https://a/q", 1), station("  Spaced \n name ", "ES", "https://a/w", 1, "codec", "AAC+"), "junk", null));
