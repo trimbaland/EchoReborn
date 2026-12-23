@@ -71,7 +71,9 @@ The Echo's own microphone and speaker, a few centimetres apart, are the real tes
 
 ## Radio, with real broadcasters
 
-On 23 December 2026 all eighteen buttons played, on Android 11 and Android 15.
+On 23 December 2026 all eighteen names played something, on Android 11 and Android 15.
+"Radio 3" reached BBC Radio 3, because the emulator is not on Spanish time, so RNE
+Radio 3 is unproven. The stations were asked for by name rather than tapped.
 
 Radio is the one kind of music the build machine can truly play. Each emulator
 run looks up eighteen well-known stations in the real directory and plays them, and

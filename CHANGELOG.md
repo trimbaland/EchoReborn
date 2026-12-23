@@ -15,7 +15,7 @@
 - Settings are in four tabs.
 - The one-recipe-only, unencrypted phone page of earlier versions is gone.
 
-**Checked by** 267 unit tests including 90,000 random interface steps, a real browser against the phone page, a barcode reader against every size of code, and the app itself on an Android 11 emulator. The alarm chime was tested against the wake word with synthetic voices only. All eighteen station buttons played from the real broadcasters there. Not on the Echo. See docs/TESTING.md.
+**Checked by** 267 unit tests including 90,000 random interface steps, a real browser against the phone page, a barcode reader against every size of code, and the app itself on an Android 11 emulator. The alarm chime was tested against the wake word with synthetic voices only. Seventeen of the eighteen stations with buttons were heard from the real broadcasters there; asked for by name, "Radio 3" reached the BBC's, so RNE Radio 3 has not been heard yet. Not on the Echo. See docs/TESTING.md.
 
 **Known**
 - COPE took 40 seconds to start the first time, because the directory lists dead addresses before a working one. The address that works is remembered.
