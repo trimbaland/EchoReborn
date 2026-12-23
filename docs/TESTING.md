@@ -122,9 +122,9 @@ browser-based display running.
 | Checked | Android 11, engine 83 | Android 15, engine 124 |
 |---|---|---|
 | VP9 and H.264 play with sound, seen on Music, Home and beside a recipe | 30 frames a second | 30 frames a second |
-| Three minutes (one on Android 11) with about 400 MB free | 2 frames dropped | none dropped |
+| Playing on with about 400 MB free | 15 minutes, 2 frames dropped | 3 minutes, none dropped |
 | Timer pauses it and it carries on; quieter while Pepe talks; stops when the app is left | Yes | Yes |
-| Memory squeezed further while playing | Being measured | Still 30 frames a second with 70 MB free |
+| Memory squeezed further while playing | Still 30 frames a second with 98 MB free | Still 30 frames a second with 70 MB free |
 
 This proves the app's side. It does not prove YouTube's own script, which uses more
 memory than the stand-in, adverts, or the Echo's slower processor and its video
