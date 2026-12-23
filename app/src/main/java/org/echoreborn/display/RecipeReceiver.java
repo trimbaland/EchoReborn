@@ -76,19 +76,19 @@ final class RecipeReceiver implements AutoCloseable {
         InputStream in=socket.getInputStream();OutputStream out=socket.getOutputStream();
         String request=line(in,1024);if(request==null)return;
         String[] parts=request.split(" ");if(parts.length!=3)return;
-        int length=-1;boolean form=false,transferEncoding=false;String header;
+        int length=-1;boolean encoded=false,transferEncoding=false;String header;
         int headers=0;
         while((header=line(in,2048))!=null&&!header.isEmpty()){
             if(++headers>30)return;
             int colon=header.indexOf(':');if(colon<1)return;
             String key=header.substring(0,colon).trim().toLowerCase(Locale.ROOT),value=header.substring(colon+1).trim();
             if(key.equals("content-length")){if(length>=0)return;try{length=Integer.parseInt(value);}catch(NumberFormatException e){return;}}
-            if(key.equals("content-type"))form=value.toLowerCase(Locale.ROOT).startsWith("application/x-www-form-urlencoded");
+            if(key.equals("content-type"))encoded=value.toLowerCase(Locale.ROOT).startsWith("application/x-www-form-urlencoded");
             if(key.equals("transfer-encoding"))transferEncoding=true;
         }
         if(!parts[1].equals("/")||transferEncoding){reply(out,404,"Not found");return;}
         if(parts[0].equals("GET")){reply(out,200,form);return;}
-        if(!parts[0].equals("POST")||!form||length<1||length>180000){reply(out,400,"Invalid request");return;}
+        if(!parts[0].equals("POST")||!encoded||length<1||length>180000){reply(out,400,"Invalid request");return;}
         byte[] body=new byte[length];int at=0;
         while(at<length){if(android.os.SystemClock.elapsedRealtime()>=deadline)return;int n=in.read(body,at,length-at);if(n<0)return;at+=n;}
         Map<String,String> fields=new HashMap<>();
