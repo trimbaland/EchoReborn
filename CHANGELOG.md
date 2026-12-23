@@ -2,7 +2,7 @@
 
 ## 0.7.0 — everyday use (unreleased)
 **New**
-- **Live radio.** Free, no key or account, sound only. "Play Radio 2", "pon Los 40", or Music → Live radio. Stations played are remembered and work without the directory. A dropped station is retried for 15 minutes; alarms silence it and Pepe turns it down. A song replaces the radio and the other way round, so only one uses memory.
+- **Live radio.** Free, no key or account, sound only. "Play Radio 2", "pon Los 40", or Music → Live radio, with buttons for the twelve best-known Spanish stations and six British ones. Stations played are remembered and work without the directory. A dropped station is retried for 15 minutes; alarms silence it and Pepe turns it down. A song replaces the radio and the other way round, so only one uses memory.
 - **Set up from your phone.** Scan a code, then paste keys, logins, the home town, recipes or shopping there instead of typing on the display. Google checks each key before it is saved. What is sent is encrypted with the code on the screen, and the page closes with the screen. A new display opens on a list of what is left to set up.
 - **Recipes.** Ask Pepe for one, or paste any recipe from a phone, in English or Spanish; the strict format is no longer needed. Ingredients come first and go on the shopping list with a tap. Times in a step start a timer with a tap, and running timers stay in view. Steps are shown as large as they fit. The last 24 recipes are kept.
 - **Rain with a time.** "Rain in about 25 min", "Dry until about 17:00" on the clock and forecast, and Pepe answers whether the washing can go out. Showers are now counted; only steady rain was before.
@@ -15,7 +15,7 @@
 - Settings are in four tabs.
 - The one-recipe-only, unencrypted phone page of earlier versions is gone.
 
-**Checked by** 266 unit tests including 90,000 random interface steps, a real browser against the phone page, a barcode reader against every size of code, and the app itself on an Android 11 emulator. The alarm chime was tested against the wake word with synthetic voices only. Not on the Echo. See docs/TESTING.md.
+**Checked by** 267 unit tests including 90,000 random interface steps, a real browser against the phone page, a barcode reader against every size of code, and the app itself on an Android 11 emulator. The alarm chime was tested against the wake word with synthetic voices only. Not on the Echo. See docs/TESTING.md.
 
 ## 0.6.1 — stability (unreleased)
 **Fixed**

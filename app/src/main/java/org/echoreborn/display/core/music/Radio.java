@@ -53,7 +53,8 @@ public final class Radio {
     /** A station that has not come back in this long is given up on, so nothing starts playing in an empty house. */
     static final long GIVE_UP_MS = 15 * 60_000;
 
-    private static final String[][] SPAIN = {{"LOS40", "ES"}, {"CADENA 100", "ES"}, {"Radio Clásica", "ES"}, {"Radio 3", "ES"}, {"Cadena SER", "ES"}, {"Kiss FM", "ES"}};
+    /** The most listened-to in Spain (EGM, third wave of 2026), then its two best-known public music stations. */
+    private static final String[][] SPAIN = {{"Cadena SER", "ES"}, {"LOS40", "ES"}, {"COPE", "ES"}, {"Onda Cero", "ES"}, {"CADENA 100", "ES"}, {"Cadena Dial", "ES"}, {"Rock FM", "ES"}, {"Kiss FM", "ES"}, {"Radio Nacional", "ES"}, {"Europa FM", "ES"}, {"Radio 3", "ES"}, {"Radio Clásica", "ES"}};
     private static final String[][] UK = {{"BBC Radio 2", "GB"}, {"Classic FM", "GB"}, {"Heart", "GB"}, {"BBC Radio 6 Music", "GB"}, {"Smooth Radio", "GB"}, {"BBC Radio 4", "GB"}};
 
     private final Player player;
@@ -250,16 +251,13 @@ public final class Radio {
         });
     }
     private List<Station> lookup(String name, String country) throws Exception {
-        List<Station> all = query(name.trim(), country);
-        // Directory names carry punctuation and spacing of their own ("Los 40", "LOS40"); try the other common spelling once.
-        if (all.isEmpty()) {
-            String other = name.trim().replaceAll("(?<=\\p{L})(?=\\d)", " ");
-            if (other.equals(name.trim())) other = name.trim().replaceAll("(?<=\\p{L})\\s+(?=\\d)", "");
-            if (!other.equals(name.trim())) all = query(other, country);
-        }
+        List<Station> all = new ArrayList<>();
+        // The directory's names have spacing of their own ("LOS40", "RockFM"), so try the usual spellings until one is found.
+        String said = name.trim();
+        Set<String> spellings = new java.util.LinkedHashSet<>(Arrays.asList(said, said.replaceAll("(?<=\\p{L})(?=\\d)", " "), said.replaceAll("(?<=\\p{L})\\s+(?=\\d)", ""), said.replaceAll("\\s+(?=(?i:fm)$)", ""), plain(said)));
+        for (String s : spellings) { all.addAll(query(s, country)); if (!country.isEmpty()) all.removeIf(x -> !x.country.equalsIgnoreCase(country)); if (best(all, name) != null) break; }
         // A common name can have more than a page of stations worldwide; make sure the two countries that matter are among them.
         if (country.isEmpty() && all.size() >= PAGE) { all = new ArrayList<>(all); all.addAll(query(name.trim(), "ES")); all.addAll(query(name.trim(), "GB")); }
-        if (!country.isEmpty()) all.removeIf(x -> !x.country.equalsIgnoreCase(country));
         return rank(all, name, spainFirst);
     }
     private static final int PAGE = 60;

@@ -416,14 +416,14 @@ def radio():
     check("changing station thirty times leaves one stream open", a and Broadcast.listeners <= 1 and len(sounding()) == 1, f"{Broadcast.listeners} listening, {len(sounding())} sounding"); start("--ez reset true --es screen HOME")
     # Real broadcasters and the real station directory. Reported, not required: a build must not fail because a station is off the air.
     heard = []
-    for name in ("LOS40", "Cadena SER", "CADENA 100", "Radio Clásica", "Radio 3", "Kiss FM", "BBC Radio 2", "BBC Radio 4", "BBC Radio 6 Music", "Classic FM", "Heart", "Smooth Radio"):
+    for name in ("Cadena SER", "LOS40", "COPE", "Onda Cero", "CADENA 100", "Cadena Dial", "Rock FM", "Kiss FM", "Radio Nacional", "Europa FM", "Radio 3", "Radio Clásica", "BBC Radio 2", "BBC Radio 4", "BBC Radio 6 Music", "Classic FM", "Heart", "Smooth Radio"):
         start("--ez reset true"); time.sleep(2); silent = not sounding(); mark(); start(f"--es tune '{name}'"); playing, took = wait(r"playing \d+", 60, "EchoRebornRadio"); time.sleep(6)
         lines = "\n".join(log("EchoRebornRadio")); number = re.search(r"playing (\d+)", playing or ""); source = re.search(rf"opening {number.group(1)} (\S+)", lines) if number else None
         ok = silent and source and "127.0.0.1" not in source.group(1) and sounding() and "radio=true/NONE" in now_state(); heard.append(bool(ok))
         print(f"INFO  station {name}: {'plays within %.0f s from %s' % (took, source.group(1)) if ok else 'no; ' + (now_state()[-60:] + ' ' + ' / '.join(l.split(': ', 1)[-1] for l in lines.splitlines()[:9])).replace(chr(10), ' ')}", flush=True)
         if name in ("LOS40", "BBC Radio 2"): start("--es screen MUSIC"); time.sleep(1); shot("radio-real-" + name.replace(" ", "-").lower())
     print(f"INFO  station {sum(heard)} of {len(heard)} real stations played", flush=True)
-    for name in ("Radio 3", "Heart", "Smooth Radio", "Kiss FM"):
+    for name in ("Radio Nacional", "Rock FM", "COPE", "Onda Cero", "Radio 3"):
         mark(); start(f"--es stations '{name}'"); time.sleep(8)
         for l in log("EchoRebornStations")[:7]: print("INFO  station list", l.split(": ", 1)[-1][:170], flush=True)
     start("--ez reset true")

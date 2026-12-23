@@ -72,7 +72,7 @@ The Echo's own microphone and speaker, a few centimetres apart, are the real tes
 ## Radio, with real broadcasters
 
 Radio is the one kind of music the build machine can truly play. Each emulator
-run looks up twelve well-known stations in the real directory and plays them, and
+run looks up eighteen well-known stations in the real directory and plays them, and
 says which address the sound came from. Broadcasters come and go, so this is
 reported rather than required. The required checks use a station the machine
 broadcasts itself, in MP3 and in the segmented form the BBC uses: dropped

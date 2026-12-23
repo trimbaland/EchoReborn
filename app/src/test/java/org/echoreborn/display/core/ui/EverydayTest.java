@@ -102,13 +102,18 @@ public class EverydayTest {
         directory = Json.a(station("Radio 3", "LT", "http://lt/1", 10), station("radio 3 | rbb", "DE", "http://de/1", 23), station("RNE Radio 3", "ES", "http://es/1", 120), station("BBC Radio 3", "GB", "http://gb/1", 400));
         radio.setSpainFirst(true); call("play_radio", "station", "Radio 3"); assertTrue(asked.get(asked.size() - 1).contains("name=Radio%203&countrycode=ES")); assertTrue(last(), last().endsWith("es/1")); assertEquals("Radio 3", radio.station().name);
         fresh(); saved = ""; fresh(); radio.setSpainFirst(false); call("play_radio", "station", "Radio 3"); assertTrue(last(), last().endsWith("gb/1"));
-        call("play_radio", "station", "Radio 6"); assertTrue(asked.get(asked.size() - 1).contains("BBC%20Radio%206%20Music&countrycode=GB"));
+        call("play_radio", "station", "Radio 6"); assertTrue(asked.stream().anyMatch(u -> u.contains("BBC%20Radio%206%20Music&countrycode=GB")));
         directory = Json.a(station("Smooth Radio", "UG", "http://ug/1", 8), station("Smooth Radio (London, UK) 48k aac+", "GB", "http://gb/2", 145), station("Smooth Radio UK", "", "http://uk/1", 15), station("Smooth Radio Canada", "CA", "http://ca/1", 0));
         assertEquals("http://uk/1", Radio.rank(Radio.parse(directory), "Smooth Radio", false).get(0).url);
         directory = Json.a(station("Radio Paradise", "US", "http://us/1", 4000), station("Radio Paradise Ibiza", "ES", "http://es/2", 12));
         call("play_radio", "station", "Radio Paradise"); assertTrue("a famous one abroad still wins", last().endsWith("us/1"));
         directory = Json.a(station("Kiss Fm Ro", "RO", "http://ro/1", 231), station("Kiss FM España", "ES", "http://es/3", 252), station("KISS FM", "ES", "http://es/4", 77), station("Kiss FM Ukrainian", "UA", "http://ua/1", 208));
         host.nextText = "Kiss"; ui.show(AppUi.Screen.MUSIC); tap("Search"); assertEquals("ES", radio.results().get(0).country); sees("| RO"); 
+    }
+    @Test public void otherSpellingsAreTried() {
+        directory = Json.a(); radio.setSpainFirst(true); radio.play(radio.stations().get(6)); // Rock FM
+        assertTrue(asked.stream().anyMatch(u -> u.contains("name=Rock%20FM&"))); assertTrue(asked.stream().anyMatch(u -> u.contains("name=Rock&") || u.contains("name=RockFM&")));
+        directory = Json.a(station("RockFM", "ES", "http://r/1", 90), station("Rock FM Suomi", "FI", "http://f/1", 9000)); call("play_radio", "station", "rock fm"); assertTrue(last().endsWith("r/1")); assertEquals("Rock FM", radio.station().name);
     }
     @Test public void aRegionalVersionWillDoButNotADifferentStation() {
         directory = Json.a(station("Heart North Lancs", "GB", "http://dead/1", 900), station("Heart 80s", "GB", "http://wrong/1", 800), station("Heart London", "GB", "http://good/1", 10), station("Heart", "GB", "http://dead/0", 206));
@@ -132,10 +137,10 @@ public class EverydayTest {
         radio.setSpainFirst(true); ui.show(AppUi.Screen.MUSIC); tap("Radio"); tap("LOS40");
         assertTrue(asked.get(asked.size() - 1).contains("countrycode=ES")); assertTrue(last().endsWith("http://e/1"));
         directory = Json.a(station("Classic FM", "GB", "http://c/1", 50));
-        tap("Classic FM"); assertTrue(last().endsWith("http://c/1"));
+        call("play_radio", "station", "Classic FM"); assertTrue(last().endsWith("http://c/1"));
         ((WithRadio) uiMusic()).next(); assertTrue("back to the other one", last().endsWith("http://e/1"));
         offline = true; fresh();
-        assertEquals("Classic FM", radio.stations().get(0).name); assertEquals(12, radio.stations().size());
+        assertEquals("Classic FM", radio.stations().get(0).name); assertEquals("twelve Spanish and six British", 18, radio.stations().size());
         call("play_radio", "station", "los 40"); assertTrue("a known station needs no directory", last().endsWith("http://e/1"));
         assertEquals(true, call("play_radio", "station", "").get("ok"));
     }
