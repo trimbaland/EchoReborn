@@ -74,6 +74,9 @@ public interface MusicPort {
     default boolean lyricsFailed() { return false; }
 
     /** No-op implementation for previews and devices without a music app. */
+    /** Something about this device that would explain playback trouble, or "". */
+    default String deviceProblem(boolean es) { return ""; }
+
     MusicPort NONE = new MusicPort() {
         @Override public boolean available() { return false; }
         @Override public String appName() { return "Spotify"; }

@@ -1733,7 +1733,12 @@ public final class AppUi {
         maxScroll[Screen.MUSIC.ordinal()] = 0;
         String problem = problemText(y.problem());
         float words = at + 24;
-        if (!problem.isEmpty()) paragraph(p, problem, x, words + 24, w, 23, 4, y.problem() == YouTubeSession.Problem.SEARCHING ? c.muted : c.terracotta);
+        if (!problem.isEmpty()) {
+            boolean searching = y.problem() == YouTubeSession.Problem.SEARCHING;
+            float after = paragraph(p, problem, x, words + 24, w, 23, 4, searching ? c.muted : c.terracotta);
+            String device = searching ? "" : music.deviceProblem(es);
+            if (!device.isEmpty()) paragraph(p, device, x, after + 8, w, 20, 4, c.muted);
+        }
         else drawWords(p, c, track, x, words, w, b);
 
         boolean on = y.wanted();

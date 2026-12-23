@@ -143,6 +143,10 @@ final class YouTubeMusic implements MusicPort {
 
     @Override public YouTubeSession youtube() { return session; }
     @Override public String appName() { return "YouTube"; }
+    @Override public String deviceProblem(boolean es) {
+        if (!YouTubePlayerView.engineOld(context)) return "";
+        return es ? "El motor de vídeo de este Echo es antiguo; puede que YouTube no funcione bien." : "This Echo's video engine is old, so YouTube may not work properly.";
+    }
     @Override public boolean available() { return session.keyed(); }
     @Override public String setupHint() { return "Music needs one free setup step. Open Music on the display."; }
     @Override public boolean playSong(String title, String artist) { return session.playSong(title, artist); }

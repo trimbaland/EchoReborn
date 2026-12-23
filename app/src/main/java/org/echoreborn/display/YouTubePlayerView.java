@@ -86,6 +86,11 @@ final class YouTubePlayerView implements YouTubeSession.Player {
     void background(boolean hidden) { if (web != null) { if (hidden) web.onPause(); else web.onResume(); } }
     private void run(String js) { if (web != null && ready) web.evaluateJavascript("try{" + js + "}catch(e){}", null); }
 
+    /** YouTube's player was seen misplacing its controls on version 83 and working on current ones; it relies on layout features from about 90 on. */
+    static boolean engineOld(Context c) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile(" (\\d{2,3})\\.").matcher(engine(c));
+        return m.find() && Integer.parseInt(m.group(1)) < 90;
+    }
     static String engine(Context c) {
         try { android.content.pm.PackageInfo p = WebView.getCurrentWebViewPackage(); return p == null ? "none" : p.packageName + " " + p.versionName; }
         catch (RuntimeException e) { return "none"; }

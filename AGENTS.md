@@ -18,6 +18,7 @@
 
 ## Working procedure
 - Preserve existing work and branch boundaries. Make small reviewable changes. Do not merge main or publish a release unless asked.
+- `tools/android/stability_check.py` runs in every cloud build and must stay green; add a case when fixing a crash, hang or alarm fault. For anything long-running, also start the build by hand for the long soak.
 - Read docs/DAY-ONE-ACCEPTANCE.md before changing music, recipe transfer or runtime resources; add relevant regression tests, rerender the 960x480 design and report actual evidence.
 - Do not label an integration complete until its user-facing acceptance tests pass; distinguish implementation, mocked tests, physical testing and provider/account blockers.
 

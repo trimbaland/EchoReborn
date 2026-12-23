@@ -13,6 +13,7 @@
 - Switching music source during a search could start a second, hidden player. Music no longer resumes by itself after more than ten minutes in another app.
 - Disconnecting Tapo during a search could bring the account back.
 - Connections abandoned while opening were never closed.
+- A video that only ever buffered was never reported. It now says so after 25 seconds, and mentions the video engine if that is old.
 - Text could run under the video in Spanish and on narrower screens.
 
 **New**

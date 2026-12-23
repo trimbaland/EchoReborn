@@ -105,6 +105,11 @@ with **Actions → Android build → Run workflow**; ordinary builds skip it.
 | YouTube's own message is visible in WebView 83 | No, the area stays black; current Chrome shows it |
 | Memory (PSS), app and browser processes together | about 62 MB before, 232 MB with the player open, no video decoding |
 
+A second attempt on another build machine the same day was not refused, but the
+video only buffered, in the app and in Chrome alike. There, WebView 83 also drew
+the player's spinner and progress dot in the wrong places, so an engine that old
+is not good enough. The app now says so, from version 89 down.
+
 Playback, sound and smoothness on the Echo are therefore unproven. The memory
 figure is from a 64-bit emulator; the Echo's own must be measured (P1 to P3 in
 [DAY-ONE-ACCEPTANCE.md](DAY-ONE-ACCEPTANCE.md)).

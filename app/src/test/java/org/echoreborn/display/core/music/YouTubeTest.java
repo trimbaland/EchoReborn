@@ -212,4 +212,11 @@ public class YouTubeTest {
         assertTrue(yt.playing()); assertTrue(yt.recent().isEmpty()); assertEquals("", saved == null ? "" : saved);
         yt.onState(0); assertFalse("it does not lead on to other videos", yt.wanted()); assertEquals(0, searches());
     }
+    @Test public void aVideoThatBuffersOnAndOffForEverIsReported() {
+        found = Collections.singletonList(video("toxic", "Toxic", "Britney Spears - Topic", "PT3M19S")); yt.playSong("Toxic", "Britney Spears");
+        for (int i = 0; i < 6; i++) { yt.onState(3); now += 4000; yt.tick(); yt.onState(-1); now += 1000; yt.tick(); }
+        assertEquals(Problem.STUCK, yt.problem());
+        yt.play(); yt.onState(1); assertEquals(Problem.NONE, yt.problem()); now += 60_000; yt.onState(3); now += 20_000; yt.tick();
+        assertEquals("a pause for breath mid-song is given time", Problem.NONE, yt.problem());
+    }
 }

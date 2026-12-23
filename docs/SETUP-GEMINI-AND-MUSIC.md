@@ -50,7 +50,7 @@ Google limits those to Gemini.
   sound without it, or anything drawn over it.
 - A few videos may not be played outside YouTube. Echo Reborn tries the next
   recording of the same song.
-- The Echo needs a reasonably recent *Android System WebView*. **Devices →
+- The Echo needs *Android System WebView* 90 or later. **Devices →
   Other options** (or **Manage**) **→ Check this Echo** shows the installed
   version as "Video engine".
 - The key is stored in the app's private storage and excluded from backups.

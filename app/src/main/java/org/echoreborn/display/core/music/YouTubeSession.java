@@ -285,7 +285,8 @@ public final class YouTubeSession {
             remember(current());
         } else if (state == 0) { settle(); if (want) next(); }
         else if (state == 2) { settle(); if (holds.isEmpty() && want) { want = false; pausedAt = now; } }
-        else if (state == 3) { settle(); loadedAt = now; }
+        // Only a song that was really playing earns fresh patience; one that never starts can buffer on and off for ever.
+        else if (state == 3) { if (playing) loadedAt = now; settle(); }
         changed.run();
     }
     public void onTime(double seconds, double duration) {
