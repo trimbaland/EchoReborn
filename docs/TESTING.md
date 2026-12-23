@@ -69,6 +69,15 @@ simulated room, at Balanced:
 
 The Echo's own microphone and speaker, a few centimetres apart, are the real test.
 
+## Radio, with real broadcasters
+
+Radio is the one kind of music the build machine can truly play. Each emulator
+run looks up twelve well-known stations in the real directory and plays them, and
+says which address the sound came from. Broadcasters come and go, so this is
+reported rather than required. The required checks use a station the machine
+broadcasts itself, in MP3 and in the segmented form the BBC uses: dropped
+connections, alarms, Pepe, thirty quick changes, and one stream open at a time.
+
 ## Visual
 
 - `tools/preview/render.sh` renders every screen at 960×480 through the real

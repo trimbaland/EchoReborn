@@ -123,6 +123,10 @@ public final class Radio {
     public boolean play(String name) {
         if (key(name).isEmpty()) return false;
         for (Station s : recent) if (key(s.name).equals(key(name))) { begin(s); return true; }
+        // What people call them here: "Radio 2" is the BBC's, and "Radio 3" depends on which country the kitchen is in.
+        java.util.regex.Matcher bbc = java.util.regex.Pattern.compile("radio([1-6])(?:extra|music)?").matcher(key(name));
+        if (bbc.matches() && !(bbc.group(1).equals("3") && spainFirst)) { find("BBC Radio " + bbc.group(1) + (bbc.group(1).equals("6") ? " Music" : ""), "GB", true); return true; }
+        for (String[][] list : new String[][][]{SPAIN, UK}) for (String[] s : list) if (key(s[0]).equals(key(name))) { find(s[0], s[1], true); return true; }
         find(name, "", true);
         return true;
     }
@@ -233,7 +237,7 @@ public final class Radio {
                         // The very same station first, then its regional or sister versions under their own names; never "Heart 80s" for "Heart".
                         for (int pass = 0; pass < 2; pass++) for (Station x : list) {
                             boolean twin = x.same(best), kin = closeness(x.name, name) <= 1 && digits(x.name).equals(digits(name));
-                            if (x == best || !x.country.equals(best.country) || x.url.equals(best.url) || others.size() >= 5 || (pass == 0 ? !twin : twin || !kin)) continue;
+                            if (x == best || home(x, true) == 0 != (home(best, true) == 0) || x.url.equals(best.url) || others.size() >= 5 || (pass == 0 ? !twin : twin || !kin)) continue;
                             others.add(twin ? x.as(called) : x);
                         }
                         begin(best.as(called)); spare = others; return;
@@ -246,14 +250,21 @@ public final class Radio {
         });
     }
     private List<Station> lookup(String name, String country) throws Exception {
-        List<Station> all = parse(ask("/json/stations/search?name=" + enc(name.trim()) + (country.isEmpty() ? "" : "&countrycode=" + country) + "&hidebroken=true&order=clickcount&reverse=true&limit=60"));
+        List<Station> all = query(name.trim(), country);
         // Directory names carry punctuation and spacing of their own ("Los 40", "LOS40"); try the other common spelling once.
         if (all.isEmpty()) {
             String other = name.trim().replaceAll("(?<=\\p{L})(?=\\d)", " ");
             if (other.equals(name.trim())) other = name.trim().replaceAll("(?<=\\p{L})\\s+(?=\\d)", "");
-            if (!other.equals(name.trim())) all = parse(ask("/json/stations/search?name=" + enc(other) + (country.isEmpty() ? "" : "&countrycode=" + country) + "&hidebroken=true&order=clickcount&reverse=true&limit=60"));
+            if (!other.equals(name.trim())) all = query(other, country);
         }
+        // A common name can have more than a page of stations worldwide; make sure the two countries that matter are among them.
+        if (country.isEmpty() && all.size() >= PAGE) { all = new ArrayList<>(all); all.addAll(query(name.trim(), "ES")); all.addAll(query(name.trim(), "GB")); }
+        if (!country.isEmpty()) all.removeIf(x -> !x.country.equalsIgnoreCase(country));
         return rank(all, name, spainFirst);
+    }
+    private static final int PAGE = 60;
+    private List<Station> query(String name, String country) throws Exception {
+        return parse(ask("/json/stations/search?name=" + enc(name) + (country.isEmpty() ? "" : "&countrycode=" + country) + "&hidebroken=true&order=clickcount&reverse=true&limit=" + PAGE));
     }
     /** The directory is a set of volunteer servers; use one it recommends and move on if that one is down. */
     private Object ask(String path) throws Exception {
@@ -290,15 +301,23 @@ public final class Radio {
     }
     private static String text(Object o, String field) { Object v = Json.path(o, field); return v instanceof String ? ((String) v).trim() : ""; }
 
-    /** Closest name first, then Spain and the UK, then whichever is listened to most. */
-    static List<Station> rank(List<Station> found, String asked, boolean spainFirst) {
-        List<Station> out = new ArrayList<>(found);
-        out.sort((a, b) -> {
-            int c = Integer.compare(closeness(a.name, asked), closeness(b.name, asked));
-            if (c == 0) c = Integer.compare(home(a.country, spainFirst), home(b.country, spainFirst));
-            return c != 0 ? c : Integer.compare(b.popularity, a.popularity);
-        });
+    /**
+     * Best first, weighing how close the name is, whether it is Spanish or
+     * British, and how many people listen. A little-known foreign station with
+     * exactly the name asked for must not beat the one everybody here means;
+     * a famous one should.
+     */
+    private static final double[] DISTANCE = {0, 1.6, 2.2, 4};
+    public static List<Station> rank(List<Station> found, String asked, boolean spainFirst) {
+        List<Station> out = new ArrayList<>();
+        for (Station s : found) if (out.stream().noneMatch(x -> x.url.equals(s.url))) out.add(s);
+        out.sort(java.util.Comparator.comparingDouble(s -> DISTANCE[closeness(s.name, asked)] - (isNational(s.name, asked) ? 1.4 : 0) - home(s, spainFirst) - .6 * Math.log10(1 + Math.max(0, s.popularity))));
         return out;
+    }
+    /** "Heart UK" or "Kiss FM España" for "Heart" or "Kiss FM": the whole country's version rather than one town's. */
+    private static boolean isNational(String name, String asked) {
+        String n = key(name), a = key(asked);
+        return n.startsWith(a) && n.substring(a.length()).matches("(fm|radio)?(uk|espana|spain|nacional|national)");
     }
     private static List<Station> once(List<Station> all) {
         List<Station> once = new ArrayList<>();
@@ -311,8 +330,11 @@ public final class Radio {
         return found;
     }
     /** Something is only started unasked when every word asked for is in its name. */
-    static Station best(List<Station> ranked, String asked) { return ranked.isEmpty() || closeness(ranked.get(0).name, asked) > 2 ? null : ranked.get(0); }
-    private static int home(String country, boolean spainFirst) { return country.equals(spainFirst ? "ES" : "GB") ? 0 : country.equals("ES") || country.equals("GB") ? 1 : 2; }
+    static Station best(List<Station> ranked, String asked) { for (Station s : ranked) if (closeness(s.name, asked) <= 2) return s; return null; }
+    private static double home(Station s, boolean spainFirst) {
+        String c = !s.country.isEmpty() ? s.country : key(s.name).endsWith("uk") ? "GB" : key(s.name).endsWith("espana") ? "ES" : "";
+        return c.equals(spainFirst ? "ES" : "GB") ? 2.4 : c.equals("ES") || c.equals("GB") ? 2.2 : 0;
+    }
     private static int closeness(String name, String asked) {
         String n = key(name), a = key(asked);
         if (n.equals(a)) return 0;

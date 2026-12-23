@@ -2309,8 +2309,11 @@ public final class AppUi {
             p.fillRoundRect(x, y, x + w, b, 18, c.surface);
             if (on || isPressed(x, Math.max(top, y), x + w, Math.min(H, b))) p.fillRoundRect(x, y, x + w, b, 18, Colors.withAlpha(c.amber, 0.12f));
             Icons.draw(p, Icons.Icon.RADIO, x + 32, (y + b) / 2, 25, 1.9f, on ? c.amber : radio.known(s) ? c.accent : c.muted);
-            float size = Draw.shrinkToFit(p, s.name, 24, Painter.Weight.REGULAR, 0, w - 76, 19);
-            p.text(Draw.fit(p, s.name, size, Painter.Weight.REGULAR, 0, w - 76), x + 60, (y + b) / 2 + size * .35f, size, Painter.Weight.REGULAR, c.text, Painter.LEFT, 0);
+            // Different stations share names, so a search says where each one is from.
+            float room = w - 76 - (searched && !s.country.isEmpty() ? 34 : 0);
+            if (room < w - 76) p.text(s.country, x + w - 14, (y + b) / 2 + 6, 16, Painter.Weight.REGULAR, c.muted, Painter.RIGHT, 0.03f);
+            float size = Draw.shrinkToFit(p, s.name, 24, Painter.Weight.REGULAR, 0, room, 19);
+            p.text(Draw.fit(p, s.name, size, Painter.Weight.REGULAR, 0, room), x + 60, (y + b) / 2 + size * .35f, size, Painter.Weight.REGULAR, c.text, Painter.LEFT, 0);
             hitPlain(x, Math.max(top, y), x + w, Math.min(H, b), () -> music.playStation(s));
         }
         p.restore();

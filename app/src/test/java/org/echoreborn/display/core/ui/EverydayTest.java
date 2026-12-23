@@ -70,7 +70,7 @@ public class EverydayTest {
         assertEquals(true, call("play_radio", "station", "bbc radio 2").get("ok"));
         assertEquals("open " + number() + " http://a/2", last());
         assertTrue("only servers in the directory's own domain", asked.stream().noneMatch(u -> u.contains("evil")));
-        assertTrue(asked.get(1).startsWith("https://xx1.api.radio-browser.info/json/stations/search?name=bbc%20radio%202&"));
+        assertTrue(asked.get(1).startsWith("https://xx1.api.radio-browser.info/json/stations/search?name=BBC%20Radio%202&countrycode=GB&"));
         ui.show(AppUi.Screen.HOME); draw(); sees("BBC Radio 2"); sees("Live radio");
         ui.show(AppUi.Screen.MUSIC); draw(); sees("Connecting…");
         radio.onPlaying(number()); draw(); sees("Live"); assertEquals("volume 100", last());
@@ -97,8 +97,21 @@ public class EverydayTest {
         radio.onLost(number()); sleep(600); assertTrue("once heard, it is worth waiting for", last().endsWith("good/1"));
         offline = true; fresh(); radio.play(radio.stations().get(0)); assertTrue("and the good address is what is remembered", last().endsWith("good/1"));
     }
+    /** Real entries from the directory, December 2026, where the closest name is somebody else's station. */
+    @Test public void theFamiliarStationBeatsANamesakeAbroad() {
+        directory = Json.a(station("Radio 3", "LT", "http://lt/1", 10), station("radio 3 | rbb", "DE", "http://de/1", 23), station("RNE Radio 3", "ES", "http://es/1", 120), station("BBC Radio 3", "GB", "http://gb/1", 400));
+        radio.setSpainFirst(true); call("play_radio", "station", "Radio 3"); assertTrue(asked.get(asked.size() - 1).contains("name=Radio%203&countrycode=ES")); assertTrue(last(), last().endsWith("es/1")); assertEquals("Radio 3", radio.station().name);
+        fresh(); saved = ""; fresh(); radio.setSpainFirst(false); call("play_radio", "station", "Radio 3"); assertTrue(last(), last().endsWith("gb/1"));
+        call("play_radio", "station", "Radio 6"); assertTrue(asked.get(asked.size() - 1).contains("BBC%20Radio%206%20Music&countrycode=GB"));
+        directory = Json.a(station("Smooth Radio", "UG", "http://ug/1", 8), station("Smooth Radio (London, UK) 48k aac+", "GB", "http://gb/2", 145), station("Smooth Radio UK", "", "http://uk/1", 15), station("Smooth Radio Canada", "CA", "http://ca/1", 0));
+        assertEquals("http://uk/1", Radio.rank(Radio.parse(directory), "Smooth Radio", false).get(0).url);
+        directory = Json.a(station("Radio Paradise", "US", "http://us/1", 4000), station("Radio Paradise Ibiza", "ES", "http://es/2", 12));
+        call("play_radio", "station", "Radio Paradise"); assertTrue("a famous one abroad still wins", last().endsWith("us/1"));
+        directory = Json.a(station("Kiss Fm Ro", "RO", "http://ro/1", 231), station("Kiss FM España", "ES", "http://es/3", 252), station("KISS FM", "ES", "http://es/4", 77), station("Kiss FM Ukrainian", "UA", "http://ua/1", 208));
+        host.nextText = "Kiss"; ui.show(AppUi.Screen.MUSIC); tap("Search"); assertEquals("ES", radio.results().get(0).country); sees("| RO"); 
+    }
     @Test public void aRegionalVersionWillDoButNotADifferentStation() {
-        directory = Json.a(station("Heart North Lancs", "GB", "http://dead/1", 900), station("Heart 80s", "GB", "http://wrong/1", 800), station("Heart London", "GB", "http://good/1", 10), station("Heart", "GB", "http://dead/0", 1));
+        directory = Json.a(station("Heart North Lancs", "GB", "http://dead/1", 900), station("Heart 80s", "GB", "http://wrong/1", 800), station("Heart London", "GB", "http://good/1", 10), station("Heart", "GB", "http://dead/0", 206));
         call("play_radio", "station", "Heart"); assertTrue(last().endsWith("dead/0")); sleep(10_100); assertTrue("does not wait long with others to try", last().endsWith("dead/1")); radio.onLost(number()); draw();
         assertTrue(last().endsWith("good/1")); assertEquals("under its own name", "Heart London", radio.station().name); assertEquals(1, radio.stations().stream().filter(x -> x.name.startsWith("Heart ")).count());
     }

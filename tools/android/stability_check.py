@@ -410,7 +410,10 @@ def radio():
     sh("input keyevent KEYCODE_HOME"); time.sleep(3); hushed = not sounding(); mark(); start(); again, _ = wait("radio=true/NONE", 20); check("leaving the app stops the radio, returning brings it back", hushed and again and pid() == app)
     mark(); start("--es radio http://127.0.0.1:9/none"); time.sleep(5); start("--es screen TIMERS"); moved, _ = wait("screen=TIMERS", 5); check("a dead station leaves the display usable", moved and pid() == app, now_state()[:120])
     for _ in range(15): start(on + ".mp3"); start("--es radio http://127.0.0.1:9/none")
-    mark(); start(on + ".mp3"); a, _ = wait("radio=true/NONE", 30); time.sleep(3); check("changing station thirty times leaves one stream open", a and Broadcast.listeners <= 1 and len(sounding()) == 1, f"{Broadcast.listeners} listening, {len(sounding())} sounding"); start("--ez reset true --es screen HOME")
+    mark(); start(on + ".mp3"); a, _ = wait("radio=true/NONE", 30); time.sleep(3)
+    for _ in range(12):  # this side only learns that a listener has gone when it next writes to it
+        if Broadcast.listeners > 1: time.sleep(2)
+    check("changing station thirty times leaves one stream open", a and Broadcast.listeners <= 1 and len(sounding()) == 1, f"{Broadcast.listeners} listening, {len(sounding())} sounding"); start("--ez reset true --es screen HOME")
     # Real broadcasters and the real station directory. Reported, not required: a build must not fail because a station is off the air.
     heard = []
     for name in ("LOS40", "Cadena SER", "CADENA 100", "Radio Clásica", "Radio 3", "Kiss FM", "BBC Radio 2", "BBC Radio 4", "BBC Radio 6 Music", "Classic FM", "Heart", "Smooth Radio"):
