@@ -55,7 +55,7 @@ public final class Radio {
 
     /** The most listened-to in Spain (EGM, third wave of 2026), then its two best-known public music stations. */
     private static final String[][] SPAIN = {{"Cadena SER", "ES"}, {"LOS40", "ES"}, {"COPE", "ES"}, {"Onda Cero", "ES"}, {"CADENA 100", "ES"}, {"Cadena Dial", "ES"}, {"Rock FM", "ES"}, {"Kiss FM", "ES"}, {"Radio Nacional", "ES"}, {"Europa FM", "ES"}, {"Radio 3", "ES"}, {"Radio Clásica", "ES"}};
-    private static final String[][] UK = {{"BBC Radio 2", "GB"}, {"Classic FM", "GB"}, {"Heart", "GB"}, {"BBC Radio 6 Music", "GB"}, {"Smooth Radio", "GB"}, {"BBC Radio 4", "GB"}};
+    private static final String[][] UK = {{"BBC Radio 2", "GB"}, {"Classic FM", "GB"}, {"Heart", "GB"}, {"BBC Radio 6 Music", "GB"}, {"Smooth Radio", ""}, {"BBC Radio 4", "GB"}};
 
     private final Player player;
     private final Directory directory;
@@ -237,7 +237,7 @@ public final class Radio {
                         List<Station> others = new ArrayList<>();
                         // The very same station first, then its regional or sister versions under their own names; never "Heart 80s" for "Heart".
                         for (int pass = 0; pass < 2; pass++) for (Station x : list) {
-                            boolean twin = x.same(best), kin = closeness(x.name, name) <= 1 && digits(x.name).equals(digits(name));
+                            boolean twin = x.same(best), kin = closeness(x.name, name) <= 1 && digits(x.name).equals(digits(name)) && !x.name.contains("+");
                             if (x == best || home(x, true) == 0 != (home(best, true) == 0) || x.url.equals(best.url) || others.size() >= 5 || (pass == 0 ? !twin : twin || !kin)) continue;
                             others.add(twin ? x.as(called) : x);
                         }
@@ -309,13 +309,18 @@ public final class Radio {
     public static List<Station> rank(List<Station> found, String asked, boolean spainFirst) {
         List<Station> out = new ArrayList<>();
         for (Station s : found) if (out.stream().noneMatch(x -> x.url.equals(s.url))) out.add(s);
-        out.sort(java.util.Comparator.comparingDouble(s -> DISTANCE[closeness(s.name, asked)] - (isNational(s.name, asked) ? 1.4 : 0) - home(s, spainFirst) - .6 * Math.log10(1 + Math.max(0, s.popularity))));
+        out.sort(java.util.Comparator.comparingDouble(s -> DISTANCE[closeness(s.name, asked)] - reach(s.name, asked) - home(s, spainFirst) - .6 * Math.log10(1 + Math.max(0, s.popularity))));
         return out;
     }
-    /** "Heart UK" or "Kiss FM España" for "Heart" or "Kiss FM": the whole country's version rather than one town's. */
-    private static boolean isNational(String name, String asked) {
-        String n = key(name), a = key(asked);
-        return n.startsWith(a) && n.substring(a.length()).matches("(fm|radio)?(uk|espana|spain|nacional|national)");
+    /**
+     * The whole country's version rather than one town's ("Heart UK", "Kiss FM
+     * España"), or failing that the capital's. A number or a plus nobody asked for
+     * means a different programme: Radio 5 is not Radio Nacional, nor COPE+ COPE.
+     */
+    private static double reach(String name, String asked) {
+        String n = key(name), a = key(asked), rest = n.startsWith(a) ? n.substring(a.length()) : "";
+        double other = !digits(name).equals(digits(asked)) || name.contains("+") && !asked.contains("+") ? .9 : 0;
+        return (rest.matches("(fm|radio)?(uk|espana|spain|nacional|national)") ? 1.9 : rest.matches("(madrid|london).*") ? .6 : 0) - other;
     }
     private static List<Station> once(List<Station> all) {
         List<Station> once = new ArrayList<>();

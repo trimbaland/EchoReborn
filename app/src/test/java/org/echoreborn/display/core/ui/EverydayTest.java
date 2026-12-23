@@ -97,6 +97,10 @@ public class EverydayTest {
         radio.onLost(number()); sleep(600); assertTrue("once heard, it is worth waiting for", last().endsWith("good/1"));
         offline = true; fresh(); radio.play(radio.stations().get(0)); assertTrue("and the good address is what is remembered", last().endsWith("good/1"));
     }
+    private static String first(String asked, Object... entries) {
+        List<Object> all = new ArrayList<>(); for (Object o : entries) { @SuppressWarnings("unchecked") Map<String, Object> m = (Map<String, Object>) o; m.put("url_resolved", "http://x/" + m.get("url_resolved")); all.add(m); }
+        return Radio.rank(Radio.parse(all), asked, false).get(0).url.substring(9);
+    }
     /** Real entries from the directory, December 2026, where the closest name is somebody else's station. */
     @Test public void theFamiliarStationBeatsANamesakeAbroad() {
         directory = Json.a(station("Radio 3", "LT", "http://lt/1", 10), station("radio 3 | rbb", "DE", "http://de/1", 23), station("RNE Radio 3", "ES", "http://es/1", 120), station("BBC Radio 3", "GB", "http://gb/1", 400));
@@ -105,6 +109,11 @@ public class EverydayTest {
         call("play_radio", "station", "Radio 6"); assertTrue(asked.stream().anyMatch(u -> u.contains("BBC%20Radio%206%20Music&countrycode=GB")));
         directory = Json.a(station("Smooth Radio", "UG", "http://ug/1", 8), station("Smooth Radio (London, UK) 48k aac+", "GB", "http://gb/2", 145), station("Smooth Radio UK", "", "http://uk/1", 15), station("Smooth Radio Canada", "CA", "http://ca/1", 0));
         assertEquals("http://uk/1", Radio.rank(Radio.parse(directory), "Smooth Radio", false).get(0).url);
+        assertEquals("rne1", first("Radio Nacional", station("Radio Nacional de España - Radio 5 Todo noticias", "ES", "rne5", 517), station("RNE Radio Nacional", "ES", "rne1", 614), station("Radio Nacional Canarias", "ES", "can", 7)));
+        assertEquals("madrid", first("Onda Cero", station("Onda Cero Malaga", "ES", "malaga", 188), station("Onda Cero Madrid", "ES", "madrid", 115), station("Onda Cero Sevilla", "ES", "sevilla", 66)));
+        assertEquals("madrid", first("COPE", station("COPE + Sevilla", "ES", "plus", 426), station("Cope Madrid FM", "ES", "madrid", 728), station("COPE Málaga", "ES", "malaga", 114)));
+        assertEquals("uk", first("Heart", station("Heart", "GB", "lancs", 206), station("Heart 80s", "GB", "80s", 1162), station("Heart Xmas", "GB", "xmas", 397), station("Heart London 106.2 [AAC]", "GB", "london", 152), station("Heart UK", "GB", "uk", 107)));
+        assertEquals("rock", first("Rock FM", station("ROCK FM Classic Rock", "US", "us", 558), station("Rock FM", "ES", "rock", 183), station("Rock FM 96.9", "GR", "gr", 62)));
         directory = Json.a(station("Radio Paradise", "US", "http://us/1", 4000), station("Radio Paradise Ibiza", "ES", "http://es/2", 12));
         call("play_radio", "station", "Radio Paradise"); assertTrue("a famous one abroad still wins", last().endsWith("us/1"));
         directory = Json.a(station("Kiss Fm Ro", "RO", "http://ro/1", 231), station("Kiss FM España", "ES", "http://es/3", 252), station("KISS FM", "ES", "http://es/4", 77), station("Kiss FM Ukrainian", "UA", "http://ua/1", 208));
