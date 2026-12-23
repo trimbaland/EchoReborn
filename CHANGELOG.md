@@ -15,7 +15,7 @@
 - Settings are in four tabs.
 - The one-recipe-only, unencrypted phone page of earlier versions is gone.
 
-**Checked by** 263 unit tests including 90,000 random interface steps, a real browser against the phone page, a barcode reader against every size of code, and the app itself on an Android 11 emulator. The alarm chime was tested against the wake word with synthetic voices only. Not on the Echo. See docs/TESTING.md.
+**Checked by** 265 unit tests including 90,000 random interface steps, a real browser against the phone page, a barcode reader against every size of code, and the app itself on an Android 11 emulator. The alarm chime was tested against the wake word with synthetic voices only. Not on the Echo. See docs/TESTING.md.
 
 ## 0.6.1 — stability (unreleased)
 **Fixed**

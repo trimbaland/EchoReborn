@@ -414,7 +414,7 @@ def radio():
     # Real broadcasters and the real station directory. Reported, not required: a build must not fail because a station is off the air.
     heard = []
     for name in ("LOS40", "Cadena SER", "CADENA 100", "Radio Clásica", "Radio 3", "Kiss FM", "BBC Radio 2", "BBC Radio 4", "BBC Radio 6 Music", "Classic FM", "Heart", "Smooth Radio"):
-        start("--ez reset true"); time.sleep(2); silent = not sounding(); mark(); start(f"--es tune '{name}'"); playing, took = wait(r"playing \d+", 25, "EchoRebornRadio"); time.sleep(6)
+        start("--ez reset true"); time.sleep(2); silent = not sounding(); mark(); start(f"--es tune '{name}'"); playing, took = wait(r"playing \d+", 60, "EchoRebornRadio"); time.sleep(6)
         lines = "\n".join(log("EchoRebornRadio")); number = re.search(r"playing (\d+)", playing or ""); source = re.search(rf"opening {number.group(1)} (\S+)", lines) if number else None
         ok = silent and source and "127.0.0.1" not in source.group(1) and sounding() and "radio=true/NONE" in now_state(); heard.append(bool(ok))
         print(f"INFO  station {name}: {'plays within %.0f s from %s' % (took, source.group(1)) if ok else 'no; ' + (now_state()[-60:] + ' ' + ' / '.join(l.split(': ', 1)[-1] for l in lines.splitlines()[:9])).replace(chr(10), ' ')}", flush=True)

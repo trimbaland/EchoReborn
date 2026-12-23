@@ -97,6 +97,17 @@ public class EverydayTest {
         radio.onLost(number()); sleep(600); assertTrue("once heard, it is worth waiting for", last().endsWith("good/1"));
         offline = true; fresh(); radio.play(radio.stations().get(0)); assertTrue("and the good address is what is remembered", last().endsWith("good/1"));
     }
+    @Test public void aRegionalVersionWillDoButNotADifferentStation() {
+        directory = Json.a(station("Heart North Lancs", "GB", "http://dead/1", 900), station("Heart 80s", "GB", "http://wrong/1", 800), station("Heart London", "GB", "http://good/1", 10), station("Heart", "GB", "http://dead/0", 1));
+        call("play_radio", "station", "Heart"); assertTrue(last().endsWith("dead/0")); sleep(10_100); assertTrue("does not wait long with others to try", last().endsWith("dead/1")); radio.onLost(number()); draw();
+        assertTrue(last().endsWith("good/1")); assertEquals("under its own name", "Heart London", radio.station().name); assertEquals(1, radio.stations().stream().filter(x -> x.name.startsWith("Heart ")).count());
+    }
+    @Test public void anAlarmDoesNotLoseASearch() {
+        directory = Json.a(station("Kiss FM", "ES", "http://k/1", 5)); call("play_radio", "station", "Kiss FM"); radio.onPlaying(number());
+        List<Runnable> later = new ArrayList<>(); boolean[] slow = {false};
+        Radio r = new Radio(new Radio.Player() { public void open(int n, String u) { } public void volume(int v) { } public void close() { } }, u -> directory, x -> { if (slow[0]) later.add(x); else x.run(); }, Runnable::run, () -> host.now, () -> {}, "", x -> {});
+        r.play("Kiss FM"); slow[0] = true; r.search("Kiss"); r.hold("alarm", true); r.hold("alarm", false); later.forEach(Runnable::run); assertEquals(1, r.results().size());
+    }
     @Test public void unusableEntriesAreDropped() {
         List<Radio.Station> s = Radio.parse(Json.a(station("Good", "ES", "https://a/x", 1), station("Bad codec", "ES", "https://a/y", 1, "codec", "FLV"), station("Down", "ES", "https://a/z", 1, "lastcheckok", 0),
                 station("Odd address", "ES", "javascript:alert(1)", 1), station("", "ES", "https://a/q", 1), station("  Spaced \n name ", "ES", "https://a/w", 1, "codec", "AAC+"), "junk", null));

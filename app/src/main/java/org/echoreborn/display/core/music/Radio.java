@@ -146,7 +146,8 @@ public final class Radio {
         boolean before = holds.isEmpty();
         if (value) holds.add(why); else holds.remove(why);
         if (before == holds.isEmpty() || !on) return;
-        if (value) shut(); else open(station);
+        // Not open(): that would throw away a search under way.
+        if (value) shut(); else { attempts = 0; lostAt = -1; connect(); }
         changed.run();
     }
     public void duck(boolean value) { ducked = value; if (sounding) player.volume(ducked ? 15 : 100); }
@@ -185,26 +186,29 @@ public final class Radio {
         // Never heard since it was chosen: the directory often has the same station at another address.
         if (!heard && !spare.isEmpty()) {
             Station next = spare.remove(0);
-            for (int i = 0; i < recent.size(); i++) if (recent.get(i).same(station)) recent.set(i, next);
-            station = next; save.accept(encode()); retryAt = now; changed.run(); return;
+            final Station dead = station;
+            recent.removeIf(x -> x.same(dead) || x.same(next)); recent.add(0, next);
+            station = next; save.accept(encode()); connect(); changed.run(); return;
         }
         if (lostAt < 0) lostAt = now;
         if (now - lostAt >= GIVE_UP_MS) { on = false; problem = Problem.SILENT; }
         else { retryAt = now + RETRY_MS[Math.min(attempts++, RETRY_MS.length - 1)]; if (attempts > 2) problem = Problem.SILENT; }
         changed.run();
     }
+    /** Less of it while there is another address to try. */
+    private long patience() { return !heard && !spare.isEmpty() ? 10_000 : CONNECT_TIMEOUT; }
     /** Called with each frame, and whenever {@link #due} says something is due. */
     public void tick() {
         if (!on || !holds.isEmpty()) return;
         long now = clock.getAsLong();
         if (retryAt >= 0 && now >= retryAt) connect();
-        else if (openedAt >= 0 && now - openedAt >= CONNECT_TIMEOUT) onLost(number);
+        else if (openedAt >= 0 && now - openedAt >= patience()) onLost(number);
     }
     /** Milliseconds until {@link #tick} has something to do, or -1. */
     public long due(long now) {
         if (!on || !holds.isEmpty()) return -1;
         if (retryAt >= 0) return Math.max(0, retryAt - now);
-        return openedAt >= 0 ? Math.max(0, openedAt + CONNECT_TIMEOUT - now) : -1;
+        return openedAt >= 0 ? Math.max(0, openedAt + patience() - now) : -1;
     }
 
     // ------------------------------------------------------------ the directory
@@ -226,7 +230,12 @@ public final class Radio {
                     if (best != null) {
                         String called = tidy(best.name, name);
                         List<Station> others = new ArrayList<>();
-                        for (Station x : list) if (x != best && x.same(best) && x.country.equals(best.country) && !x.url.equals(best.url) && others.size() < 4) others.add(x.as(called));
+                        // The very same station first, then its regional or sister versions under their own names; never "Heart 80s" for "Heart".
+                        for (int pass = 0; pass < 2; pass++) for (Station x : list) {
+                            boolean twin = x.same(best), kin = closeness(x.name, name) <= 1 && digits(x.name).equals(digits(name));
+                            if (x == best || !x.country.equals(best.country) || x.url.equals(best.url) || others.size() >= 5 || (pass == 0 ? !twin : twin || !kin)) continue;
+                            others.add(twin ? x.as(called) : x);
+                        }
                         begin(best.as(called)); spare = others; return;
                     }
                     problem = Problem.NOT_FOUND;
@@ -313,6 +322,7 @@ public final class Radio {
         for (String w : words(asked)) if (!words.contains(w)) return 3;
         return 2;
     }
+    private static String digits(String s) { return s.replaceAll("\\D", ""); }
     private static String plain(String s) { return Normalizer.normalize(s, Normalizer.Form.NFD).replaceAll("\\p{M}+", "").toLowerCase(Locale.ROOT); }
     private static String[] words(String s) { return plain(s).replaceAll("(?<=\\p{L})(?=\\d)", " ").replaceAll("[^\\p{L}\\d]+", " ").trim().split(" "); }
     static String key(String s) { return plain(s).replaceAll("[^\\p{L}\\d]+", ""); }
