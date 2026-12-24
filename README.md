@@ -52,10 +52,11 @@ not emulator captures; the coloured block marks where YouTube's player sits. Rea
 
 ## Install on a phone
 
-1. Open the latest successful **Android build** run in the Actions tab.
-2. Download the `echo-reborn-debug-apk` artifact and unzip it.
-3. Install: `adb install -r app-debug.apk`, or copy the APK to the phone and
-   open it (allow "install unknown apps" for your file manager).
+1. Open the [Releases page](https://github.com/trimbaland/EchoReborn/releases) on
+   the phone and download the file ending in `64bit.apk`.
+2. Open it, and allow your browser to install apps when Android asks.
+3. If Android says it conflicts with another version, remove the old test build
+   first. Versions from 0.7.0 on update each other and keep their settings.
 4. Rotate to landscape. The app keeps the screen on while open.
 
 Optional: to make it the home screen on a dedicated device,

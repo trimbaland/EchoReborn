@@ -11,6 +11,12 @@ on:
 permissions:
   contents: read
 
+# The household certificate's fingerprint. Not a secret: every signed app carries
+# it. Anything published must match, because an app signed with another key cannot
+# be installed over the one on the Echo without losing its settings.
+env:
+  HOUSEHOLD_CERTIFICATE: 3b36f8c865c106176fabff35e9d5f897f349fb6922488b2c663b67d4a51f8e74
+
 concurrency:
   group: android-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
@@ -62,9 +68,13 @@ jobs:
           KEY: ${{ secrets.ECHO_SIGNING_KEY }}
         run: |
           if [ -n "$KEY" ]; then
-            printf '%s' "$KEY" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/household.p12"
+            printf '%s' "$KEY" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/household.p12" || { echo "ECHO_SIGNING_KEY was not copied whole"; exit 1; }
+            found=$(keytool -list -v -keystore "$RUNNER_TEMP/household.p12" -storepass echo-reborn -alias echo-reborn 2>/dev/null | sed -n 's/.*SHA256: //p' | tr -d ':' | tr 'A-F' 'a-f')
+            test "$found" = "$HOUSEHOLD_CERTIFICATE" || { echo "ECHO_SIGNING_KEY is not the household key, or was not copied whole"; exit 1; }
             echo "ECHO_KEYSTORE=$RUNNER_TEMP/household.p12" >> "$GITHUB_ENV"
             echo "Signed with the household certificate" >> "$GITHUB_STEP_SUMMARY"
+          elif [ "${GITHUB_REF#refs/heads/release/v}" != "$GITHUB_REF" ]; then
+            echo "Add the ECHO_SIGNING_KEY secret before publishing"; exit 1
           else
             echo "No signing secret: this build cannot update an installed app" >> "$GITHUB_STEP_SUMMARY"
           fi
@@ -220,10 +230,23 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: echo-reborn-debug-apk
+      - uses: actions/checkout@v4
+        with:
+          path: source
+      - name: Check the certificate and version inside each app
+        run: |
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          for apk in app-*-debug.apk; do
+            "$tools/apksigner" verify --print-certs "$apk" | tee certs.txt
+            grep -q "SHA-256 digest: $HOUSEHOLD_CERTIFICATE" certs.txt || { echo "$apk is not signed with the household key"; exit 1; }
+            "$tools/aapt2" dump badging "$apk" | grep "^package:" | tee package.txt
+            grep -q "versionName='${GITHUB_REF_NAME#release/v}'" package.txt || { echo "$apk is not ${GITHUB_REF_NAME#release/}"; exit 1; }
+          done
       - name: Publish the app
         run: |
           version="${GITHUB_REF_NAME#release/}"
           mv app-armeabi-v7a-debug.apk "EchoReborn-$version-32bit.apk"
           mv app-arm64-v8a-debug.apk "EchoReborn-$version-64bit.apk"
-          gh release create "$version" EchoReborn-*.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
-            --title "Echo Reborn $version" --notes "Test build. Not yet verified on the Echo Show 5. Contains no household data or keys."
+          sha256sum EchoReborn-*.apk | tee checksums.txt
+          gh release create "$version" EchoReborn-*.apk checksums.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "Echo Reborn $version" --notes-file "source/docs/releases/$version.md"
