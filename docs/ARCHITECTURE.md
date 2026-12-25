@@ -2,8 +2,8 @@
 
 ## Principles
 
-- **Native Java, Android views, no runtime dependencies.** The APK contains the
-  app and three small font files. JUnit is test-only.
+- **Native Java, one runtime dependency.** TensorFlow Lite runs the wake word. The APK
+  otherwise holds only the app, its models and three small font files. JUnit is test-only.
 - **One custom-drawn view.** The entire interface is drawn by a single `View`.
   That gives exact control of typography and spacing at 960×480, avoids deep
   view hierarchies on a 1 GB device, and lets the same code render previews off-device.
@@ -17,30 +17,36 @@
 ```
 app/src/main/java/org/echoreborn/display/
 ├── core/                      Pure Java, no Android imports
-│   ├── theme/                 Palette (4 themes + contextual colours), schedule, contrast maths
-│   ├── timers/                TimerBook, NamedTimer: wall-clock based, serialisable
-│   ├── shopping/              ShoppingList: accent-aware de-duplication
-│   ├── settings/              Settings: clock, language, theme override/schedule, brightness, idle
-│   ├── voice/                 CommandParser: offline EN/ES intents (timers, shopping, songs)
-│   ├── assistant/             Gemini Live: LiveSession protocol, HouseholdTools, prompt, VoicePort
-│   ├── music/                 MusicPort; YouTube search rules and YouTubeSession playback logic
-│   ├── net/                   WebSocketClient: RFC 6455, TLS with hostname verification
-│   ├── ui/                    AppUi (screens, navigation, touch), Painter, Icons, I18n
-│   └── util/                  Codec: tab-separated record encoding for persistence
-├── MainActivity.java          Hosts DisplayView; immersive; brightness; text entry dialogs
-├── DisplayView.java           Single View; scales logical 480-high layout; schedules redraws
+│   ├── ui/                    AppUi (every screen, navigation, touch), Painter, Icons, I18n
+│   ├── assistant/             Gemini Live: LiveSession, HouseholdTools, prompt, Dismissal
+│   ├── voice/                 CommandParser: offline English and Spanish commands
+│   ├── wake/                  WakeHead: the trained part of the wake word
+│   ├── music/                 MusicPort; YouTube and YouTubeSession; Radio; WithRadio joins them; lyrics
+│   ├── home/                  LightPort; CombinedDevices; Tapo, Smart Life, Home Assistant
+│   ├── recipe/                RecipeText (pasted recipes), StepTimes, RecipeBook, CookSession
+│   ├── weather/               LocalInfo, WeatherSnapshot, RainOutlook, CountryClock
+│   ├── setup/                 PhoneLink (the page for phones), Qr
+│   ├── timers/ shopping/ settings/ theme/
+│   └── net/ util/             WebSocketClient; Json, Codec
+├── MainActivity.java          Hosts DisplayView; wires everything; dialogs; brightness
+├── DisplayView.java           Single View; scales the 480-high layout; schedules redraws
 ├── AndroidPainter.java        Painter on android.graphics.Canvas
-├── Store.java                 Process-wide state + SharedPreferences persistence
-├── TimerAlarms.java           One AlarmManager.setAlarmClock per running timer
-├── TimerAlarmReceiver.java    Alarm, boot, package-replaced and clock-change broadcasts
-├── TimerRingService.java      Foreground service: alarm sound + full-screen notification
-├── VoiceController.java       Mic 16 kHz → Gemini → speaker 24 kHz; AEC, ducking, idle shut-off
-├── YouTubeMusic.java          Default music source: search, pictures, MusicPort
-├── YouTubePlayerView.java     YouTube's own player, the only WebView
-├── LyricsClient.java          LRCLIB lookup shared by both sources
-└── SpotifyMusic.java          Optional source, created only when chosen
-tools/preview/                 Java2D Painter + renderer for 960×480 PNG previews
-tools/emulator/capture.sh      Emulator screenshot + resource capture (CI)
+├── Store.java                 Process-wide state and saving; keys kept apart from settings
+├── Recovery.java              Brings the app back after a failure
+├── TimerAlarms, TimerAlarmReceiver, TimerRingService   Exact alarms, boot, the chime
+├── VoiceController.java       Mic 16 kHz → Gemini → speaker 24 kHz
+├── WakeController, PepeDetector   Local wake word; one microphone owner at a time
+├── YouTubeMusic, YouTubePlayerView   Default music; the only WebView
+├── RadioPlayer.java           Android's own MediaPlayer
+├── TapoController, SmartLifeController, HomeAssistantLights
+├── WeatherController, LyricsClient
+└── Spotify…, MediaMonitorService, PrivateTokenVault   Optional Spotify; encrypted logins
+app/src/main/resources/…/core/setup/phone.html   The page phones see, both languages
+tools/test/core-tests.sh       Unit tests with only a JDK
+tools/android/                 Rough treatment and YouTube checks on an emulator (CI)
+tools/preview/                 Draws every screen to PNG with the app's own code
+tools/wake/                    Wake word model, training and tests
+tools/setup/                   Drives the phone page in a real browser
 ```
 
 ## Responsibilities (as requested in the brief)
@@ -52,8 +58,9 @@ tools/emulator/capture.sh      Emulator screenshot + resource capture (CI)
 | Timer scheduling | `TimerAlarms`, `TimerAlarmReceiver`, `TimerRingService` |
 | Shopping list storage | `core/shopping` + `Store` |
 | Voice command routing | `core/voice/CommandParser`, `AppUi.runCommand` |
-| External service adapters | *Phase 3*: will live in `integrations/` behind interfaces |
-| Device-specific hardware | `MainActivity` brightness; Echo specifics in phase 4 |
+| External services | A pure Java protocol in `core/`, an Android class that connects it |
+| Set up from a phone | `core/setup`, `MainActivity` |
+| Echo specifics | Brightness in `MainActivity`; the rest is in docs/HARDWARE.md |
 
 ## Timers
 

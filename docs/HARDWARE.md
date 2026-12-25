@@ -6,29 +6,22 @@
 | Display | 5.5", 960×480, touchscreen |
 | RAM | 1 GB |
 | Stock | Fire OS, reported firmware 6575.1, build NS65751/8892 |
-| Target | Custom Android 11, **only if compatibility is confirmed** |
+| Target | Custom Android 11 |
 
 ## Status
 
-- Fastboot screen reachable (hold all three buttons).
-- **Blocked:** Windows does not enumerate the device over USB. Current cable
-  runs through a USB-C hub; a direct USB-C to micro-USB data cable is on order.
+The app has run on the Echo: DAY-ONE-ACCEPTANCE sections J and K record the owner's
+feedback from it on 19 December 2026, around version 0.3.7. This file was written the
+day before and had not caught up.
 
-## Next read-only steps (after the cable arrives)
+Still to be written down, with the owner's help and without serial numbers:
 
-```powershell
-cd $env:USERPROFILE\EchoReborn\platform-tools
-.\fastboot.exe devices
-.\fastboot.exe getvar product
-.\fastboot.exe getvar lk_build_desc
-```
+- The system it now runs, its Android version and how it was installed
+- `adb shell getprop ro.product.cpu.abi`, which decides between the 32-bit and 64-bit file
+- The video engine version: Devices → Other options → Check this Echo
+- Which version of Echo Reborn is on it (Settings shows it) and who signed it
 
-These only read information. Record the output (without serial numbers) in a
-private note, not in this public repository.
-
-If `fastboot devices` is still empty: try a different USB port directly on the
-PC (not a hub), check Device Manager for an unknown "Android" device, and check
-whether a USB driver is needed.
+The gate below applies to any further change to the Echo's own software.
 
 ## Gate before anything destructive
 

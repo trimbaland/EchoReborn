@@ -1,5 +1,7 @@
 # Echo Reborn engineering instructions
 
+**Start with [docs/HANDOVER.md](docs/HANDOVER.md)**: what is done, what is unproven, the signing key to settle first, and how to test. Quick check with only a JDK: `tools/test/core-tests.sh`.
+
 ## Product contract (owner feedback, 19 December 2026)
 - This is a day-to-day bilingual kitchen display on a 1 GB Echo Show 5, not a launcher for other apps. The 960x480 screen and actual device are the baseline; an S24 test is not evidence of Echo performance.
 - One-time setup is a P0 requirement. After pairing, both household phones should be able to share a recipe to the display without IP addresses, repeated codes, or opening a temporary receiver. Protect/revoke paired devices; do not trade security for convenience.

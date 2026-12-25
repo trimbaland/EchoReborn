@@ -6,7 +6,9 @@ It also runs on any Android 8+ phone in landscape for testing.
 
 ![Home, evening theme with timers](docs/screenshots/02-home-evening-with-timers.png)
 
-## What works today (local MVP, no accounts)
+## What works today
+
+Built and tested on emulators. Nothing from 0.5.0 on has been reported working on the Echo yet. Picking this up? Start with [docs/HANDOVER.md](docs/HANDOVER.md).
 
 | Feature | Status |
 |---|---|
@@ -18,13 +20,14 @@ It also runs on any Android 8+ phone in landscape for testing.
 | Settings: 12/24 h, language, theme preview, schedule, night brightness, idle return | Implemented, unit-tested |
 | Night theme dims the real backlight | Implemented; needs device verification |
 | Bilingual typed commands (timers, shopping) routed locally | Implemented, unit-tested |
-| Gemini voice assistant (EN/ES, can set timers, edit the list, play songs) | Implemented, protocol unit-tested; needs a free API key and a phone test |
+| Gemini voice assistant (EN/ES, can set timers, edit the list, play songs) | Implemented; earlier versions answered aloud on the owner's phone and Echo. Needs a free API key |
 | Music | Any song by voice or search through YouTube's official player, with synchronised lyrics; free, needs one search key ([setup](docs/SETUP-GEMINI-AND-MUSIC.md)). Unit-tested; needs the real Echo. Spotify optional |
 | Radio | Free live stations by name, no key or account; plays, reconnects and gives way to alarms and Pepe on an Android 11 emulator; needs the real Echo |
 | Recipes | From Pepe, or any recipe pasted on a phone; step timers and ingredients to the shopping list ([how](docs/RECIPES.md)). Pairing once for direct sharing is not built |
 | Set up from a phone | Scan a code, paste keys and logins; encrypted with the code on the screen |
 | Lights and plugs | Smart Life and Tapo in one list, by touch and voice, no hub; protocol-tested, needs real devices ([setup](docs/SETUP-LIGHTS.md)) |
-| Weather, shared list | Not connected |
+| Weather | Forecast, and when rain starts or stops, from Open-Meteo; no key |
+| Shopping list on phones | Add to it or take a copy by scanning a code; it does not stay in step |
 
 See [CHANGELOG.md](CHANGELOG.md) for exactly what has been compiled and tested.
 
@@ -65,12 +68,14 @@ Optional: to make it the home screen on a dedicated device,
 ## Build
 
 ```bash
+tools/test/core-tests.sh                            # JDK only: all unit tests
 gradle :app:testDebugUnitTest :app:assembleDebug   # JDK 17, Android SDK 35
 tools/preview/render.sh                             # JDK only: renders PNG previews
 ```
 
 ## Docs
 
+- [Handover: current state and next steps](docs/HANDOVER.md)
 - [Set up Gemini and music](docs/SETUP-GEMINI-AND-MUSIC.md)
 - [Connect lights and plugs](docs/SETUP-LIGHTS.md)
 - [Day-one acceptance and performance budgets](docs/DAY-ONE-ACCEPTANCE.md)

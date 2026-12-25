@@ -22,7 +22,7 @@
 | `LiveSessionTest` | Gemini setup message shape, audio gating until set-up completes, transcripts, interruption flush, tool calls answered with ids, goAway, bad-key close reason |
 | `HouseholdToolsTest` | Every assistant tool, ambiguous timer handling, Spotify missing, bad input |
 
-Run: `gradle :app:testDebugUnitTest`. CI publishes the HTML report as the
+Run: `tools/test/core-tests.sh` (JDK only) or `gradle :app:testDebugUnitTest`. CI publishes the HTML report as the
 `reports` artifact.
 
 ## Rough treatment of the real app
@@ -114,9 +114,8 @@ connections, alarms, Pepe, thirty quick changes, and one stream open at a time.
 
 ## Not yet verified
 
-- Behaviour on the Echo Show 5 itself (display, touch, speaker, brightness).
-- Real resource numbers on 1 GB hardware (targets: <20 MB APK, <100 MB idle
-  RAM, <2% idle CPU).
+- 0.5.0 and later on any real device. Recorded feedback names the Echo only up to about 0.3.7.
+- Real resource numbers on 1 GB hardware.
 
 
 ## 19 Dec 2026: release gates for 1 GB hardware

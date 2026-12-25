@@ -1,49 +1,25 @@
-# Integrations roadmap (phase 3)
+# Roadmap
 
-Each integration lands separately, behind an interface in `integrations/`, so a
-failure can be isolated and the app keeps working offline. Nothing below is
-implemented yet, and none of it is claimed as working.
+What to do next, in order, is in [HANDOVER.md](HANDOVER.md). This is the state of each
+part. "Emulator" means the real app on Android 11 in the cloud.
 
-| Area | Leading option to evaluate | Open questions before building |
+| Part | State | Still open |
 |---|---|---|
-| Weather + next-hour rain | A provider with a minute-level precipitation nowcast for the UK and Spain | Coverage at the household locations (UK and Spain), cost, API key handling (runtime config, never in git). If no nowcast is available, show nothing rather than an invented forecast. |
-| Shared shopping list | Home Assistant shopping list (to-do entity) | Who hosts Home Assistant; phone access for both household members. Google Keep has no supported public API for this, so it is not planned. |
-| Lights by room | Home Assistant as the integration layer | Which bulbs/hubs are used now; what can be migrated from Alexa routines; HA hosting (not on the Echo itself). |
-| Bilingual assistant | **Chosen: Gemini Live API, called directly from the app** (client built, see below) | Wake word (on-device, later); microphone and echo cancellation on cronos; free-tier reliability and privacy. The Gemini app itself needs Google Play Services, which custom ROMs lack. |
-| Music | **Chosen: YouTube's official embedded player plus its free search API** (built in 0.6.0) | The household has no paid music account and does not want to rely on Spotify. Needs a check on the real Echo for WebView version, memory and smoothness. Spotify stays as an option. |
-| Lyrics | LRCLIB (free, synced lyrics) | Matched on artist, title and length; unsynchronised words as a fallback. |
+| Clock, themes, timers, reminders, alarms | Built; emulator | Loudness and night brightness on the Echo |
+| Gemini assistant | Built. The owner confirmed spoken answers on the phone (0.3.4) and the Echo (around 0.3.7) | Changes since 0.5.0 on a real device |
+| Wake word, "Oye / Hey / Hola Pepe" | Retrained in 0.5.0; computer voices only | Both household voices, music, false wakes |
+| YouTube music and lyrics | Built; a stand-in video on the emulator | **Any real song**; memory and smoothness on the Echo |
+| Radio | Built; real broadcasters on the emulator | The Echo; RNE Radio 3 |
+| Spotify | Optional, off by default | Premium account; not a priority |
+| Lights and plugs: Tapo, Smart Life, Home Assistant | Built, one list; simulated devices | Real bulbs and plugs |
+| Weather and rain times | Built, Open-Meteo, no key | Accuracy against the window |
+| Recipes | Built: from Pepe, or pasted on a phone | Pairing once, so Share reaches the display directly |
+| Shopping list | Built; to and from a phone by code | Staying in step with phones |
+| Set up from a phone | Built, encrypted; real browser on a desktop | Real phones |
 
-## Status of the voice and music work
+## Set aside for now
 
-| | Status |
-|---|---|
-| Gemini Live client (WebSocket, setup, audio in/out, tool calls) | Implemented; protocol unit-tested against recorded-style messages; **not yet run against Google** |
-| Gemini tools: timers, shopping list, play song, music controls | Implemented, unit-tested |
-| Mic/speaker, echo cancellation, ducking, idle shut-off | Implemented; needs a phone test |
-| Spotify hand-off and media keys | Implemented; needs a phone test |
-| Wake word ("hands-free") | Not started; tap the mic for now |
-
-Decisions that need the household:
-
-- Where to host Home Assistant / Music Assistant (e.g. an existing always-on machine).
-- Whether any paid API (weather nowcast, LLM) is acceptable, and the monthly budget.
-
-## First phone feedback — revised day-one gate
-
-Music and light control are P0, not phase 3. Spotify Free remains the test provider; the household may choose Premium later. Build a provider-independent display against observed player state now, then evaluate Music Assistant with Spotify Premium for fully integrated playback. Do not create or pay for an account. Tapo and Smart Life (Tuya) are confirmed ecosystem inputs. Home Assistant is the intended host; confirm host, exact devices and room groups with the owner. See docs/SETUP-LIGHTS.md.
-
-0.3.1 implements the initial Spotify session and LRCLIB display, and the first HA touch light controls. Voice lighting, automatic exact-song play, album artwork, hardware wake word, shared list and weather remain gates for a later build.
-
-## 19 Dec 2026: second phone feedback and superseding decision
-
-See [day-one acceptance criteria](DAY-ONE-ACCEPTANCE.md), the authoritative
-P0 contract. The previous Spotify Free search hand-off and temporary recipe
-receive window are proofs of concept, **not acceptable final experiences**.
-Do not add more user-visible shortcuts. Use the official Spotify Android SDK
-+ Web API first (pending Premium/developer authorization and measured Echo
-RAM); keep the player hidden in ordinary use, fill the real account library,
-and require end-to-end tests. Evaluate a permanent authenticated companion
-pairing with local discovery and optional cloud relay, not another temporary
-IP/PIN. Google Home Android APIs are the preferred next investigation for
-Tapo/Smart Life lights without an always-on host, conditional on Google
-services/ROM support; keep HA as an option, not an assumption.
+- **Google Home's Android kit** for lights: needs Google Play services, which custom systems usually lack.
+- **Google Keep** for shopping: no public way in.
+- **A home server** (Home Assistant, Music Assistant) as a requirement. An existing Home Assistant still works.
+- **Paid rain radar.** Open-Meteo's quarter-hour figures are free. Revisit only if they disappoint.
