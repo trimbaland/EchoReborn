@@ -971,9 +971,14 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     }
     private String traced;
 
+    /**
+     * Used by the emulator checks only. The app that people install is a debug
+     * build too, and there any other app on the device could send these.
+     */
     private void handleDebugExtras(Intent intent) {
         boolean debuggable = (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
-        if (!debuggable || intent == null || intent.getExtras() == null) return;
+        boolean emulator = "ranchu".equals(android.os.Build.HARDWARE) || "goldfish".equals(android.os.Build.HARDWARE);
+        if (!debuggable || !emulator || intent == null || intent.getExtras() == null) return;
         if (!intent.getBooleanExtra("welcome", false)) greeted = true; else { greeted = false; store.settings.welcomed = false; }
         if (greeted && !store.settings.welcomed) { store.settings.welcomed = true; store.saveSettings(); }
         if (intent.getBooleanExtra("reset", false)) {

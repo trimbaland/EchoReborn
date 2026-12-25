@@ -279,7 +279,7 @@ public class EverydayTest {
         List<Object> qt = new ArrayList<>(), q = new ArrayList<>(), ht = new ArrayList<>(), h = new ArrayList<>(), c = new ArrayList<>();
         java.time.LocalDateTime t = java.time.LocalDateTime.of(2026, 12, 18, 13, 0);
         for (int i = 1; i < 30; i++) { qt.add(t.plusMinutes(15 * i).toString()); q.add(i > 2 && i < 6 ? .4 : 0.0); ht.add(t.plusHours(i).toString()); h.add(0.0); c.add(5); }
-        Map<String, Object> data = Json.o("ok", true, "location", "Elche", "timezone", "Europe/Madrid", "current", Json.o("temperature_2m", 14, "apparent_temperature", 12), "hourly", Json.o("time", ht, "precipitation", h, "precipitation_probability", c), "quarter_hours", Json.o("time", qt, "precipitation", q));
+        Map<String, Object> data = Json.o("ok", true, "location", "Murcia", "timezone", "Europe/Madrid", "current", Json.o("temperature_2m", 14, "apparent_temperature", 12), "hourly", Json.o("time", ht, "precipitation", h, "precipitation_probability", c), "quarter_hours", Json.o("time", qt, "precipitation", q));
         host.weather = WeatherSnapshot.parse(data, host.now); draw(); sees("Rain in about 25 min"); assertFalse(said().contains("Feels like"));
         ui.show(AppUi.Screen.WEATHER); draw(); sees("Rain in about 25 min");
         ui.show(AppUi.Screen.HOME); ui.timers.start("Pasta", 3600_000, host.now); sleep(10 * 60_000); sees("Rain 15 min");
@@ -311,7 +311,7 @@ public class EverydayTest {
     }
     @Test public void theChecklistShowsWhatIsLeft() {
         host.phone = new AppUi.PhonePage("http://192.168.1.9:40000/#0123456789AB", "192.168.1.9:40000", "0123-4567-89AB", "");
-        ui.settings.homeTown = "Elche"; ui.showPhone(""); draw(); sees("Ready"); sees("a free Gemini key"); sees("or open 192.168.1.9:40000");
+        ui.settings.homeTown = "Murcia"; ui.showPhone(""); draw(); sees("Ready"); sees("a free Gemini key"); sees("or open 192.168.1.9:40000");
         host.phone = new AppUi.PhonePage(host.phone.link, host.phone.address, host.phone.code, "Pepe is ready"); draw(); sees("Pepe is ready");
         host.phone = new AppUi.PhonePage("", "", "", ""); draw(); sees("Connect this Echo"); ui.show(AppUi.Screen.HOME); assertEquals(1, host.phoneClosed);
     }

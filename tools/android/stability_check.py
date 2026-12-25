@@ -458,7 +458,7 @@ def phone():
     page = web(link, "GET / HTTP/1.1\r\nHost: display\r\n\r\n"); check("the phone page opens", "Kitchen display" in page and code not in page, f"{len(page) // 1024} KB")
     r = post(link, sealed(code, "shopping", text="milk\n- eggs, bread")); a, _ = wait("list=3", 6); check("shopping sent from a phone arrives", r["ok"] and a, r["message"])
     r = post(link, sealed("000000000000", "shopping", text="junk")); check("a wrong code is refused", r["ok"] is False and "list=3" in now_state(), r["message"])
-    for kind, fields in (("town", {"town": "Elche, Spain"}), ("town", {"town": "Qwxzy"}), ("gemini", {"key": "AIza" + "x" * 35}), ("youtube", {"key": "AIza" + "x" * 35}), ("tapo", {"email": "a@example.com", "password": "x"})):
+    for kind, fields in (("town", {"town": "Murcia, Spain"}), ("town", {"town": "Qwxzy"}), ("gemini", {"key": "AIza" + "x" * 35}), ("youtube", {"key": "AIza" + "x" * 35}), ("tapo", {"email": "a@example.com", "password": "x"})):
         begun = time.time(); r = post(link, sealed(code, kind, **fields)); print(f"INFO  phone {kind} {list(fields.values())[0][:12]}: {r['ok']} {r['message'][:150]!r} in {time.time() - begun:.0f} s", flush=True)
         if kind in ("gemini", "youtube"): check(f"a made-up {kind} key is not accepted", r["ok"] is False, r["message"][:90])
     shot("set-up-after"); r = post(link, sealed(code, "recipe", text=RECIPE)); a, _ = wait("screen=RECIPE.*recipe=1", 6); time.sleep(1); shot("recipe-ingredients"); check("a recipe pasted on a phone opens on the display", r["ok"] and a, r["message"])

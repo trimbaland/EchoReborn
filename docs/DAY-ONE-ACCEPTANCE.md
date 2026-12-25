@@ -144,5 +144,5 @@ A successful Gradle build and unit tests mean compile/logic evidence only. No th
 - R4: Paste three recipes from sites you use. Nothing missing or in the wrong place. Ask Pepe for two, one in each language, and check them before cooking.
 - R5: Let a timer ring with wet hands. "Hey Pepe" stops it from across the kitchen, ten tries; note how many needed repeating. It must never stop by itself.
 - R6: The chime is loud enough from the next room.
-- R7: "Rain in about…" against the window for a week, in Surrey and in Spain. The quarter-hour forecast is finer in Surrey than in Elche.
+- R7: "Rain in about…" against the window for a week, in the UK and in Spain. The quarter-hour forecast is finer in the UK than in south-east Spain.
 - R8: A reminder for tomorrow survives a night and a power cut.

@@ -13,6 +13,7 @@
 
 **Changed**
 - Settings are in four tabs.
+- The test hooks behind the emulator checks no longer work on a real device. Until now another app on the same device could have used them to change settings, clear the lists, or listen through Pepe by posing as Gemini.
 - The one-recipe-only, unencrypted phone page of earlier versions is gone.
 
 **Checked by** 267 unit tests including 90,000 random interface steps, a real browser against the phone page, a barcode reader against every size of code, and the app itself on an Android 11 emulator. The alarm chime was tested against the wake word with synthetic voices only. Seventeen of the eighteen stations with buttons were heard from the real broadcasters there; asked for by name, "Radio 3" reached the BBC's, so RNE Radio 3 has not been heard yet. Not on the Echo. See docs/TESTING.md.
