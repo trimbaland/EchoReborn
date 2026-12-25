@@ -6,10 +6,11 @@ then [AGENTS.md](../AGENTS.md), then the part of
 
 ## Where things stand
 
-- **Work from `mvp/0.7-everyday`** (0.7.0, versionCode 21). It contains every other
-  branch, including `mvp/smart-life`, where ChatGPT stopped at 0.4.4.
-- **`main` is still the empty 0.1.0 start.** A task begun there sees none of this.
-  This branch is directly ahead of it, so it can be fast-forwarded when the owner says so.
+- **`main` is current**: 0.7.0, versionCode 21. The owner agreed to bringing it up to date
+  on 25 December. It contains every other branch, including `mvp/smart-life`, where
+  ChatGPT stopped at 0.4.4. `mvp/0.7-everyday` is the same code.
+- **Start new work on a branch from `main`**, named `mvp/…` so the checks run. That
+  one-off yes does not cover later merges: ask before changing `main` again.
 - **Nothing is published.** No releases, tags or pull requests.
 - **0.5.0 and later have never been reported running on a real device**, neither the
   Echo nor the phone. Everything since 0.4.4 is proven on emulators and by unit tests only.
