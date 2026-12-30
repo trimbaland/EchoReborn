@@ -159,6 +159,8 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
         catch(IllegalStateException e){return writing||pendingBytes.get()>0;}
     }
 
+    /** Pepe with the wrong accent is better than no Pepe: stop asking if Gemini refuses the locale. */
+    private boolean localeRefused;
     private long seenHead = -1, seenHeadAt;
     /**
      * Android only starts a stream once its buffer is full, so a very short
@@ -220,6 +222,7 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
         final int current=activation;
         LiveSession s = new LiveSession(store.settings.assistantModelId(),
                 AssistantPrompt.build(startedAt, TimeZone.getDefault(),store.settings.homeTown),
+                localeRefused?"":store.settings.speechLocale(ui.i18n().spanish),
                 new HouseholdTools(ui.household(),localInfo,store.settings.homeTown),
                 new LiveSession.AudioOut() {
                     @Override public void play(byte[] pcm) {
@@ -321,6 +324,7 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
 
     @Override public void onSessionChanged(LiveSession s) {
         if (s != session) return;
+        if (s.localeRefused()) localeRefused = true;
         if (s.state() == LiveSession.State.ERROR || s.state() == LiveSession.State.OFF) {
             // Release the microphone straight away on failure or server close.
             stop();

@@ -5,7 +5,7 @@ package org.echoreborn.display.core.ui;
  * any size and need no image assets. One consistent stroke weight throughout.
  */
 public final class Icons {
-    public enum Icon { MUSIC, BULB, MIC, TIMER, LIST, SLIDERS, BACK, PLUS, MINUS, CLOSE, PAUSE, PLAY, CHECK, SKIP_NEXT, SKIP_PREV, BOOK, SUN, PLUG, POT, RADIO, PHONE, BELL }
+    public enum Icon { MUSIC, BULB, MIC, TIMER, LIST, SLIDERS, BACK, PLUS, MINUS, CLOSE, PAUSE, PLAY, CHECK, SKIP_NEXT, SKIP_PREV, BOOK, SUN, PLUG, POT, RADIO, PHONE, BELL, HEART, HEART_FULL }
 
     private Icons() {}
 
@@ -62,6 +62,11 @@ public final class Icons {
                 g.roundRect(6.5f, 2.5f, 17.5f, 21.5f, 2.5f);
                 g.line(10.8f, 18.4f, 13.2f, 18.4f);
                 break;
+            case HEART_FULL:
+                // Filled with strokes, since the painter fills only circles and rectangles.
+                for (float k = .85f; k > .1f; k -= .15f) heart(g, k);
+                heart(g, 1); break;
+            case HEART: heart(g, 1); break;
             case BELL:
                 g.poly(false, 4, 17.5f, 6, 15, 6, 10.5f, 7.6f, 7, 12, 5, 16.4f, 7, 18, 10.5f, 18, 15, 20, 17.5f, 4, 17.5f);
                 g.line(12, 5, 12, 3);
@@ -133,6 +138,13 @@ public final class Icons {
     }
 
     /** Scaled drawing helper. */
+    /** Drawn about its middle, at this fraction of full size. */
+    private static void heart(G g, float k) {
+        float[] at = {12, 20.2f, 4.4f, 12.6f, 3.2f, 10, 3.4f, 7.2f, 5.2f, 5.2f, 7.8f, 4.6f, 10.2f, 5.4f, 12, 7.6f, 13.8f, 5.4f, 16.2f, 4.6f, 18.8f, 5.2f, 20.6f, 7.2f, 20.8f, 10, 19.6f, 12.6f};
+        for (int i = 0; i < at.length; i += 2) { at[i] = 12 + (at[i] - 12) * k; at[i + 1] = 11.8f + (at[i + 1] - 11.8f) * k; }
+        g.poly(true, at);
+    }
+
     private static final class G {
         final Painter p;
         final float ox, oy, s, w;

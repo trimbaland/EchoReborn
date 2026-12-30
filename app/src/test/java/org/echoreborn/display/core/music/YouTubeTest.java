@@ -230,4 +230,41 @@ public class YouTubeTest {
         assertEquals("a song paused on purpose does not", before + 1, commands.size()); assertEquals("pause", last());
         yt.play(); yt.onState(1); yt.onState(2); now += 60_000; before = commands.size(); yt.onState(0); assertEquals("nor one paused on the video itself a while ago", before, commands.size());
     }
+
+    // ------------------------------------------------------------ favourites
+
+    private static final long DAY = 24 * 3600_000L;
+    private String hearts = "";
+    private void reopen() { yt = open(); yt.restoreFavourites(hearts, s -> hearts = s); yt.setRegion("GB"); yt.setKeyed(true); }
+    private Song keep(String key, String title) { Song s = YouTube.song(video(key, title, "Oasis - Topic", "PT4M"), title, "Oasis - Topic", 240_000); yt.setFavourite(s, true); return s; }
+
+    @Test public void favouritesAreKeptAndPlayed() {
+        reopen(); assertFalse(yt.playFavourites());
+        Song a = keep("a", "Wonderwall"), b = keep("b", "Supersonic"); keep("c", "Live Forever"); keep("c", "Live Forever");
+        assertEquals(3, yt.favouriteCount()); reopen(); assertEquals(3, yt.favourites().size()); assertEquals("newest first", "Live Forever", yt.favourites().get(0).title);
+        yt.playFavourite(yt.favourites().get(1)); assertEquals("load b", last()); yt.next(); assertEquals("load a", last()); yt.next(); assertEquals("round again", "load c", last());
+        assertTrue(yt.playFavourites()); java.util.Set<String> played = new HashSet<>();
+        for (int i = 0; i < 3; i++) { played.add(yt.current().id); yt.next(); }
+        assertEquals(3, played.size()); assertEquals("no searches used", 0, searches());
+        yt.setFavourite(b, false); reopen(); assertFalse(yt.isFavourite(b)); assertTrue(yt.isFavourite(a));
+        yt.playTest("aqz-KE-bpKQ", "Test"); assertNull(yt.favouritable());
+    }
+    @Test public void favouritesAreCheckedAgainAndNeverForgotten() {
+        reopen(); keep("a", "Wonderwall"); String b = keep("b", "Supersonic").id; reopen(); requests.clear();
+        now += 3 * DAY; reopen(); assertEquals("checked lately", 0, requests.size());
+        now += 5 * DAY; catalogue.remove(b); reopen(); assertEquals(1, requests.size()); assertEquals(1, yt.favourites().size()); assertEquals("its place is kept", 2, yt.favouriteCount());
+        requests.clear(); yt.checkFavourites(); reopen(); assertEquals("and not asked about every time", 0, requests.size());
+        now += 40 * DAY; failure = new java.io.IOException(); reopen(); assertEquals("too old to show", 0, yt.favourites().size()); assertEquals(2, yt.favouriteCount());
+        yt.playFavourites(); assertEquals(Problem.OFFLINE, yt.problem());
+        failure = null; video("b", "Supersonic", "Oasis - Topic", "PT4M"); assertTrue(yt.playFavourites()); assertTrue(yt.alive()); assertEquals(2, yt.favourites().size());
+        hearts = "[{\"id\":3},7,{\"id\":\"aaaaaaaaaaa\",\"at\":\"x\"}]"; failure = new java.io.IOException(); reopen(); assertEquals(1, yt.favouriteCount()); hearts = "rubbish"; reopen(); assertEquals(0, yt.favouriteCount());
+    }
+    @Test public void thereIsAnEndToFavourites() {
+        reopen(); for (int i = 0; i < 200; i++) assertTrue(yt.setFavourite(YouTube.song(String.format("%011d", i), "Song " + i, "x", 200_000), true));
+        assertFalse(yt.setFavourite(YouTube.song("zzzzzzzzzzz", "Song", "x", 200_000), true)); requests.clear(); yt.checkFavourites(); assertEquals(4, requests.size());
+    }
+    @Test public void askingForFavourites() {
+        for (String s : new String[]{"my favourites", "Favorites", "our favourite songs", "mis favoritas", "mis canciones favoritas", "Play my favourites"}) assertTrue(s, YouTubeSession.meansFavourites(s));
+        for (String s : new String[]{"Favourite", "My Favourite Things", "My Favourite Game", "Mi favorita", "Favourite Worst Nightmare"}) assertFalse(s, YouTubeSession.meansFavourites(s));
+    }
 }
