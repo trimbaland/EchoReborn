@@ -233,6 +233,14 @@ public class YouTubeScreensTest {
         tap("Music"); tap("Spotify");
         assertEquals(1, ui.settings.musicSource); assertEquals(saves + 1, host.settingsSaves);
         assertEquals(1, Settings.decode(ui.settings.encode()).musicSource);
-        assertEquals("settings saved by older versions", 0, Settings.decode(ui.settings.encode().replaceAll("(\t[^\t]*){2}$", "")).musicSource);
+        assertEquals("settings saved by older versions", 0, Settings.decode(ui.settings.encode().replaceAll("(\t[^\t]*){3}$", "")).musicSource);
+    }
+    @Test public void soundIsAChoiceInSettings() {
+        ui.show(AppUi.Screen.SETTINGS); draw(); int saves = host.settingsSaves;
+        tap("Music"); tap("Clearer");
+        assertEquals(2, ui.settings.sound); assertEquals(saves + 1, host.settingsSaves);
+        assertEquals(2, Settings.decode(ui.settings.encode()).sound);
+        assertEquals("settings saved by older versions", 0, Settings.decode(ui.settings.encode().replaceAll("\t[^\t]*$", "")).sound);
+        assertEquals("a value from a newer version", 0, Settings.decode(ui.settings.encode().replaceAll("\t[^\t]*$", "\t9")).sound);
     }
 }

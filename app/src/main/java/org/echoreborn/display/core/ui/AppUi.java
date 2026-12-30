@@ -86,6 +86,8 @@ public final class AppUi {
         default void placePlayer(float l,float t,float r,float b) {}
         /** Installed version, so a field test always names the build it ran on. */
         default String appVersion(){return "";}
+        /** The chosen sound could not be applied here. */
+        default boolean soundFailed(){return false;}
         default int volumePercent(){return -1;}
         default int brightnessPercent(){return 60;}
         default boolean ambientBrightness(){return false;}
@@ -1589,7 +1591,7 @@ public final class AppUi {
 
     // ---- settings
 
-    private static final int[] SETTING_ROWS = {5, 4, 2, 8};
+    private static final int[] SETTING_ROWS = {5, 4, 3, 8};
     private void drawSettings(Painter p, Palette c) {
         I18n t = i18n(); boolean es = t.spanish;
         float right = header(p, c, t.settings, null, Screen.CONTROLS);
@@ -1673,6 +1675,12 @@ public final class AppUi {
                 float l = pillRight(p, c, r, cy, set ? t.changeKey : t.setKey, null, PillStyle.OUTLINE, set ? c.hairline : c.accent, host::setupYouTube);
                 p.text(set ? (t.spanish ? "Lista" : "Ready") : t.notSet, l - 20, cy + 8, 22, Painter.Weight.REGULAR, c.muted, Painter.RIGHT, 0.02f);
             });
+            boolean refused = settings.sound != 0 && host.soundFailed();
+            y = settingRow(p, c, y, rowH, top, refused ? (es ? "Sonido: no disponible" : "Sound: unavailable") : es ? "Sonido" : "Sound", (cy) -> segmented(p, c, r, cy,
+                    es ? new String[]{"Original", "Con cuerpo", "Más claro"} : new String[]{"Original", "Fuller", "Clearer"}, settings.sound, i -> {
+                        settings.sound = i;
+                        host.settingsChanged();
+                    }));
         } else {
             y = settingRow(p, c, y, rowH, top, t.theme, (cy) -> segmented(p, c, r, cy,
                     new String[]{t.auto, themes[0], themes[1], themes[2], themes[3]}, settings.themeOverride + 1, i -> {

@@ -44,7 +44,7 @@ public final class RenderPreviews {
         boolean wakeOn;
         @Override public boolean wakeOn(){return wakeOn;}
         @Override public AppUi.PhonePage phone(){return phone;}
-        @Override public String appVersion(){return "0.8.0";}
+        @Override public String appVersion(){return "0.8.1";}
         @Override public WeatherSnapshot weather(){return forecast;}
         FakeHost(long now) { this.now = now; }
         @Override public long now() { return now; }
@@ -459,7 +459,7 @@ public final class RenderPreviews {
             u.showListCode();
             render("35-shopping-code"+x,u,960,480);
             u.show(AppUi.Screen.NEW_TIMER);u.draw(new AwtPainter(new BufferedImage(1,1,1).createGraphics(),fontDir),960,480);u.tap(760,52);render("36-remind-at"+x,u,960,480);u.tap(810,340);render("36-remind-daily"+x,u,960,480);for(int i=0;i<3;i++){u.draw(new AwtPainter(new BufferedImage(1,1,1).createGraphics(),fontDir),960,480);u.tap(810,340);}render("36-remind-weekly"+x,u,960,480);
-            for(int i=0;i<4;i++){u.show(AppUi.Screen.SETTINGS);u.draw(new AwtPainter(new BufferedImage(1,1,1).createGraphics(),fontDir),960,480);u.tap(new int[][]{{430,520,600,720},{410,500,590,720}}[k][i],52);render("37-settings-"+i+x,u,960,480);}
+            for(int i=0;i<4;i++){u.show(AppUi.Screen.SETTINGS);u.draw(new AwtPainter(new BufferedImage(1,1,1).createGraphics(),fontDir),960,480);u.tap(new int[][]{{470,570,660,758},{456,555,650,755}}[k][i],52);render("37-settings-"+i+x,u,960,480);}
             FakeVoice v=new FakeVoice();v.state=LiveSession.State.LISTENING;u.setVoice(v);u.show(AppUi.Screen.HOME);render("38-pepe-listening"+x,u,960,480);v.state=LiveSession.State.OFF;
             h.now+=14*60_000L;render("39-alarm"+x,u,960,480);u.timers.acknowledgeAll();for(org.echoreborn.display.core.timers.NamedTimer t:new ArrayList<>(u.timers.all()))if(!t.reminder)u.timers.cancel(t.id);
             h.now+=(es?90:235)*60_000L;render("39-alarm-reminder"+x,u,960,480);
