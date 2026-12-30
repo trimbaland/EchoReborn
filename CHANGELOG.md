@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.0 — reminders that repeat, and favourites (unreleased)
+**New**
+- **Reminders that repeat.** "Every Tuesday at 8, put the bins out", "wake me at 7 on weekdays", every other week up to every four, by voice; every day, Monday to Friday, weekends or one day a week from Timers → New → At a time. They keep their time when the clocks change. Ignoring one never silences the next, and one missed by more than 12 hours, with the display off, waits for its next turn. They have twelve places of their own.
+- **Favourites.** A heart beside the song that is playing and on every row of search results and recent songs. "Play my favourites" shuffles them, "add this to my favourites" keeps the song that is playing. Up to 200. Their details are checked with YouTube weekly, as its terms require; this uses no searches.
+- "Next day" when setting a reminder by touch, instead of tapping "+1 h" twenty-four times.
+
+Not possible yet: monthly reminders, or favourites with Spotify as the music source.
+
 ## 0.7.0 — everyday use (unreleased)
 **New**
 - **Live radio.** Free, no key or account, sound only. "Play Radio 2", "pon Los 40", or Music → Live radio, with buttons for the twelve best-known Spanish stations and six British ones. Stations played are remembered and work without the directory. A dropped station is retried for 15 minutes; alarms silence it and Pepe turns it down. A song replaces the radio and the other way round, so only one uses memory.

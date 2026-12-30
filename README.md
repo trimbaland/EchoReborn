@@ -23,6 +23,8 @@ Built and tested on emulators. Nothing from 0.5.0 on has been reported working o
 | Gemini voice assistant (EN/ES, can set timers, edit the list, play songs) | Implemented; earlier versions answered aloud on the owner's phone and Echo. Needs a free API key |
 | Music | Any song by voice or search through YouTube's official player, with synchronised lyrics; free, needs one search key ([setup](docs/SETUP-GEMINI-AND-MUSIC.md)). Unit-tested; needs the real Echo. Spotify optional |
 | Radio | Free live stations by name, no key or account; plays, reconnects and gives way to alarms and Pepe on an Android 11 emulator; needs the real Echo |
+| Reminders | At a time of day, once or repeating (daily, chosen days, every other week); unit-tested |
+| Favourites | A heart on any YouTube song; "play my favourites"; unit-tested |
 | Recipes | From Pepe, or any recipe pasted on a phone; step timers and ingredients to the shopping list ([how](docs/RECIPES.md)). Pairing once for direct sharing is not built |
 | Set up from a phone | Scan a code, paste keys and logins; encrypted with the code on the screen |
 | Lights and plugs | Smart Life and Tapo in one list, by touch and voice, no hub; protocol-tested, needs real devices ([setup](docs/SETUP-LIGHTS.md)) |

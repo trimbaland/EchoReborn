@@ -122,6 +122,9 @@ final class Store {
     String youTubeRecent() { return prefs.getString("youtube_recent", ""); }
     void saveYouTubeRecent(String value) { prefs.edit().putString("youtube_recent", value).apply(); }
 
+    String youTubeFavourites() { return prefs.getString("youtube_favourites", ""); }
+    void saveYouTubeFavourites(String value) { prefs.edit().putString("youtube_favourites", value).apply(); }
+
     String lyricTiming() { return prefs.getString("lyric_timing", ""); }
     void saveLyricTiming(String value) { prefs.edit().putString("lyric_timing", value).apply(); }
 
