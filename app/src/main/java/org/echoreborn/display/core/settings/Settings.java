@@ -41,11 +41,21 @@ public final class Settings {
      * WebSocket examples use; the second is the older native-audio model, kept
      * as a fallback because Live models change often.
      */
-    public static final String[] ASSISTANT_MODELS = {"gemini-3.8-live", "gemini-2.5-flash-native-audio-latest"};
-    public static final String[] ASSISTANT_MODEL_LABELS = {"3.8 Live", "2.5 Flash audio"};
+    /** Saved by position: add new ones at the end. */
+    public static final String[] ASSISTANT_MODELS = {"gemini-3.8-live", "gemini-2.5-flash-native-audio-latest", "gemini-4-live"};
+    public static final String[] ASSISTANT_MODEL_LABELS = {"3.8 Live", "2.5 Flash audio", "4 Live"};
 
     public String assistantModelId() {
         return ASSISTANT_MODELS[Math.max(0, Math.min(ASSISTANT_MODELS.length - 1, assistantModel))];
+    }
+
+    /**
+     * The accent Gemini speaks with. Left out, its voices lean to American
+     * whatever the prompt says. The 2.5 model does not accept one.
+     */
+    public String speechLocale(boolean spanish) {
+        if (assistantModelId().startsWith("gemini-2.5")) return "";
+        return spanish ? "es-ES" : "en-GB";
     }
 
     public static final int[] IDLE_CHOICES = {30, 60, 120, 300};

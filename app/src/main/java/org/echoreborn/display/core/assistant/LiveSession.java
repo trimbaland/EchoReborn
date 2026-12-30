@@ -46,6 +46,9 @@ public final class LiveSession {
 
     private final String model;
     private final String systemPrompt;
+    /** Speech locale such as en-GB; empty leaves it to Gemini, which then leans to American. */
+    private final String speechLocale;
+    private volatile boolean localeRefused;
     private final HouseholdTools tools;
     private final AudioOut audio;
     private final Executor main;
@@ -77,7 +80,7 @@ public final class LiveSession {
     private volatile boolean commandDone, keepOpen, spoke, closing;
     private static final java.util.Set<String> COMMANDS=new java.util.HashSet<>(java.util.Arrays.asList(
             "set_timer","cancel_timer","pause_timer","resume_timer","add_time_to_timer","set_device",
-            "set_volume","set_brightness","control_music","play_song","play_music","play_radio","show_weather","set_reminder","show_recipe","open_saved_recipe","list_to_phone"));
+            "set_volume","set_brightness","control_music","play_song","play_music","play_radio","play_favourites","favourite_song","show_weather","set_reminder","show_recipe","open_saved_recipe","list_to_phone"));
     private final ExecutorService lookupWorker=java.util.concurrent.Executors.newSingleThreadExecutor(r->{
         Thread t=new Thread(r,"live-lookup");t.setDaemon(true);return t;
     });
@@ -86,9 +89,10 @@ public final class LiveSession {
     private static final int MAX_STARTUP_BYTES = 80_000; // 2.5 seconds, after activation only
     private final List<String> toolLog = new ArrayList<>();
 
-    public LiveSession(String model, String systemPrompt, HouseholdTools tools, AudioOut audio,
+    public LiveSession(String model, String systemPrompt, String speechLocale, HouseholdTools tools, AudioOut audio,
                        Executor main, Listener listener) {
         this.model = model;
+        this.speechLocale = speechLocale;
         this.systemPrompt = systemPrompt;
         this.tools = tools;
         this.audio = audio;
@@ -102,6 +106,8 @@ public final class LiveSession {
     public String userText() { return userText; }
     public String replyText() { return replyText; }
     public String error() { return error; }
+    /** Gemini would not start with this speech locale; the next conversation should leave it out. */
+    public boolean localeRefused() { return localeRefused; }
     public long lastActivity() { return lastActivity; }
     public boolean turnComplete() { return turnComplete; }
     public boolean waitingForFollowUp(){return followUp;}
@@ -153,10 +159,12 @@ public final class LiveSession {
     }
 
     public String setupMessage() {
+        Map<String, Object> speech = Json.o("voiceConfig", Json.o("prebuiltVoiceConfig", Json.o("voiceName","Charon")));
+        if (!speechLocale.isEmpty()) speech.put("languageCode", speechLocale);
         Map<String, Object> setup = Json.o(
                 "model", "models/" + model,
                 "generationConfig", Json.o("responseModalities", Json.a("AUDIO"),
-                        "speechConfig", Json.o("voiceConfig", Json.o("prebuiltVoiceConfig", Json.o("voiceName","Charon")))),
+                        "speechConfig", speech),
                 "realtimeInputConfig", Json.o("activityHandling","NO_INTERRUPTION","automaticActivityDetection", Json.o("prefixPaddingMs",100,"silenceDurationMs",600)),
                 "systemInstruction", Json.o("parts", Json.a(Json.o("text", systemPrompt))),
                 "tools", Json.a(Json.o("functionDeclarations", tools.declarations())),
@@ -388,6 +396,7 @@ public final class LiveSession {
     public void onClosed(int code, String reason) {
         transport = null; transportClosed=true;followUp=false;toolPending=false;lookupWorker.shutdownNow();
         if (state == State.CONNECTING) {
+            localeRefused = !speechLocale.isEmpty() && reason != null && reason.toLowerCase(java.util.Locale.ROOT).contains("language");
             fail(describeClose(code, reason));
         } else if (state != State.ERROR && replyStarted) {
             // Even a socket close can precede local speaker drain. Preserve received PCM.

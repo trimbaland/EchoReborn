@@ -75,6 +75,12 @@ public interface MusicPort {
     default void setLyricsVisible(boolean visible) {}
     default Lrc lyrics() { return Lrc.EMPTY; }
     default String plainLyrics() { return ""; }
+    /** False when {@link #lyrics()} came from a recording of another length, so its times are not this one's. */
+    default boolean lyricsTimed() { return true; }
+    /** Whether a person can say which line is being sung. */
+    default boolean canSyncLyrics() { return false; }
+    /** This line of {@link #lyrics()} is being sung now. */
+    default void syncLyrics(int line) {}
     default boolean lyricsLoading() { return false; }
     default boolean lyricsFailed() { return false; }
 
