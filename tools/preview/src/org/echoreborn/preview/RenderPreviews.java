@@ -58,6 +58,7 @@ public final class RenderPreviews {
         @Override public boolean systemUses24h() { return true; }
         @Override public boolean systemSpanish() { return spanish; }
         @Override public String geminiKeyStatus() { return "••••x7Qa"; }
+        @Override public String voicesStatus() { return "Example · Ejemplo"; }
         @Override public void editGeminiKey() { }
     }
 

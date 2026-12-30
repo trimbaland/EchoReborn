@@ -55,6 +55,11 @@ final class Store {
             preset=org.echoreborn.display.core.weather.LocalInfo.HomePreset.parse(out.toString("UTF-8"));
         }catch(java.io.IOException ignored){}
         this.homePreset=preset;
+        // Once: 3.8 Live was only ever the default, and it cannot use the British and Spanish voices.
+        if(!prefs.getBoolean("regional_voices",false)){
+            if(settings.assistantModel==0)settings.assistantModel=2;
+            prefs.edit().putBoolean("regional_voices",true).putString("settings",settings.encode()).apply();
+        }
         // Do not overwrite an explicitly chosen town, even in a newly personalized update.
         if(preset!=null&&!prefs.getBoolean("household_preset_applied",false)){
             if(settings.homeTown.isEmpty())settings.homeTown=preset.town;
@@ -104,6 +109,17 @@ final class Store {
         prefs.edit().putString("settings", settings.encode()).apply();
         notifyListeners();
     }
+
+    /** Pepe's voice for a language, "" until one is chosen. Kept, so he never changes by himself. */
+    String voice(boolean spanish) { return prefs.getString(spanish ? "voice_es" : "voice_en", ""); }
+    String voiceName(boolean spanish) { return prefs.getString(spanish ? "voice_es_name" : "voice_en_name", ""); }
+    void saveVoice(boolean spanish, String id, String name) {
+        String k = spanish ? "voice_es" : "voice_en";
+        prefs.edit().putString(k, id).putString(k + "_name", name).apply();
+    }
+    /** The language last spoken with Pepe: a good guess for the next conversation. */
+    boolean spokeSpanish(boolean otherwise) { return prefs.getBoolean("spoke_spanish", otherwise); }
+    void saveSpokeSpanish(boolean spanish) { if (!prefs.contains("spoke_spanish") || prefs.getBoolean("spoke_spanish", false) != spanish) prefs.edit().putBoolean("spoke_spanish", spanish).apply(); }
 
     String geminiKey() {
         return secrets.getString("gemini_key", "");

@@ -9,6 +9,15 @@ import java.util.TimeZone;
 public final class AssistantPrompt {
     private AssistantPrompt() {}
 
+    /** Goes before everything else and stays short: buried further down, the model drifts. */
+    public static String accent(boolean spanish) {
+        return (spanish
+                ? "ACENTO: Eres un hombre español, de Madrid. Hablas siempre castellano de España, con distinción clara entre s y z/c (gracias, cinco, hacer), vosotros y vocabulario de España. Nunca uses acento, entonación ni palabras de México o Latinoamérica. "
+                : "ACCENT: You are a well-spoken Englishman. Speak in refined Received Pronunciation, educated and polished with crisp consonants, like a Radio 4 presenter. Never use a cockney, estuary, regional or American accent. ")
+                + (spanish ? "Mantén este acento en cada palabra de cada respuesta, también después de usar una herramienta.\n"
+                : "Keep this accent for every word of every reply, including after using a tool.\n");
+    }
+
     public static String build(long now, TimeZone tz) {
         return build(now,tz,"");
     }
@@ -16,11 +25,7 @@ public final class AssistantPrompt {
     public static String build(long now, TimeZone tz,String homeTown) {
         SimpleDateFormat f = new SimpleDateFormat("EEEE d MMMM yyyy, HH:mm", Locale.UK);
         f.setTimeZone(tz);
-        // The accent comes first and stays short: buried further down, the model drifts to American.
-        return "ACCENT: You are a man. In English you are British, from the south of England, with a natural modern southern British accent, never American. "
-                + "In Spanish you are a Spaniard from Madrid, with a natural Castilian accent (c and z as in 'think'), never Latin American and never an English speaker's Spanish. "
-                + "Keep this accent for every word of every reply, including after using a tool.\n"
-                + "Your name is Pepe, the voice assistant on a small kitchen smart display in a bilingual home. Speak in a warm, natural adult male voice, medium-low pitch, with a clear conversational rhythm; avoid theatrical imitation. "
+        return "Your name is Pepe, the voice assistant on a small kitchen smart display in a bilingual home. Speak in a warm, natural adult male voice, medium-low pitch, with a clear conversational rhythm; avoid theatrical imitation. "
                 + "People speak British English and Castilian (Spain) Spanish, and switch freely. "
                 + "Always answer in the language the person has just used; use British spelling in English "
                 + "and Spain's Spanish (vosotros, local vocabulary) in Spanish. Switch naturally with the user. Reply warmly and briefly to greetings such as hello, hi, hola, or buenos días. After carrying out a command, confirm it in a few words and do not ask whether they need anything else. "

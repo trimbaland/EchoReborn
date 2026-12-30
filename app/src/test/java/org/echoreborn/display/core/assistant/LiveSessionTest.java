@@ -61,7 +61,7 @@ public class LiveSessionTest {
 
     @Before public void setUp() {
         home = new FakeHousehold();
-        session = new LiveSession("gemini-3.8-live", AssistantPrompt.build(home.now, TimeZone.getTimeZone("Europe/London")), "en-GB",
+        session = new LiveSession("gemini-3.8-live", AssistantPrompt.build(home.now, TimeZone.getTimeZone("Europe/London")), new LiveSession.Voices("Brit","Madrid",true), false,
                 new HouseholdTools(home),
                 new LiveSession.AudioOut() {
                     @Override public void play(byte[] pcm) { played.add(pcm); }
@@ -87,12 +87,12 @@ public class LiveSessionTest {
         Object setup = Json.path(Json.parse(lastSent(1)), "setup");
         assertEquals("models/gemini-3.8-live", Json.path(setup, "model"));
         assertEquals(Json.a("AUDIO"), Json.path(setup, "generationConfig", "responseModalities"));
-        assertEquals("Charon",Json.path(setup,"generationConfig","speechConfig","voiceConfig","prebuiltVoiceConfig","voiceName"));
+        assertEquals("Brit",Json.path(setup,"generationConfig","speechConfig","voiceConfig","prebuiltVoiceConfig","voiceName"));
         assertEquals("en-GB",Json.path(setup,"generationConfig","speechConfig","languageCode"));
         assertNotNull(Json.path(setup, "inputAudioTranscription"));
         assertNotNull(Json.path(setup, "outputAudioTranscription"));
         String prompt = Json.str(((Map<?, ?>) Json.arr(Json.path(setup, "systemInstruction", "parts")).get(0)).get("text"));
-        assertTrue("the accent leads the prompt", prompt.startsWith("ACCENT:")&&prompt.indexOf("British")<200&&prompt.indexOf("Castilian")<400);
+        assertTrue("the accent leads the prompt", prompt.startsWith("ACCENT:")&&prompt.indexOf("Received Pronunciation")<200);
         List<Object> fns = Json.arr(Json.path(Json.arr(Json.path(setup, "tools")).get(0), "functionDeclarations"));
         List<String> names = new ArrayList<>();
         for (Object f : fns) names.add(Json.str(Json.path(f, "name")));
@@ -101,20 +101,89 @@ public class LiveSessionTest {
         assertEquals(LiveSession.State.CONNECTING, session.state());
     }
 
-    @Test public void accentFollowsTheDisplayLanguageAndIsLeftOutWhereUnsupported() {
-        org.echoreborn.display.core.settings.Settings s = new org.echoreborn.display.core.settings.Settings();
-        assertEquals("en-GB", s.speechLocale(false)); assertEquals("es-ES", s.speechLocale(true));
-        s.assistantModel = 1; assertEquals("", s.speechLocale(false));
-        s.assistantModel = 2; assertEquals("gemini-4-live", s.assistantModelId()); assertEquals("en-GB", s.speechLocale(false));
-        assertEquals("gemini-4-live", org.echoreborn.display.core.settings.Settings.decode(s.encode()).assistantModelId());
+    // ------------------------------------------------------------ a voice for each language
+
+    private int reconnects;
+    private void listening() {
+        session.canReconnect(0, () -> { reconnects++; session.resume(new LiveSession.Transport() {
+            @Override public void send(String json) { sent.add(json); }
+            @Override public void close() { }
+        }, home.now); });
+        session.onMessage("{\"setupComplete\":{}}", home.now);
     }
-    @Test public void refusedAccentIsReportedSoTheNextConversationCanStart() {
-        session.onClosed(1007, "Unsupported language code 'en-GB'");
-        assertEquals(LiveSession.State.ERROR, session.state()); assertTrue(session.localeRefused());
+    private void hears(String text) { session.onMessage(Json.write(Json.o("serverContent", Json.o("inputTranscription", Json.o("text", text)))), home.now); }
+    private void says(String text) { session.onMessage(Json.write(Json.o("serverContent", Json.o("outputTranscription", Json.o("text", text)))), home.now); }
+    private void speaks(int bytes) {
+        String data = java.util.Base64.getEncoder().encodeToString(new byte[bytes]);
+        session.onMessage(Json.write(Json.o("serverContent", Json.o("modelTurn", Json.o("parts", Json.a(Json.o("inlineData", Json.o("data", data))))))), home.now);
     }
-    @Test public void otherRefusalsKeepTheAccent() {
-        session.onClosed(1007, "API key not valid");
-        assertFalse(session.localeRefused());
+    private Object speech() { return Json.path(Json.parse(session.setupMessage()), "setup", "generationConfig", "speechConfig"); }
+    private void voiceIs(String locale, String name) {
+        assertEquals(locale, Json.path(speech(), "languageCode")); assertEquals(name, Json.path(speech(), "voiceConfig", "prebuiltVoiceConfig", "voiceName"));
+    }
+
+    @Test public void spanishOnAnEnglishDisplayGetsTheSpanishVoiceBeforeAnythingIsHeard() throws Exception {
+        listening(); session.sendAudio(new byte[3200], 3200); lastSent(1);
+        hears("¿Qué tiempo hace hoy?"); speaks(960);
+        assertEquals(1, reconnects); assertTrue("not a word in the wrong voice", played.isEmpty());
+        assertEquals(LiveSession.State.CONNECTING, session.state()); voiceIs("es-ES", "Madrid");
+        assertTrue(session.setupMessage().contains("ACENTO: Eres un hombre español"));
+        session.onOpen(); lastSent(2); session.onMessage("{\"setupComplete\":{}}", home.now);
+        String again = lastSent(3); assertTrue("the question is asked again", again.contains("audio/pcm;rate=16000"));
+        assertTrue("what was said, then a pause", java.util.Base64.getDecoder().decode(Json.str(Json.path(Json.parse(again), "realtimeInput", "audio", "data"))).length == 3200 + 22_400);
+        hears("¿Qué tiempo hace hoy?"); speaks(960); assertEquals(1, played.size()); assertEquals(1, reconnects); 
+        session.onMessage("{\"serverContent\":{\"turnComplete\":true}}", home.now); assertTrue(session.heardSpanish());
+    }
+    @Test public void englishStaysOnTheEnglishVoice() {
+        listening(); hears("What's the weather like today?"); speaks(960);
+        assertEquals(0, reconnects); assertEquals(1, played.size()); voiceIs("en-GB", "Brit");
+    }
+    @Test public void aCommandInTheOtherLanguageIsCarriedOutOnce() {
+        listening(); int before = home.timers.all().size(); hears("Pon un temporizador de diez minutos");
+        String call = "{\"toolCall\":{\"functionCalls\":[{\"id\":\"1\",\"name\":\"set_timer\",\"args\":{\"name\":\"Pasta\",\"duration_seconds\":600}}]}}";
+        session.onMessage(call, home.now); assertEquals(1, reconnects); assertEquals("not yet", before, home.timers.all().size());
+        session.onMessage("{\"setupComplete\":{}}", home.now); hears("Pon un temporizador de diez minutos"); session.onMessage(call, home.now);
+        assertEquals(before + 1, home.timers.all().size()); assertEquals(1, reconnects);
+    }
+    @Test public void anUnclearQuestionWaitsForTheAnswersLanguage() {
+        listening(); hears("Bizum"); speaks(960); assertTrue("held back", played.isEmpty());
+        says("Es una forma de pagar con el móvil."); assertEquals(1, reconnects); assertTrue(played.isEmpty());
+    }
+    @Test public void anUnclearAnswerIsNeverLost() {
+        listening(); hears("Hmm"); speaks(960); assertTrue(played.isEmpty());
+        session.onMessage("{\"serverContent\":{\"turnComplete\":true}}", home.now); assertEquals(1, played.size()); assertEquals(0, reconnects);
+        assertTrue(session.resumeAfterPlayback(home.now + 1000)); speaks(960); for (int i = 0; i < 5; i++) speaks(9600);
+        assertTrue("a long one starts within a second", played.size() > 1);
+    }
+    @Test public void theOtherLanguageLaterOnKeepsTheThread() {
+        listening(); hears("What is the capital of France?"); says("Paris."); session.onMessage("{\"serverContent\":{\"turnComplete\":true}}", home.now);
+        assertTrue(session.resumeAfterPlayback(home.now + 1000)); hears("¿Y cuántos habitantes tiene?"); speaks(960);
+        assertEquals(1, reconnects); assertTrue(session.setupMessage().contains("capital of France"));
+    }
+    @Test public void refusedVoicesFallBackWithoutLosingPepe() {
+        session.canReconnect(0, () -> reconnects++);
+        session.onClosed(1007, "Requested voice api_name 'Brit' is not available for model"); assertEquals(1, reconnects); voiceIs("en-GB", "Charon");
+        session.onClosed(1007, "Unsupported language code 'en-GB' for model"); assertEquals(2, reconnects); voiceIs(null, "Charon");
+        session.onClosed(1008, "models/gemini-4-live is not found"); assertEquals(3, reconnects); voiceIs("en-GB", "Charon");
+        session.onClosed(1008, "model not found"); assertEquals(3, reconnects); assertEquals(LiveSession.State.ERROR, session.state());
+    }
+    @Test public void otherRefusalsAreShown() {
+        session.canReconnect(0, () -> reconnects++); session.onClosed(1007, "API key not valid");
+        assertEquals(0, reconnects); assertEquals(0, session.plainness()); assertEquals("Gemini rejected the API key", session.error());
+    }
+    @Test public void languagesAreToldApart() {
+        for (String s : new String[]{"What's the weather like today?", "Set a timer for ten minutes", "Play Vivir mi vida de Marc Anthony", "Hola Pepe, what time is it?", "Turn off the kitchen lights", "Play the radio", "How do you make a tortilla de patatas?"}) assertEquals(s, "en", SpokenLanguage.of(s));
+        for (String s : new String[]{"¿Qué tiempo hace hoy?", "Pon un temporizador de diez minutos", "Pon Shape of You", "Hey Pepe, qué hora es", "Apaga la luz de la cocina", "Añade leche a la lista", "Cuánto queda", "Hoy hace sol y no va a llover."}) assertEquals(s, "es", SpokenLanguage.of(s));
+        for (String s : new String[]{"", "Pepe", "Bizum", "no", "test question"}) assertEquals(s, "", SpokenLanguage.of(s));
+    }
+    @Test public void voicesComeFromTheRightCountryAndTheSmartOnesLead() {
+        String gb = "{\"voices\":[{\"type\":\"prebuilt\",\"id\":\"Geezer\",\"language_code\":\"en-GB\",\"region_code\":\"GB\",\"gender\":\"male\",\"accent\":\"British\",\"description\":\"Gruff cockney\"},"
+            + "{\"id\":\"Plain\",\"language_code\":\"en-GB\",\"gender\":\"male\",\"accent\":\"British\",\"description\":\"Warm\"},{\"id\":\"Posh\",\"display_name\":\"Hugo\",\"language_code\":\"en-GB\",\"gender\":\"Male\",\"accent\":\"British\",\"description\":\"Polished and refined\"},"
+            + "{\"id\":\"Glasgow\",\"language_code\":\"en-GB\",\"gender\":\"male\",\"accent\":\"Scottish\"},{\"id\":\"Her\",\"language_code\":\"en-GB\",\"gender\":\"female\"}]}";
+        List<VoiceLibrary.Voice> v = VoiceLibrary.parse(gb, false); assertEquals(2, v.size()); assertEquals("Posh", v.get(0).id); assertEquals("Hugo", v.get(0).name);
+        String es = "{\"voices\":[{\"id\":\"Mex\",\"language_code\":\"es-MX\",\"gender\":\"male\"},{\"id\":\"Odd\",\"language_code\":\"es-ES\",\"gender\":\"male\",\"accent\":\"Mexican\"},{\"id\":\"Iker\",\"language_code\":\"es-ES\",\"region_code\":\"ES\",\"gender\":\"male\",\"accent\":\"Castilian\"}]}";
+        v = VoiceLibrary.parse(es, true); assertEquals(1, v.size()); assertEquals("Iker", v.get(0).id);
+        for (String bad : new String[]{"", "[]", "{}", "{\"voices\":[1,null,{}]}"}) assertTrue(VoiceLibrary.parse(bad, true).isEmpty());
     }
 
     @Test public void naturalDismissalsDoNotMatchOtherCommands(){
@@ -321,7 +390,7 @@ public class LiveSessionTest {
         assertFalse("a finished answer is not a stall",session.stalled(t+60_000,false));
     }
     @Test public void aFailingLookupIsReportedInsteadOfStoppingTheApp() throws Exception {
-        LiveSession broken=new LiveSession("m","p","",new HouseholdTools(new FakeHouseholdWithBrokenLights()),new LiveSession.AudioOut(){
+        LiveSession broken=new LiveSession("m","p",new LiveSession.Voices("Charon","Charon",false),false,new HouseholdTools(new FakeHouseholdWithBrokenLights()),new LiveSession.AudioOut(){
             @Override public void play(byte[] pcm){}
             @Override public void flush(){}
         },Runnable::run,s->{});

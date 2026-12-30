@@ -524,6 +524,38 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
                 else enablePepe();
             }).setNegativeButton(es?"Cerrar":"Close",null).show();
     }
+    @Override public String voicesStatus(){
+        boolean es=ui.i18n().spanish;
+        if(!store.settings.regionalVoices())return es?"Solo con 4 Live":"Only with 4 Live";
+        if(voice.voiceRefused())return es?"Gemini no las aceptó":"Gemini did not accept them";
+        String en=store.voiceName(false),sp=store.voiceName(true);
+        return en.isEmpty()&&sp.isEmpty()?(es?"Voz general":"General voice"):(en.isEmpty()?"–":en)+" · "+(sp.isEmpty()?"–":sp);
+    }
+    @Override public void chooseVoice(){
+        boolean es=ui.i18n().spanish;
+        if(store.geminiKey().isEmpty()){editGeminiKey();return;}
+        dialogs().setTitle(es?"Voces de Pepe":"Pepe's voices")
+            .setItems(new String[]{es?"Inglés británico":"British English",es?"Español de España":"Spanish from Spain"},(d,i)->pickVoice(i==1))
+            .setNegativeButton(es?"Cerrar":"Close",null).show();
+    }
+    private void pickVoice(boolean spanish){
+        boolean es=ui.i18n().spanish;
+        AlertDialog wait=dialogs().setMessage(es?"Buscando voces…":"Looking for voices…").setNegativeButton(es?"Cancelar":"Cancel",null).show();
+        voice.listVoices((language,found)->{
+            if(language!=spanish||!wait.isShowing()||isFinishing()||isDestroyed())return;
+            wait.dismiss();
+            if(found==null||found.isEmpty()){
+                dialogs().setMessage(found==null?(es?"Google no responde ahora mismo. Inténtalo más tarde.":"Google isn't answering right now. Try again later.")
+                    :(es?"Google no ofrece voces así con esta clave.":"Google offers no such voices with this key.")).setPositiveButton("OK",null).show();
+                return;
+            }
+            String[] names=new String[found.size()];int now=-1;
+            for(int i=0;i<names.length;i++){names[i]=found.get(i).name+(found.get(i).about.isEmpty()?"":" · "+found.get(i).about);if(found.get(i).id.equals(store.voice(spanish)))now=i;}
+            dialogs().setTitle(es?"Elige y pregúntale algo a Pepe":"Choose, then ask Pepe something")
+                .setSingleChoiceItems(names,now,(d,i)->{voice.useVoice(spanish,found.get(i));d.dismiss();})
+                .setNegativeButton(es?"Cerrar":"Close",null).show();
+        });
+    }
     private void enablePepe(){
         if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
             requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},REQUEST_WAKE_MIC);return;

@@ -12,6 +12,14 @@ Fixed: Android reports light only when it changes, and the app moved less than h
 
 Checked with unit tests and an emulator with a simulated sensor. The levels that count as on (8 lux) and off (3 lux) are estimates until read on the Echo.
 
+## 0.8.3 — a voice for each language (unreleased)
+**Changed**
+- **Pepe is a well-spoken British man in English and a man from Spain in Spanish**, whatever language the display is in. One Gemini connection has one voice and accent, so Spanish asked of an English-language display was spoken by a voice set up for English. He now reconnects with the other voice before a word is heard, and repeats the question to it; nothing is carried out twice.
+- The voices come from Google's catalogue of British and Spanish men, instead of Charon. They are chosen once and kept. **Settings → Pepe → Voices** offers up to twelve of each.
+- The Gemini model is now 4 Live, which these voices need. Displays on 3.8 Live move to it once; it can be changed back. If Google refuses a voice, accent or the model, Pepe carries on with a plainer one.
+
+Checked against a stand-in for Gemini. The voices themselves have not been heard yet.
+
 ## 0.8.2 — easier to read, and set-up that gets out of the way (unreleased)
 **Changed**
 - **Easier to read from across the kitchen.** A timer on its own fills the space beside the clock, and timers there have a bar showing how far along they are (not while a video is beside them). The five buttons, Pepe's answers, recipe steps, the line being sung and the forecast are larger. Today's high and low are on the clock.

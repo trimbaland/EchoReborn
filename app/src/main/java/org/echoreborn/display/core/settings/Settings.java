@@ -20,7 +20,7 @@ public final class Settings {
     /** Return to the clock after this many seconds of inactivity. */
     public int idleReturnSeconds = 60;
     /** Index into {@link #ASSISTANT_MODELS}. */
-    public int assistantModel = 0;
+    public int assistantModel = 2;
     /** Fixed display location; town/region only, never GPS. */
     public String homeTown = "";
     /** 0 low, 1 balanced, 2 high. User can reduce false activations. */
@@ -39,11 +39,10 @@ public final class Settings {
     public boolean welcomed=false;
 
     /**
-     * Gemini Live models offered in Settings. The first is what Google's current
-     * WebSocket examples use; the second is the older native-audio model, kept
-     * as a fallback because Live models change often.
+     * Gemini Live models offered in Settings, saved by position: add new ones at
+     * the end. 4 Live is the default because only it has voices from Britain and
+     * Spain; the others are fallbacks, as Live models change often.
      */
-    /** Saved by position: add new ones at the end. */
     public static final String[] ASSISTANT_MODELS = {"gemini-3.8-live", "gemini-2.5-flash-native-audio-latest", "gemini-4-live"};
     public static final String[] ASSISTANT_MODEL_LABELS = {"3.8 Live", "2.5 Flash audio", "4 Live"};
 
@@ -51,14 +50,10 @@ public final class Settings {
         return ASSISTANT_MODELS[Math.max(0, Math.min(ASSISTANT_MODELS.length - 1, assistantModel))];
     }
 
-    /**
-     * The accent Gemini speaks with. Left out, its voices lean to American
-     * whatever the prompt says. The 2.5 model does not accept one.
-     */
-    public String speechLocale(boolean spanish) {
-        if (assistantModelId().startsWith("gemini-2.5")) return "";
-        return spanish ? "es-ES" : "en-GB";
-    }
+    /** Whether Gemini can be told the accent. Left out, its voices lean to American whatever the prompt says. */
+    public boolean speechLocales() { return !assistantModelId().startsWith("gemini-2.5"); }
+    /** Whether Google's catalogue of regional voices can be used, beyond the thirty general ones. */
+    public boolean regionalVoices() { return assistantModelId().equals("gemini-4-live"); }
 
     public static final int[] IDLE_CHOICES = {30, 60, 120, 300};
     public static final float[] NIGHT_BRIGHTNESS_CHOICES = {0.02f, 0.04f, 0.10f};
