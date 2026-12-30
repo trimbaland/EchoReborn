@@ -93,6 +93,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     private PhoneLink link;
     private AppUi.PhonePage phonePage;
     private boolean greeted;
+    private SoundShaper sound;
     private SharedPreferences recipePrefs;
 
     private final BroadcastReceiver clockChanges = new BroadcastReceiver() {
@@ -124,6 +125,8 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         root = new FrameLayout(this);
         root.addView(view, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         radio=new RadioPlayer(this,store.radioStations(),store::saveRadioStations,this::requestRedraw);
+        sound=new SoundShaper(this,this::volumePercent,this::requestRedraw);
+        sound.choose(store.settings.sound);
         applyMusicSource();
         lights = new HomeAssistantLights(this, this::requestRedraw, this::configureLights);
         smartLife=new SmartLifeController(this,this::requestRedraw,this::setupSmartLife);
@@ -182,6 +185,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         // Catch anything that finished while we were away, then re-sync alarms.
         store.completeDueAndSync();
         resumed=true;
+        sound.start();
         radio.radio().hold("background",false);
         if(youtube!=null)youtube.start();
         if(music!=null)music.start();
@@ -198,6 +202,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         weather.foreground(false,store.settings.homeTown);
         releaseRecipeSpeech();
         resumed=false;
+        sound.stop();
         radio.radio().hold("background",true);
         if(youtube!=null)youtube.stop();
         if(music!=null)music.stop();
@@ -306,6 +311,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     }
     @Override public boolean ambientBrightness(){return sensorRegistered&&Float.isFinite(ambientLux);}
     private AudioManager audio(){return (AudioManager)getSystemService(AUDIO_SERVICE);}
+    @Override public boolean soundFailed(){return sound!=null&&sound.failed();}
     @Override public int volumePercent(){
         try{AudioManager a=audio();return DeviceControls.percent(a.getStreamVolume(AudioManager.STREAM_MUSIC),a.getStreamMaxVolume(AudioManager.STREAM_MUSIC));}
         catch(RuntimeException e){return -1;}
@@ -355,6 +361,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
 
     @Override public void settingsChanged() {
         store.saveSettings();
+        sound.choose(store.settings.sound);
         applyMusicSource();
         if(weather!=null)weather.setTown(store.settings.homeTown);
         voice.refreshWake();
@@ -1004,6 +1011,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
                 settingsChanged();
             } catch (IllegalArgumentException ignored) { }
         }
+        if (intent.hasExtra("sound")) { store.settings.sound = intent.getIntExtra("sound", 0); settingsChanged(); }
         String video = intent.getStringExtra("youtube");
         String player = intent.getStringExtra("player");
         if (player != null) YouTubePlayerView.standIn(player);

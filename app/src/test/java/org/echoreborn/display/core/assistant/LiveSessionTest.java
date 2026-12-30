@@ -61,7 +61,7 @@ public class LiveSessionTest {
 
     @Before public void setUp() {
         home = new FakeHousehold();
-        session = new LiveSession("gemini-3.8-live", AssistantPrompt.build(home.now, TimeZone.getTimeZone("Europe/London")),
+        session = new LiveSession("gemini-3.8-live", AssistantPrompt.build(home.now, TimeZone.getTimeZone("Europe/London")), "en-GB",
                 new HouseholdTools(home),
                 new LiveSession.AudioOut() {
                     @Override public void play(byte[] pcm) { played.add(pcm); }
@@ -88,16 +88,33 @@ public class LiveSessionTest {
         assertEquals("models/gemini-3.8-live", Json.path(setup, "model"));
         assertEquals(Json.a("AUDIO"), Json.path(setup, "generationConfig", "responseModalities"));
         assertEquals("Charon",Json.path(setup,"generationConfig","speechConfig","voiceConfig","prebuiltVoiceConfig","voiceName"));
+        assertEquals("en-GB",Json.path(setup,"generationConfig","speechConfig","languageCode"));
         assertNotNull(Json.path(setup, "inputAudioTranscription"));
         assertNotNull(Json.path(setup, "outputAudioTranscription"));
         String prompt = Json.str(((Map<?, ?>) Json.arr(Json.path(setup, "systemInstruction", "parts")).get(0)).get("text"));
-        assertTrue(prompt.contains("Castilian"));
+        assertTrue("the accent leads the prompt", prompt.startsWith("ACCENT:")&&prompt.indexOf("British")<200&&prompt.indexOf("Castilian")<400);
         List<Object> fns = Json.arr(Json.path(Json.arr(Json.path(setup, "tools")).get(0), "functionDeclarations"));
         List<String> names = new ArrayList<>();
         for (Object f : fns) names.add(Json.str(Json.path(f, "name")));
         assertTrue(names.containsAll(java.util.Arrays.asList("set_timer", "add_to_shopping_list", "play_song", "control_music")));
         assertEquals("NO_INTERRUPTION",Json.path(setup,"realtimeInputConfig","activityHandling"));
         assertEquals(LiveSession.State.CONNECTING, session.state());
+    }
+
+    @Test public void accentFollowsTheDisplayLanguageAndIsLeftOutWhereUnsupported() {
+        org.echoreborn.display.core.settings.Settings s = new org.echoreborn.display.core.settings.Settings();
+        assertEquals("en-GB", s.speechLocale(false)); assertEquals("es-ES", s.speechLocale(true));
+        s.assistantModel = 1; assertEquals("", s.speechLocale(false));
+        s.assistantModel = 2; assertEquals("gemini-4-live", s.assistantModelId()); assertEquals("en-GB", s.speechLocale(false));
+        assertEquals("gemini-4-live", org.echoreborn.display.core.settings.Settings.decode(s.encode()).assistantModelId());
+    }
+    @Test public void refusedAccentIsReportedSoTheNextConversationCanStart() {
+        session.onClosed(1007, "Unsupported language code 'en-GB'");
+        assertEquals(LiveSession.State.ERROR, session.state()); assertTrue(session.localeRefused());
+    }
+    @Test public void otherRefusalsKeepTheAccent() {
+        session.onClosed(1007, "API key not valid");
+        assertFalse(session.localeRefused());
     }
 
     @Test public void naturalDismissalsDoNotMatchOtherCommands(){
@@ -304,7 +321,7 @@ public class LiveSessionTest {
         assertFalse("a finished answer is not a stall",session.stalled(t+60_000,false));
     }
     @Test public void aFailingLookupIsReportedInsteadOfStoppingTheApp() throws Exception {
-        LiveSession broken=new LiveSession("m","p",new HouseholdTools(new FakeHouseholdWithBrokenLights()),new LiveSession.AudioOut(){
+        LiveSession broken=new LiveSession("m","p","",new HouseholdTools(new FakeHouseholdWithBrokenLights()),new LiveSession.AudioOut(){
             @Override public void play(byte[] pcm){}
             @Override public void flush(){}
         },Runnable::run,s->{});

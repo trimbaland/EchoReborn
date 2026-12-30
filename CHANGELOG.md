@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.8.1 — a choice of sound (unreleased)
+**New**
+- **Settings → Music → Sound: Original, Fuller or Clearer.** Fuller adds warmth and a little sparkle; Clearer thins the muddy middle and brings voices forward. Both take out the deepest notes, which this speaker cannot play, raise things less when the volume is high, and hold the loudest moments just short of crackling. They work through Android's own audio effects on everything the display plays, alarms and Pepe included, so YouTube's player itself is untouched. Original, the default, adds nothing. If the device refuses, the setting says so.
+
+The curves come from the speaker's size and published reviews, not from measuring or hearing an Echo.
+
+## 0.8.0 — reminders that repeat, and favourites (unreleased)
+**New**
+- **Reminders that repeat.** "Every Tuesday at 8, put the bins out", "wake me at 7 on weekdays", every other week up to every four, by voice; every day, Monday to Friday, weekends or one day a week from Timers → New → At a time. They keep their time when the clocks change. Ignoring one never silences the next, and one missed by more than 12 hours, with the display off, waits for its next turn. They have twelve places of their own.
+- **Favourites.** A heart beside the song that is playing and on every row of search results and recent songs. "Play my favourites" shuffles them, "add this to my favourites" keeps the song that is playing. Up to 200. Their details are checked with YouTube weekly, as its terms require; this uses no searches.
+- "Next day" when setting a reminder by touch, instead of tapping "+1 h" twenty-four times.
+
+Not possible yet: monthly reminders, or favourites with Spotify as the music source.
+
 ## 0.7.0 — everyday use (unreleased)
 **New**
 - **Live radio.** Free, no key or account, sound only. "Play Radio 2", "pon Los 40", or Music → Live radio, with buttons for the twelve best-known Spanish stations and six British ones. Stations played are remembered and work without the directory. A dropped station is retried for 15 minutes; alarms silence it and Pepe turns it down. A song replaces the radio and the other way round, so only one uses memory.
@@ -11,7 +25,10 @@
 - **Shopping list to go.** A code puts the list into WhatsApp or plain text on a phone.
 - Lights off (never plugs), when each long timer will be ready, and an idea of what to say each time Pepe listens.
 
+- **Lyrics in time with the video.** A music video longer or shorter than the album version now gets timed words too: tap the line you hear and the rest follow. It is remembered for that video, and the same tap corrects any song that runs early or late. Guests, remasters, "The" and duplicate entries no longer stop a match, lines change as they are sung rather than up to half a second later, and a second video of the same song no longer keeps the first one's timing.
+
 **Changed**
+- Pepe asks Gemini for British speech (`en-GB`), or Castilian (`es-ES`) when the display is in Spanish, instead of falling back to American; the accent now leads the instructions. Gemini 4 Live can be chosen in Settings. Not yet heard with a real key.
 - Settings are in four tabs.
 - The test hooks behind the emulator checks no longer work on a real device. Until now another app on the same device could have used them to change settings, clear the lists, or listen through Pepe by posing as Gemini.
 - The one-recipe-only, unencrypted phone page of earlier versions is gone.

@@ -25,6 +25,8 @@ left. Radio needs no setup.
 - The microphone only streams while a conversation is open. It closes after
   20 seconds of silence, after 9 minutes, when you tap the mic again, or when
   the app leaves the screen.
+- Pepe asks Gemini for a British voice in English and a Castilian one in Spanish.
+  If it still drifts to American, try **Settings → Gemini model → 4 Live**.
 - If replies fail, try **Settings → Gemini model → 2.5 Flash audio**. Live
   models change often.
 - The key is stored in the app's private storage on the device and excluded

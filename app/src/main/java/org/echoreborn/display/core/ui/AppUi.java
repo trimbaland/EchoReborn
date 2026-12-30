@@ -31,6 +31,7 @@ import org.echoreborn.display.core.theme.Palette;
 import org.echoreborn.display.core.theme.ThemeSchedule;
 import org.echoreborn.display.core.timers.Durations;
 import org.echoreborn.display.core.timers.NamedTimer;
+import org.echoreborn.display.core.timers.Repeat;
 import org.echoreborn.display.core.timers.TimerBook;
 import org.echoreborn.display.core.voice.Command;
 import org.echoreborn.display.core.voice.CommandParser;
@@ -85,6 +86,8 @@ public final class AppUi {
         default void placePlayer(float l,float t,float r,float b) {}
         /** Installed version, so a field test always names the build it ran on. */
         default String appVersion(){return "";}
+        /** The chosen sound could not be applied here. */
+        default boolean soundFailed(){return false;}
         default int volumePercent(){return -1;}
         default int brightnessPercent(){return 60;}
         default boolean ambientBrightness(){return false;}
@@ -317,7 +320,7 @@ public final class AppUi {
         host.requestRedraw();
     }
 
-    public void setTimeZone(TimeZone tz) { this.timeZone = tz; }
+    public void setTimeZone(TimeZone tz) { this.timeZone = tz; timers.setZone(tz.toZoneId()); }
 
     public void show(Screen s) {
         if (s == Screen.RECIPE && cook.recipe() == null) s = Screen.RECIPES;
@@ -406,7 +409,7 @@ public final class AppUi {
      */
     public void tick() {
         long now = host.now();
-        if (!timers.completeDue(now).isEmpty()) host.timersChanged();
+        if (!timers.completeDue(now).isEmpty() | timers.takeMoved()) host.timersChanged();
         if (music.track().playing) lastPlayingAt = now;
         ringingSince = timers.anyRinging() ? (ringingSince < 0 ? now : ringingSince) : -1;
         Radio radio = music.radio();
@@ -451,6 +454,11 @@ public final class AppUi {
         }
     }
 
+    /** Redrawn as each line begins, rather than up to half a second after it. */
+    private long untilNextLine() {
+        long wait = music.lyrics().untilNext(music.track().positionMs);
+        return wait < 0 ? 5000 : Math.max(20, Math.min(1000, wait + 10));
+    }
     /**
      * Milliseconds until something visible changes. Countdowns tick per second
      * only while a timer is running and visible; otherwise the clock needs one
@@ -466,7 +474,7 @@ public final class AppUi {
         if (music.radio() != null) { long due = music.radio().due(now); if (due >= 0) delay = Math.min(delay, due + 20); }
         if (noticed(now)) delay = Math.min(delay, (screen == Screen.HOME ? noticeUntil : Math.min(noticeUntil, noticeFrom + 5000)) - now + 10);
         if (screen == Screen.MUSIC && music.track().playing && !radioMode) delay = Math.min(delay, music.youtube() != null
-                ? (browse || music.lyrics().lines.isEmpty() ? 5000 : 500) : lyricsMode ? 500 : 1000);
+                ? (browse || music.lyrics().lines.isEmpty() || !music.lyricsTimed() ? 5000 : untilNextLine()) : lyricsMode ? 500 : 1000);
         if (secondsVisible) delay = Math.min(delay, 1000 - (now % 1000) + 10);
         // A video that is loading, or has hung, is checked every few seconds.
         if (video() && music.youtube().wanted() && !music.youtube().playing()) delay = Math.min(delay, 5000);
@@ -1202,6 +1210,8 @@ public final class AppUi {
         boolean paused = tm.state == NamedTimer.State.PAUSED;
         if (tm.reminder && !ringing) {
             Icons.draw(p, Icons.Icon.BELL, PAD + 11, y0 + 25, 22, 1.9f, c.accent);
+            String often = tm.repeat == null ? "" : tm.repeat.text(t.spanish);
+            if (!often.isEmpty()) p.text(Draw.fit(p, often, 21, Painter.Weight.REGULAR, 0, W - 2 * PAD - 100 - p.measure(whenText(tm.endAtMs, now), 50, Painter.Weight.LIGHT, 0)), W - PAD - 72, y0 + 90, 21, Painter.Weight.REGULAR, c.accent, Painter.RIGHT, 0);
             p.text(Draw.fit(p, tm.name, 23, Painter.Weight.REGULAR, 0.02f, W - 2 * PAD - 100), PAD + 34, y0 + 32, 23, Painter.Weight.REGULAR, c.muted, Painter.LEFT, 0.02f);
             p.text(whenText(tm.endAtMs, now), PAD - 2, y0 + 90, 50, Painter.Weight.LIGHT, c.text, Painter.LEFT, 0);
             p.line(PAD, y0 + rowH - 6, W - PAD, y0 + rowH - 6, 2f, c.hairline);
@@ -1261,6 +1271,7 @@ public final class AppUi {
         draftName = "";
         draftSeconds = 0;
         draftAtTime = false;
+        draftRepeat = 0;
         show(Screen.NEW_TIMER);
     }
 
@@ -1270,6 +1281,7 @@ public final class AppUi {
         segmented(p, c, headerRight, 52, t.spanish ? new String[]{"Duración", "A una hora"} : new String[]{"For a while", "At a time"}, draftAtTime ? 1 : 0, i -> {
             draftAtTime = i == 1;
             draftAt = (host.now() / 1800_000 + 1) * 1800_000; // the next half hour
+            draftRepeat = 0;
             host.requestRedraw();
         });
 
@@ -1338,19 +1350,34 @@ public final class AppUi {
                 });
     }
 
+    /** 0 once, 1 every day, 2 Monday to Friday, 3 weekends, 4 every week on the day shown. */
+    private int draftRepeat;
+    private int draftDays() {
+        switch (draftRepeat) {
+            case 1: return Repeat.DAILY;
+            case 2: return Repeat.WEEKDAYS;
+            case 3: return Repeat.WEEKEND;
+            case 4: return Repeat.bit(Instant.ofEpochMilli(draftAt).atZone(timeZone.toZoneId()).getDayOfWeek());
+            default: return 0;
+        }
+    }
     private void drawDraftTime(Painter p, Palette c, I18n t, float rx) {
         long now = host.now();
         while (draftAt <= now) draftAt += 300_000 - draftAt % 300_000;
-        String[] tp = timeParts(draftAt);
-        p.text(tp[0], rx, 214, 104, Painter.Weight.LIGHT, c.text, Painter.CENTER, 0);
-        String when = whenText(draftAt, now), day = when.equals(clockText(draftAt)) ? (t.spanish ? "Hoy" : "Today") : when.substring(0, when.length() - clockText(draftAt).length()).trim();
-        p.text(tp[1].isEmpty() ? day : tp[1] + "  ·  " + day, rx, 250, 20, Painter.Weight.REGULAR, c.muted, Painter.CENTER, 0.03f);
+        // "Mon to Fri" picked on a Saturday starts on Monday, and the screen says so.
+        int days = draftDays();
+        java.time.ZoneId zone = timeZone.toZoneId();
+        final long at = days == 0 ? draftAt : Repeat.at(days, 1, draftAt, zone).first(draftAt, zone);
+        String[] tp = timeParts(at);
+        p.text(tp[0], rx, 196, 96, Painter.Weight.LIGHT, c.text, Painter.CENTER, 0);
+        String when = whenText(at, now), day = when.equals(clockText(at)) ? (t.spanish ? "Hoy" : "Today") : when.substring(0, when.length() - clockText(at).length()).trim();
+        p.text(tp[1].isEmpty() ? day : tp[1] + "  ·  " + day, rx, 230, 20, Painter.Weight.REGULAR, c.muted, Painter.CENTER, 0.03f);
         String[] steps = {"−1 h", "+1 h", "−5", "+5"};
         final long[] by = {-3600_000L, 3600_000L, -300_000L, 300_000L};
         float bw = 76, bg = 12, x = rx - (bw * 4 + bg * 3) / 2;
         for (int i = 0; i < 4; i++, x += bw + bg) {
             final long d = by[i];
-            pill(p, c, x, 274, x + bw, 330, steps[i], null, PillStyle.OUTLINE, c.hairline, () -> {
+            pill(p, c, x, 250, x + bw, 304, steps[i], null, PillStyle.OUTLINE, c.hairline, () -> {
                 long next = draftAt + d;
                 // Going back past now means the same time tomorrow.
                 if (next <= host.now()) next += 24 * 3600_000L;
@@ -1358,8 +1385,30 @@ public final class AppUi {
                 host.requestRedraw();
             });
         }
-        pill(p, c, rx - 124, 360, rx + 124, 428, t.spanish ? "Avísame" : "Remind me", Icons.Icon.BELL, PillStyle.FILLED, c.accent, () -> {
-            try { timers.remind(draftName.isEmpty() ? (t.spanish ? "Recordatorio" : "Reminder") : draftName, draftAt, host.now()); }
+        float half = (bw * 4 + bg * 3 - bg) / 2, l = rx - half - bg / 2;
+        pill(p, c, l, 316, l + half, 370, t.spanish ? "Otro día" : "Next day", null, PillStyle.OUTLINE, c.hairline, () -> {
+            java.time.ZonedDateTime z = Instant.ofEpochMilli(draftAt).atZone(zone);
+            // "Every Tue" moves on with the day; "Every day" and the like would only move back.
+            if (draftRepeat > 0 && draftRepeat < 4) draftRepeat = 0;
+            z = z.plusDays(1);
+            // After a week it is back at the first day.
+            if (z.toInstant().toEpochMilli() - host.now() > 7 * 24 * 3600_000L) z = z.minusWeeks(1);
+            if (z.toInstant().toEpochMilli() <= host.now()) z = z.plusDays(1);
+            draftAt = z.toInstant().toEpochMilli();
+            host.requestRedraw();
+        });
+        boolean again = draftRepeat != 0;
+        String often = again ? new Repeat(days, 1, 0).text(t.spanish) : t.spanish ? "Una vez" : "Once";
+        float ol = l + half + bg;
+        pill(p, c, ol, 316, ol + half, 370, Draw.fit(p, often, 22, Painter.Weight.MEDIUM, 0.02f, half - 16), null, PillStyle.OUTLINE, again ? c.accent : c.hairline, () -> {
+            draftRepeat = (draftRepeat + 1) % 5;
+            host.requestRedraw();
+        });
+        pill(p, c, rx - 124, 386, rx + 124, 450, t.spanish ? "Avísame" : "Remind me", Icons.Icon.BELL, PillStyle.FILLED, c.accent, () -> {
+            try {
+                String what = draftName.isEmpty() ? (t.spanish ? "Recordatorio" : "Reminder") : draftName;
+                if (days == 0) timers.remind(what, at, host.now()); else timers.remind(what, at, host.now(), days, 1);
+            }
             catch (IllegalArgumentException | IllegalStateException full) { notice(full.getMessage(), 5000); return; }
             host.timersChanged();
             show(Screen.TIMERS);
@@ -1542,7 +1591,7 @@ public final class AppUi {
 
     // ---- settings
 
-    private static final int[] SETTING_ROWS = {5, 4, 2, 8};
+    private static final int[] SETTING_ROWS = {5, 4, 3, 8};
     private void drawSettings(Painter p, Palette c) {
         I18n t = i18n(); boolean es = t.spanish;
         float right = header(p, c, t.settings, null, Screen.CONTROLS);
@@ -1626,6 +1675,12 @@ public final class AppUi {
                 float l = pillRight(p, c, r, cy, set ? t.changeKey : t.setKey, null, PillStyle.OUTLINE, set ? c.hairline : c.accent, host::setupYouTube);
                 p.text(set ? (t.spanish ? "Lista" : "Ready") : t.notSet, l - 20, cy + 8, 22, Painter.Weight.REGULAR, c.muted, Painter.RIGHT, 0.02f);
             });
+            boolean refused = settings.sound != 0 && host.soundFailed();
+            y = settingRow(p, c, y, rowH, top, refused ? (es ? "Sonido: no disponible" : "Sound: unavailable") : es ? "Sonido" : "Sound", (cy) -> segmented(p, c, r, cy,
+                    es ? new String[]{"Original", "Con cuerpo", "Más claro"} : new String[]{"Original", "Fuller", "Clearer"}, settings.sound, i -> {
+                        settings.sound = i;
+                        host.settingsChanged();
+                    }));
         } else {
             y = settingRow(p, c, y, rowH, top, t.theme, (cy) -> segmented(p, c, r, cy,
                     new String[]{t.auto, themes[0], themes[1], themes[2], themes[3]}, settings.themeOverride + 1, i -> {
@@ -2147,7 +2202,8 @@ public final class AppUi {
         for (int i = 0; i < Math.min(2, title.size()); i++, at += 34)
             p.text(i == 1 && title.size() > 2 ? Draw.fit(p, title.get(1) + "…", 29, Painter.Weight.REGULAR, 0, w) : title.get(i), x, at, 29, Painter.Weight.REGULAR, c.text, Painter.LEFT, 0);
         p.text(Draw.fit(p, track.artist, 21, Painter.Weight.REGULAR, 0, w), x, at, 21, Painter.Weight.REGULAR, c.accent, Painter.LEFT, 0);
-        if (!lyricsTrack.equals(track.title + track.artist)) { lyricsTrack = track.title + track.artist; scroll[Screen.MUSIC.ordinal()] = 0; }
+        String playing = (y.current() == null ? "" : y.current().id) + track.title + track.artist;
+        if (!lyricsTrack.equals(playing)) { lyricsTrack = playing; choosingLine = false; scroll[Screen.MUSIC.ordinal()] = 0; }
         maxScroll[Screen.MUSIC.ordinal()] = 0;
         String problem = problemText(y.problem());
         float words = at + 24;
@@ -2163,6 +2219,8 @@ public final class AppUi {
         iconButton(p, c, l + 30, 420, Icons.Icon.SKIP_PREV, 23, c.text, true, music::previous);
         iconButton(p, c, l + 112, 420, on ? Icons.Icon.PAUSE : Icons.Icon.PLAY, 26, c.text, true, on ? music::pause : music::play);
         iconButton(p, c, l + 194, 420, Icons.Icon.SKIP_NEXT, 23, c.text, true, music::next);
+        // Between the player's buttons and "Find music" where there is room, so the words keep their place.
+        if (y.favouritable() != null && right - 220 - 46 - 30 > l + 486) heart(p, c, y, y.favouritable(), right - 220 - 46, 420, true);
         int volume = host.volumePercent();
         iconButton(p, c, l + 316, 420, Icons.Icon.MINUS, 22, c.muted, true, () -> music.adjustVolume(false));
         p.text(volume < 0 ? "—" : volume + "%", l + 383, 429, 23, Painter.Weight.REGULAR, c.muted, Painter.CENTER, 0);
@@ -2174,10 +2232,19 @@ public final class AppUi {
         for (int i = 0; i < Math.min(most, lines.size()); i++, y += size * 1.3f) p.text(lines.get(i), x, y, size, Painter.Weight.REGULAR, color, Painter.LEFT, 0);
         return y;
     }
+    /** The person has opened the whole list to say which line is being sung. */
+    private boolean choosingLine;
+    private static final long CHOOSING_MS = 30_000;
     /** The line being sung and what follows, or the full words to scroll when only those exist. */
     private void drawWords(Painter p, Palette c, TrackState track, float x, float top, float w, float bottom) {
         boolean es = i18n().spanish;
         Lrc lrc = music.lyrics();
+        if (choosingLine && !dragging && host.now() - lastInteraction > CHOOSING_MS) { choosingLine = false; scroll[Screen.MUSIC.ordinal()] = 0; }
+        if (!lrc.lines.isEmpty() && music.canSyncLyrics()) {
+            if (choosingLine || !music.lyricsTimed()) { chooseLine(p, c, lrc, track, x, top, w, bottom); return; }
+            hitPlain(x - 4, top - 6, x + w + 4, bottom + 20, () -> { choosingLine = true; scroll[Screen.MUSIC.ordinal()] = Float.MAX_VALUE; host.requestRedraw(); });
+            fitted(p, es ? "¿A destiempo? Toca la letra" : "Out of time? Tap the words", x, bottom + 17, 17, w, c.muted);
+        }
         p.save(); p.clip(x - 4, top - 6, x + w + 4, bottom + 4);
         if (!lrc.lines.isEmpty()) {
             int i = lrc.current(track.positionMs);
@@ -2200,12 +2267,59 @@ public final class AppUi {
                 x, top + 24, 21, Painter.Weight.REGULAR, c.muted, Painter.LEFT, 0);
         p.restore();
     }
+    /** Every line to scroll through; the one tapped is the one being sung now. */
+    private void chooseLine(Painter p, Palette c, Lrc lrc, TrackState track, float x, float top, float w, float bottom) {
+        boolean es = i18n().spanish, timed = music.lyricsTimed();
+        fitted(p, es ? "Toca el verso que oyes ahora" : "Tap the line you hear now", x, top + 14, 19, w, c.accent);
+        float list = top + 26, size = 22, step = size * 1.3f, gap = 18;
+        int si = Screen.MUSIC.ordinal(), now = timed ? lrc.current(track.positionMs) : -1;
+        List<List<String>> rows = new ArrayList<>();
+        float height = 0, nowAt = 0;
+        for (int i = 0; i < lrc.lines.size() && i < 400; i++) {
+            List<String> row = recipeWrap(p, lrc.textAt(i), size, w);
+            if (i == now) nowAt = height;
+            rows.add(row); if (!lrc.textAt(i).isEmpty()) height += row.size() * step + gap;
+        }
+        maxScroll[si] = Math.max(0, height - (bottom + 20 - list));
+        // Opened from the moving words: start a line before the one it thinks is being sung.
+        if (scroll[si] == Float.MAX_VALUE) scroll[si] = nowAt - step - gap;
+        scroll[si] = Math.max(0, Math.min(scroll[si], maxScroll[si]));
+        p.save(); p.clip(x - 4, list, x + w + 4, bottom + 20);
+        float y = list - scroll[si];
+        for (int i = 0; i < rows.size(); i++) {
+            if (lrc.textAt(i).isEmpty()) continue;
+            float end = y + rows.get(i).size() * step + gap;
+            if (end > list && y < bottom + 20) {
+                paragraph(p, lrc.textAt(i), x, y + gap / 2 + size * .85f, w, size, rows.get(i).size(), i == now ? c.accent : c.text);
+                final int line = i;
+                hitPlain(x - 4, Math.max(list, y), x + w + 4, Math.min(bottom + 20, end), () -> { music.syncLyrics(line); choosingLine = false; scroll[si] = 0; host.requestRedraw(); });
+            }
+            y = end;
+        }
+        p.restore();
+    }
+    /** Which list the music screen shows when nothing has been searched for. */
+    private boolean favouritesOpen;
+    private void heart(Painter p, Palette c, YouTubeSession y, YouTube.Song song, float cx, float cy, boolean ring) {
+        boolean kept = y.isFavourite(song);
+        iconButton(p, c, cx, cy, kept ? Icons.Icon.HEART_FULL : Icons.Icon.HEART, 25, kept ? c.terracotta : c.muted, ring, () -> {
+            if (!y.setFavourite(song, !kept)) notice(i18n().spanish ? "No caben más favoritas" : "Favourites are full", 4000);
+            host.requestRedraw();
+        });
+    }
     private void drawFindMusic(Painter p, Palette c, YouTubeSession y) {
         I18n t = i18n(); boolean es = t.spanish;
         float right = header(p, c, t.music2, "YouTube", Screen.HOME), edge = W - PAD;
         pillRight(p, c, right, 52, es ? "Buscar" : "Search", null, PillStyle.FILLED, c.accent, () -> host.requestText(es ? "Buscar en YouTube" : "Search YouTube",
                 es ? "Canción o artista" : "Song or artist", "", q -> { y.search(q); host.requestRedraw(); }));
         float x = PAD;
+        String kept = es ? "Favoritas" : "Favourites";
+        float kw = p.measure(kept, 22, Painter.Weight.MEDIUM, 0.02f) + 74;
+        pill(p, c, x, 104, x + kw, 156, kept, Icons.Icon.HEART, favouritesOpen ? PillStyle.FILLED : PillStyle.OUTLINE, c.accent, () -> {
+            favouritesOpen = !favouritesOpen; scroll[Screen.MUSIC.ordinal()] = 0; y.clearResults();
+            if (favouritesOpen) y.checkFavourites();
+        });
+        x += kw + 12;
         if (music.radio() != null) {
             float w = p.measure("Radio", 22, Painter.Weight.MEDIUM, 0.02f) + 74;
             pill(p, c, x, 104, x + w, 156, "Radio", Icons.Icon.RADIO, PillStyle.OUTLINE, c.accent, () -> { radioMode = true; scroll[Screen.MUSIC.ordinal()] = 0; });
@@ -2218,18 +2332,26 @@ public final class AppUi {
             x += w + 12;
         }
         boolean searched = !y.resultsFor().isEmpty();
-        List<YouTube.Song> songs = searched ? y.results() : y.recent();
+        boolean mine = favouritesOpen && !searched;
+        List<YouTube.Song> songs = searched ? y.results() : mine ? y.favourites() : y.recent();
+        int missing = mine ? y.favouriteCount() - songs.size() : 0;
         String problem = problemText(y.problem());
-        String heading = !problem.isEmpty() ? problem : searched ? (es ? "Resultados de “" : "Results for “") + y.resultsFor() + "”" : songs.isEmpty() ? "" : es ? "Escuchado hace poco" : "Recently played";
+        String heading = !problem.isEmpty() ? problem : searched ? (es ? "Resultados de “" : "Results for “") + y.resultsFor() + "”"
+                : mine ? (songs.isEmpty() && missing == 0 ? "" : (es ? "Tus favoritas" : "Your favourites") + (missing == 0 ? "" : "  ·  " + missing + (es ? " no disponibles ahora" : " not available now")))
+                : songs.isEmpty() ? "" : es ? "Escuchado hace poco" : "Recently played";
         boolean trouble = !problem.isEmpty() && y.problem() != YouTubeSession.Problem.SEARCHING;
         p.text(Draw.fit(p, heading, 21, Painter.Weight.REGULAR, 0, edge - PAD - (searched ? 120 : 0)), PAD, 194, 21, Painter.Weight.REGULAR, trouble ? c.terracotta : c.muted, Painter.LEFT, 0);
-        if (!searched && !y.alive() && y.current() != null) pillRight(p, c, edge, 189, Draw.fit(p, (es ? "Seguir con " : "Carry on with ") + y.current().title, 22, Painter.Weight.MEDIUM, 0.02f, 400),
+        if (mine && !songs.isEmpty()) pillRight(p, c, edge, 187, es ? "Mezclar todas" : "Shuffle all", Icons.Icon.PLAY, PillStyle.QUIET, c.accent, () -> { if (y.playFavourites()) browse = false; host.requestRedraw(); });
+        else if (!searched && !y.alive() && y.current() != null) pillRight(p, c, edge, 189, Draw.fit(p, (es ? "Seguir con " : "Carry on with ") + y.current().title, 22, Painter.Weight.MEDIUM, 0.02f, 400),
                 null, PillStyle.QUIET, c.accent, () -> { browse = false; y.play(); });
         if (searched) pill(p, c, edge - 100, 166, edge, 212, es ? "Borrar" : "Clear", null, PillStyle.QUIET, c.hairline, () -> { scroll[Screen.MUSIC.ordinal()] = 0; y.clearResults(); });
         int si = Screen.MUSIC.ordinal();
         if (songs.isEmpty()) {
             maxScroll[si] = 0;
-            if (problem.isEmpty()) {
+            if (problem.isEmpty() && mine) {
+                centred(p, missing > 0 ? (es ? "Tus favoritas no se pueden consultar ahora" : "Your favourites can't be looked up right now") : es ? "Toca el corazón de una canción para guardarla aquí" : "Tap a song's heart to keep it here", W / 2, 292, 30, Painter.Weight.LIGHT, c.text, Painter.CENTER, 0);
+                centred(p, es ? "o di “Oye Pepe, guarda esta canción” mientras suena" : "or say “Hey Pepe, add this to my favourites” while it plays", W / 2, 330, 22, Painter.Weight.REGULAR, c.muted, Painter.CENTER, 0);
+            } else if (problem.isEmpty()) {
                 centred(p, es ? "Di “Oye Pepe, pon…” y una canción" : "Say “Hey Pepe, play…” and a song", W / 2, 292, 30, Painter.Weight.LIGHT, c.text, Painter.CENTER, 0);
                 centred(p, es ? "o toca Buscar, o un estilo de arriba" : "or tap Search, or a style above", W / 2, 330, 22, Painter.Weight.REGULAR, c.muted, Painter.CENTER, 0);
             }
@@ -2248,11 +2370,12 @@ public final class AppUi {
                 p.fillRect(PAD, ry + 4, PAD + 114, ry + 68, c.surface);
                 Icons.draw(p, Icons.Icon.MUSIC, PAD + 57, ry + 36, 26, 2, c.muted);
             }
-            float tx = PAD + 132, tw = edge - tx - 70;
+            float tx = PAD + 132, tw = edge - tx - 126;
             p.text(Draw.fit(p, song.title, 24, Painter.Weight.REGULAR, 0, tw), tx, ry + 33, 24, Painter.Weight.REGULAR, c.text, Painter.LEFT, 0);
             p.text(Draw.fit(p, song.artist, 19, Painter.Weight.REGULAR, 0, tw), tx, ry + 59, 19, Painter.Weight.REGULAR, c.muted, Painter.LEFT, 0);
-            p.text(timeLabel(song.durationMs), edge, ry + 45, 18, Painter.Weight.REGULAR, c.muted, Painter.RIGHT, 0);
-            hitPlain(PAD - 8, Math.max(top, ry), edge + 8, Math.min(H, ry + rowH - 4), () -> { y.playItem(song); browse = false; host.requestRedraw(); });
+            p.text(timeLabel(song.durationMs), edge - 58, ry + 45, 18, Painter.Weight.REGULAR, c.muted, Painter.RIGHT, 0);
+            hitPlain(PAD - 8, Math.max(top, ry), edge + 8, Math.min(H, ry + rowH - 4), () -> { if (mine) y.playFavourite(song); else y.playItem(song); browse = false; host.requestRedraw(); });
+            if (ry + 6 >= top && ry + 66 <= H) heart(p, c, y, song, edge - 22, ry + 36, false);
         }
         p.restore();
         drawScrollbar(p, c, si, top);
@@ -2582,7 +2705,10 @@ public final class AppUi {
                 break;
             }
             case PLAY_SONG: {
-                if (!music.available()) {
+                if (music.youtube() != null && cmd.artist.isEmpty() && YouTubeSession.meansFavourites(cmd.name)) {
+                    voiceOk = music.youtube().playFavourites();
+                    voiceResult = voiceOk ? (t.spanish ? "Pongo tus favoritas" : "Playing your favourites") : (t.spanish ? "Todavía no hay favoritas" : "No favourites to play yet");
+                } else if (!music.available()) {
                     voiceOk = false;
                     voiceResult = noMusic(t);
                 } else {

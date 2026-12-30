@@ -315,4 +315,18 @@ public class EverydayTest {
         host.phone = new AppUi.PhonePage(host.phone.link, host.phone.address, host.phone.code, "Pepe is ready"); draw(); sees("Pepe is ready");
         host.phone = new AppUi.PhonePage("", "", "", ""); draw(); sees("Connect this Echo"); ui.show(AppUi.Screen.HOME); assertEquals(1, host.phoneClosed);
     }
+    @Test public void repeatingRemindersByVoiceAndTouch() {
+        Map<String, Object> r = call("set_reminder", "text", "put the bins out", "at", "2026-12-22T08:00", "repeat_days", Json.a("TUE"));
+        assertEquals(true, r.get("ok")); assertEquals("Tuesday 22 December 2026 08:00", r.get("first_rings_at")); assertEquals("Every Tue", r.get("repeats"));
+        ui.show(AppUi.Screen.TIMERS); draw(); sees("Put the bins out"); sees("Every Tue");
+        assertTrue(Json.write(call("list_timers")).contains("repeating reminder"));
+        assertEquals(false, call("set_reminder", "text", "x", "at", "2026-12-22T08:00", "repeat_days", Json.a("Tuesday-ish")).get("ok"));
+        assertEquals(false, call("set_reminder", "text", "x", "at", "2026-12-22T08:00", "every_weeks", 2).get("ok"));
+        assertEquals(false, call("set_reminder", "text", "x", "at", "2026-12-22T08:00", "repeat_days", Json.a("TUE"), "every_weeks", 9).get("ok"));
+        ui.show(AppUi.Screen.NEW_TIMER); tap("At a time"); tap("Once"); sees("Every day"); tap("Every day"); sees("Mon to Fri");
+        tap("Next day"); sees("Once"); tap("Once"); tap("Every day"); tap("Mon to Fri"); tap("Weekends"); sees("Every Sat"); tap("Next day"); sees("Every Sun"); tap("Remind me");
+        sees("Every Sun"); assertEquals(2, ui.timers.all().size());
+        host.now = ui.timers.all().get(0).endAtMs + 100; draw(); sees("Put the bins out"); sleep(2000); ui.tap(30, 30); draw();
+        assertFalse(ui.timers.anyRinging()); assertEquals(2, ui.timers.all().size());
+    }
 }

@@ -103,7 +103,11 @@ public class YouTubeScreensTest {
         @Override public String lastRequest() { return session.lastRequest(); }
         @Override public TrackState track() { return session.track(); }
         @Override public void setLyricsVisible(boolean v) { wanted = v; }
+        boolean timed = true; int sung = -1;
         @Override public Lrc lyrics() { return Lrc.parse(words); }
+        @Override public boolean lyricsTimed() { return timed; }
+        @Override public boolean canSyncLyrics() { return true; }
+        @Override public void syncLyrics(int line) { sung = line; timed = true; }
         String last() { return commands.isEmpty() ? "" : commands.get(commands.size() - 1); }
     }
 
@@ -188,6 +192,25 @@ public class YouTubeScreensTest {
         assertTrue("back returns to the video", ui.onBack()); draw(); assertTrue(p.has("Find music"));
         ui.show(AppUi.Screen.HOME); assertFalse("lyrics are only fetched where they show", music.wanted);
     }
+    @Test public void aVideoOfAnotherLengthIsLinedUpByTappingALine() {
+        music.words = "[00:01.00]Alpha\n[00:09.00]Bravo\n[00:12.00]\n[00:15.00]Charlie"; music.timed = false;
+        playSomething(); ui.show(AppUi.Screen.MUSIC); music.session.onTime(3, 220); draw();
+        assertTrue(p.has("Tap the line you hear now")); assertPlayerClear("choosing a line");
+        tap("Bravo"); assertEquals(1, music.sung);
+        assertFalse(p.has("Tap the line you hear now")); assertTrue(p.has("Out of time?")); assertPlayerClear("lined up");
+    }
+    @Test public void wordsOutOfTimeCanBeCorrectedOrLeftAlone() {
+        music.words = "[00:01.00]Alpha\n[00:09.00]Bravo\n[00:15.00]Charlie";
+        playSomething(); ui.show(AppUi.Screen.MUSIC); music.session.onTime(10, 220); draw();
+        assertFalse(p.has("Alpha")); tap("Charlie"); assertEquals("the first tap only opens the list", -1, music.sung);
+        assertTrue(p.has("Alpha")); host.now += 31_000; draw(); assertFalse("closes by itself", p.has("Tap the line"));
+        tap("Out of time? Tap the words"); tap("Alpha"); assertEquals(0, music.sung);
+    }
+    @Test public void wordsChangeOnTheirBeat() {
+        music.words = "[00:01.00]Alpha\n[00:09.00]Bravo";
+        playSomething(); ui.show(AppUi.Screen.MUSIC); music.session.onTime(8.8, 220); draw();
+        assertEquals(210, ui.nextRedrawDelay());
+    }
     @Test public void aLongPauseFreesThePlayerAndTheSongCanCarryOn() {
         playSomething(); ui.show(AppUi.Screen.MUSIC); music.session.onTime(42, 220); music.pause(); draw(); assertPlayerClear("paused");
         host.now += 11 * 60_000L; draw(); draw();
@@ -210,6 +233,14 @@ public class YouTubeScreensTest {
         tap("Music"); tap("Spotify");
         assertEquals(1, ui.settings.musicSource); assertEquals(saves + 1, host.settingsSaves);
         assertEquals(1, Settings.decode(ui.settings.encode()).musicSource);
-        assertEquals("settings saved by older versions", 0, Settings.decode(ui.settings.encode().replaceAll("(\t[^\t]*){2}$", "")).musicSource);
+        assertEquals("settings saved by older versions", 0, Settings.decode(ui.settings.encode().replaceAll("(\t[^\t]*){3}$", "")).musicSource);
+    }
+    @Test public void soundIsAChoiceInSettings() {
+        ui.show(AppUi.Screen.SETTINGS); draw(); int saves = host.settingsSaves;
+        tap("Music"); tap("Clearer");
+        assertEquals(2, ui.settings.sound); assertEquals(saves + 1, host.settingsSaves);
+        assertEquals(2, Settings.decode(ui.settings.encode()).sound);
+        assertEquals("settings saved by older versions", 0, Settings.decode(ui.settings.encode().replaceAll("\t[^\t]*$", "")).sound);
+        assertEquals("a value from a newer version", 0, Settings.decode(ui.settings.encode().replaceAll("\t[^\t]*$", "\t9")).sound);
     }
 }
