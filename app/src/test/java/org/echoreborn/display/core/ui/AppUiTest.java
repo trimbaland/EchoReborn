@@ -55,11 +55,11 @@ public class AppUiTest {
         long now;
         int timerSaves, shoppingSaves, settingsSaves;
         String nextText;
-        int volume=40,brightness=70;
+        int volume=40,brightness=70,changes;
         @Override public int volumePercent(){return volume;}
         @Override public int brightnessPercent(){return brightness;}
-        @Override public java.util.Map<String,Object> volume(String action,int pc){volume+=action.equals("up")?10:-10;return org.echoreborn.display.core.util.Json.o("ok",true);}
-        @Override public java.util.Map<String,Object> brightness(String action,int pc){brightness+=action.equals("up")?10:-10;return org.echoreborn.display.core.util.Json.o("ok",true);}
+        @Override public java.util.Map<String,Object> volume(String action,int pc){changes++;volume=action.equals("set")?pc:volume+(action.equals("up")?10:-10);return org.echoreborn.display.core.util.Json.o("ok",true);}
+        @Override public java.util.Map<String,Object> brightness(String action,int pc){changes++;brightness=action.equals("set")?pc:brightness+(action.equals("up")?10:-10);return org.echoreborn.display.core.util.Json.o("ok",true);}
         @Override public long now() { return now; }
         @Override public void timersChanged() { timerSaves++; }
         @Override public void shoppingChanged() { shoppingSaves++; }
@@ -526,12 +526,43 @@ public class AppUiTest {
 
     @Test public void quickControlsReachableAndWork(){
         ui.tap(910,50);draw();assertEquals(AppUi.Screen.CONTROLS,ui.screen());
-        draw();assertTrue(p.has("40%"));assertTrue(p.has("70%"));assertTrue(p.has("Time of day"));
+        draw();assertTrue(p.has("40%"));assertTrue(p.has("70%  ·  Time of day"));
         ui.tap(882,168);draw();assertTrue(p.has("50%"));
-        ui.tap(640,292);draw();assertTrue(p.has("60%"));
+        ui.tap(960*.38f+30,292);draw();assertTrue(p.has("60%  ·  Time of day"));
         tapText("All settings");assertEquals(AppUi.Screen.SETTINGS,ui.screen());
         ui.tap(48,54);draw();assertEquals(AppUi.Screen.CONTROLS,ui.screen());
         ui.onBack();draw();assertEquals(AppUi.Screen.HOME,ui.screen());
+    }
+
+    @Test public void levelsSlideAndTapWithoutFloodingTheDevice(){
+        float from=960*.38f+92,to=960-56-92;
+        ui.show(AppUi.Screen.CONTROLS);draw();
+        ui.tap(to,168);draw();assertEquals("a tap goes straight there",100,host.volume);
+        host.changes=0;
+        ui.onDown(to,168);for(float x=to;x>=from-60;x-=2){ui.onMove(x,168);draw();}ui.onUp(from-60,168);draw();
+        assertEquals("sliding off the end is silence",0,host.volume);
+        assertTrue("one change for each tenth, not for each movement: "+host.changes,host.changes<=11);
+        ui.tap(from,292);draw();assertEquals("never slid down to a black screen",10,host.brightness);
+        ui.onMove(to,292);assertEquals("nothing moves once the finger is lifted",10,host.brightness);
+        FakeVoice v=new FakeVoice();ui.setVoice(v);v.state=LiveSession.State.SPEAKING;draw();
+        ui.tap(to,168);assertEquals("not through Pepe",0,host.volume);
+    }
+
+    @Test public void aTimerOnItsOwnIsLargeAndKeepsItsSize(){
+        ui.timers.start("Pasta",12*60_000,host.now);draw();
+        float one=size("12:00");assertTrue("readable across a kitchen: "+one,one>=80);
+        host.now+=61_000;draw();assertEquals(one,size("10:59"),0);
+        ui.timers.start("Roast",3*3600_000,host.now);draw();
+        assertTrue(size("10:59")<one);
+    }
+    /** Countdowns are drawn a digit at a time; the size of the first digit after the timer's name. */
+    private float size(String clock){
+        for(int i=0;i+clock.length()<=p.texts.size();i++){
+            StringBuilder b=new StringBuilder();
+            for(int k=0;k<clock.length();k++)b.append(p.texts.get(i+k));
+            if(b.toString().equals(clock))return p.textPos.get(i)[2];
+        }
+        fail("no countdown "+clock+": "+p.texts);return 0;
     }
 
     @Test public void tapAnywhereClosesPepeWithoutPressingWhatIsUnderneath(){

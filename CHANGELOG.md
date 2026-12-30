@@ -6,6 +6,14 @@
 - **Favourites.** A heart beside the song that is playing and on every row of search results and recent songs. "Play my favourites" shuffles them, "add this to my favourites" keeps the song that is playing. Up to 200. Their details are checked with YouTube weekly, as its terms require; this uses no searches.
 - "Next day" when setting a reminder by touch, instead of tapping "+1 h" twenty-four times.
 
+- **Easier to read from across the kitchen.** A timer on its own fills the space beside the clock, and every timer there has a bar showing how far along it is. The five buttons, Pepe's answers, recipe steps, the line being sung and the forecast are larger. Today's high and low are on the clock.
+- **Volume and brightness slide**, or go straight to where they are tapped.
+- The Kitchen screen shows five things to buy instead of four, and buttons show more clearly when they are pressed.
+
+- **Set-up gets out of the way.** After sending the YouTube key, Tapo or Smart Life from a phone, the code on the screen makes way for Music or Devices by itself. It used to stay for up to ten minutes.
+
+Fixed: the hours on the forecast now follow the 12 or 24 hour setting.
+
 Not possible yet: monthly reminders, or favourites with Spotify as the music source.
 
 ## 0.7.0 — everyday use (unreleased)

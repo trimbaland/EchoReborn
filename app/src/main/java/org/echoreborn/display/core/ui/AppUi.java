@@ -169,7 +169,11 @@ public final class AppUi {
     private RecipeBook book = new RecipeBook();
     private Recipe deleting;
     private String phonePart = "";
-    private boolean phoneOpened;
+    private boolean phoneOpened, readyBefore;
+    /** When what the page was opened for was finished, or -1. */
+    private long phoneDoneAt = -1;
+    /** Long enough to read "Songs are ready" before the songs take its place. */
+    private static final long PHONE_DONE_MS = 5000;
     /** The shopping list as a code to scan, and the last one drawn. */
     private boolean listCode, listAsText;
     private String qrText = "";
@@ -332,7 +336,7 @@ public final class AppUi {
         else if (s != Screen.MUSIC) { lyricsMode = false; libraryMode=false; music.setLyricsVisible(false); }
         if(s==Screen.MUSIC&&music.accountConnected()){libraryMode=!music.track().hasTrack();music.refreshLibrary(false);}
         screen = s;
-        if (s == Screen.PHONE) { phoneOpened = true; host.openPhone(phonePart); }
+        if (s == Screen.PHONE) { phoneOpened = true; phoneDoneAt = -1; readyBefore = phoneReady(); host.openPhone(phonePart); }
         if (s == Screen.LIGHTS) lights.refresh();
         if (s == Screen.WEATHER) host.refreshWeather(false);
         scroll[s.ordinal()] = 0;
@@ -345,6 +349,26 @@ public final class AppUi {
     public boolean showListCode() { if (shopping.remainingCount() == 0) return false; show(Screen.SHOPPING); listCode = true; return true; }
     /** Opens the page for phones; "" shows what is left to set up beside it. */
     public void showPhone(String part) { phonePart = part; if (screen == Screen.PHONE) host.closePhone(); show(Screen.PHONE); }
+
+    private boolean songsReady() { return music.youtube() != null ? music.youtube().keyed() : music.accountConnected(); }
+    /** Home town, Pepe, "Hey Pepe", songs, devices: the checklist beside the code. */
+    private boolean[] setUp() { return new boolean[]{!settings.homeTown.isEmpty(), voice.configured(), host.wakeOn(), songsReady(), lights.configured()}; }
+    /** Whether the one thing this page was opened for, or with none all of them, is set up. */
+    private boolean phoneReady() {
+        switch (phonePart) {
+            case "youtube": return songsReady();
+            case "tapo": return lights.provider().contains("Tapo");
+            case "smartlife": return lights.provider().contains("Smart Life");
+            case "": for (boolean done : setUp()) if (!done) return false; return true;
+            default: return false;
+        }
+    }
+    /** Set up just now: it was not before, or the phone has sent a replacement. Never while devices are still being looked for. */
+    private boolean phoneFinished() {
+        PhonePage page = host.phone();
+        boolean sent = !phonePart.isEmpty() && page != null && !page.said.isEmpty();
+        return (sent || !readyBefore) && phoneReady() && (phonePart.equals("youtube") || !lights.busy());
+    }
 
     // ------------------------------------------------------------------ theme & locale
 
@@ -417,6 +441,10 @@ public final class AppUi {
             if (voiceActive() != radioHeld) { radioHeld = !radioHeld; radio.duck(radioHeld); }
         }
         if (screen == Screen.PHONE && phoneOpened && host.phone() == null) show(Screen.HOME);
+        if (screen == Screen.PHONE && !overlayVisible) {
+            if (phoneDoneAt < 0 && phoneFinished()) phoneDoneAt = now;
+            if (phoneDoneAt >= 0 && now - phoneDoneAt >= PHONE_DONE_MS) show(phonePart.equals("youtube") ? Screen.MUSIC : phonePart.isEmpty() ? Screen.HOME : Screen.LIGHTS);
+        }
         YouTubeSession yt = music.youtube();
         if (yt != null) {
             yt.tick();
@@ -473,6 +501,7 @@ public final class AppUi {
         if (noticed(now)) delay = Math.min(delay, (screen == Screen.HOME ? noticeUntil : Math.min(noticeUntil, noticeFrom + 5000)) - now + 10);
         if (screen == Screen.MUSIC && music.track().playing && !radioMode) delay = Math.min(delay, music.youtube() != null
                 ? (browse || music.lyrics().lines.isEmpty() || !music.lyricsTimed() ? 5000 : untilNextLine()) : lyricsMode ? 500 : 1000);
+        if (screen == Screen.PHONE && phoneDoneAt >= 0) delay = Math.min(delay, Math.max(10, phoneDoneAt + PHONE_DONE_MS - now + 10));
         if (secondsVisible) delay = Math.min(delay, 1000 - (now % 1000) + 10);
         // A video that is loading, or has hung, is checked every few seconds.
         if (video() && music.youtube().wanted() && !music.youtube().playing()) delay = Math.min(delay, 5000);
@@ -508,6 +537,22 @@ public final class AppUi {
         }
     }
 
+    /** A level set by sliding or tapping, in tenths, so a slide makes at most ten changes. */
+    private static final class Slider {
+        final float l, r, t, b;
+        final int least;
+        final IntConsumer set;
+        int sent = -1;
+        Slider(float l, float r, float t, float b, int least, IntConsumer set) { this.l = l; this.r = r; this.t = t; this.b = b; this.least = least; this.set = set; }
+        boolean contains(float x, float y) { return x >= l - 28 && x <= r + 28 && y >= t && y <= b; }
+        void to(float x) {
+            int value = Math.max(least, Math.min(100, Math.round((x - l) / (r - l) * 10) * 10));
+            if (value != sent) { sent = value; set.accept(value); }
+        }
+    }
+    private final List<Slider> sliders = new ArrayList<>();
+    private Slider sliding;
+
     /** Registers a touch target, expanded to the minimum target size. */
     private void hit(float l, float t, float r, float b, float radius, Runnable action) {
         float cx = (l + r) / 2, cy = (t + b) / 2;
@@ -533,11 +578,14 @@ public final class AppUi {
         downY = y;
         dragging = false;
         pressed = consumeWakeTouch ? null : find(x, y);
+        sliding = null;
+        if (!consumeWakeTouch && pressed == null) for (Slider s : sliders) if (s.contains(x, y)) { sliding = s; s.to(x); }
         host.requestRedraw();
     }
 
     public void onMove(float x, float y) {
         if(consumeWakeTouch)return;
+        if (sliding != null) { sliding.to(x); displayActivity(); host.requestRedraw(); return; }
         if (overlayVisible) { if (pressed != null && !pressed.contains(x,y)) pressed = null; return; }
         if (!dragging && Math.abs(y - downY) > 14) {
             dragging = maxScroll[screen.ordinal()] > 0;
@@ -559,6 +607,7 @@ public final class AppUi {
         if(consumeWakeTouch){consumeWakeTouch=false;pressed=null;dragging=false;host.requestRedraw();return;}
         Hit h = pressed;
         pressed = null;
+        sliding = null;
         if (!dragging && h != null && h.contains(x, y)) h.action.run();
         dragging = false;
         host.requestRedraw();
@@ -572,7 +621,7 @@ public final class AppUi {
     }
 
     public void onCancel() {
-        consumeWakeTouch=false;gestureActive=false;
+        consumeWakeTouch=false;gestureActive=false;sliding=null;
         displayActivity();
         pressed = null;
         dragging = false;
@@ -607,6 +656,7 @@ public final class AppUi {
         W = width;
         H = height;
         hits.clear();
+        sliders.clear();
         Palette c = palette();
         hitOffsetX=hitOffsetY=0;
         displayMode=DisplayCare.mode(careEligible(),settings.displayCare,settings.blankNight,c.id==Palette.NIGHT,displayIdle());
@@ -664,42 +714,46 @@ public final class AppUi {
     /** A single event-driven layer; underlying navigation and timers keep their state. */
     private void drawPepe(Painter p) {
         hits.clear();
+        sliders.clear();
         p.fillRect(0,0,W,H,0x9e12110f);
         // Anywhere closes it: hands are often wet or full in a kitchen. Nothing underneath is pressed.
         Runnable close=()->{voice.stop();overlayVisible=false;host.requestRedraw();};
         hitPlain(0,0,W,H,close);
-        float cx = W/2, l = Math.max(38,cx-350), r = W-l;
+        float l = Math.max(24,W/2-420), r = W-l, x = l+40, w = r-l-80;
         int ink=0xfff2ece0, muted=0xffc8c0af, panel=0xff292824;
         LiveSession.State st = voice.state();
         I18n t=i18n();
         int signal=st==LiveSession.State.ERROR?0xffe6a996:st==LiveSession.State.SPEAKING?0xffbfd4b8:0xffe7d5ad;
         String label=st==LiveSession.State.ERROR?voice.error():st==LiveSession.State.SPEAKING?t.speaking:st==LiveSession.State.LISTENING?(voice.followUp()?(t.spanish?"¿Algo más?":"Listening for a follow-up"):t.listening):t.connecting;
-        p.fillRoundRect(l,111,r,399,32,panel);
-        p.strokeRoundRect(l,111,r,399,32,1,0xff625c50);
+        p.fillRoundRect(l,40,r,460,32,panel);
+        p.strokeRoundRect(l,40,r,460,32,1,0xff625c50);
         // Static state indicator: no animation or polling on the idle clock.
         for(int i=0;i<5;i++){
-            float height=st==LiveSession.State.SPEAKING?(i==2?27:(i==1||i==3?19:10)):(i==2?18:10);
-            float x=l+39+i*8;
-            p.line(x,150-height/2,x,150+height/2,3,signal);
+            float height=st==LiveSession.State.SPEAKING?(i==2?30:(i==1||i==3?21:11)):(i==2?20:11);
+            p.line(x+i*9,98-height/2,x+i*9,98+height/2,3.4f,signal);
         }
-        p.text("Pepe",l+91,159,29,Painter.Weight.MEDIUM,ink,Painter.LEFT,0);
-        p.text(Draw.fit(p,label,21,Painter.Weight.REGULAR,0,r-l-140),l+40,197,21,Painter.Weight.REGULAR,signal,Painter.LEFT,0);
-        float x=r-42;
-        p.line(x-9,141,x+9,159,2,muted);p.line(x-9,159,x+9,141,2,muted);
-        hit(x-32,118,x+32,182,20,close);
+        p.text("Pepe",x+56,108,31,Painter.Weight.MEDIUM,ink,Painter.LEFT,0);
+        float after=x+56+p.measure("Pepe",31,Painter.Weight.MEDIUM,0)+20;
+        p.text(Draw.fit(p,label,24,Painter.Weight.REGULAR,0,r-90-after),after,107,24,Painter.Weight.REGULAR,signal,Painter.LEFT,0);
+        float close0=r-46;
+        p.line(close0-10,88,close0+10,108,2.4f,muted);p.line(close0-10,108,close0+10,88,2.4f,muted);
+        hit(close0-32,66,close0+32,130,20,close);
         String heard=voice.userText(), reply=voice.replyText();
-        if(!heard.isEmpty())p.text(tail(p,"“"+heard+"”",22,r-l-80),cx,237,22,Painter.Weight.REGULAR,muted,Painter.CENTER,0);
+        if(!heard.isEmpty())p.text(tail(p,"“"+heard+"”",25,w),x,166,25,Painter.Weight.REGULAR,muted,Painter.LEFT,0);
+        // Read from the worktop, so as large as four lines allow. The size is fixed: words arrive as they are spoken.
         if(!reply.isEmpty()){
-            float y=276;
-            for(String line:wrapTail(p,reply,29,r-l-80,3)){
-                p.text(line,cx,y,29,Painter.Weight.REGULAR,ink,Painter.CENTER,0);
-                y+=36;
+            float y=222;
+            for(String line:wrapTail(p,reply,35,w,4)){
+                p.text(line,x,y,35,Painter.Weight.REGULAR,ink,Painter.LEFT,0);
+                y+=45;
             }
         }else if(st==LiveSession.State.LISTENING&&heard.isEmpty()){
-            p.text(t.spanish?"Dime, ¿en qué puedo ayudarte?":"What can I help with?",cx,299,30,Painter.Weight.LIGHT,ink,Painter.CENTER,0);
-            p.text(suggestion(t.spanish),cx,337,21,Painter.Weight.REGULAR,muted,Painter.CENTER,0);
+            String ask=t.spanish?"Dime, ¿en qué puedo ayudarte?":"What can I help with?",idea=suggestion(t.spanish);
+            p.text(ask,x,230,Draw.shrinkToFit(p,ask,42,Painter.Weight.LIGHT,0,w,28),Painter.Weight.LIGHT,ink,Painter.LEFT,0);
+            float fs=Draw.shrinkToFit(p,idea,27,Painter.Weight.REGULAR,0,w,20);
+            p.text(Draw.fit(p,idea,fs,Painter.Weight.REGULAR,0,w),x,282,fs,Painter.Weight.REGULAR,muted,Painter.LEFT,0);
         }
-        p.text(t.spanish?"Toca en cualquier sitio para cerrar":"Tap anywhere to close",cx,380,17,Painter.Weight.REGULAR,muted,Painter.CENTER,0);
+        p.text(t.spanish?"Toca en cualquier sitio para cerrar":"Tap anywhere to close",x,430,19,Painter.Weight.REGULAR,muted,Painter.LEFT,0);
     }
 
     private static final String[] SAY_EN = {"“Remind me at five to take the chicken out”", "“Show me a recipe for tortilla”", "“Will it rain in the next hour?”", "“Play Radio 2”", "“Set a pasta timer for twelve minutes”", "“Add milk and eggs to the list”", "“How many grams in a cup of flour?”"};
@@ -709,7 +763,7 @@ public final class AppUi {
 
     /** Draws pressed state for a target if it is the one under the finger. */
     private void pressedBg(Painter p, Palette c, float l, float t, float r, float b, float radius) {
-        if (isPressed(l, t, r, b)) p.fillRoundRect(l, t, r, b, radius, c.surface);
+        if (isPressed(l, t, r, b)) p.fillRoundRect(l, t, r, b, radius, c.hairline);
     }
 
     /** True if the finger is down on the target whose visual bounds are given (centres match). */
@@ -847,7 +901,7 @@ public final class AppUi {
         NamedTimer next = nextReminder(now);
         if (next != null && !below) {
             Icons.draw(p, Icons.Icon.BELL, PAD + 12, 324, 21, 1.8f, c.accent);
-            p.text(Draw.fit(p, clockText(next.endAtMs) + "  " + next.name, 21, Painter.Weight.REGULAR, 0, W * .5f - 60), PAD + 32, 331, 21, Painter.Weight.REGULAR, c.muted, Painter.LEFT, 0);
+            p.text(Draw.fit(p, clockText(next.endAtMs) + "  " + next.name, 24, Painter.Weight.REGULAR, 0, W * .5f - 60), PAD + 34, 332, 24, Painter.Weight.REGULAR, c.text, Painter.LEFT, 0);
             hitPlain(PAD - 16, 302, W * .55f, 344, () -> show(Screen.TIMERS));
         }
         if (video) {
@@ -861,21 +915,22 @@ public final class AppUi {
         // Right column, most urgent first: timers, then what is playing, then the weather.
         boolean song = songOnHome(now);
         if (!active.isEmpty()) {
-            float x = W * 0.66f, y = 150;
+            float x = W * 0.66f, r = W - PAD;
             int shown = Math.min(song ? 1 : 2, active.size());
+            // One timer on its own is large enough to read from the other side of the kitchen.
+            boolean alone = active.size() == 1 && !song;
+            float y = alone ? 146 : 140, name = alone ? 27 : 24, digits = alone ? 104 : 68, drop = alone ? 100 : 62;
             for (int i = 0; i < shown; i++) {
                 NamedTimer tm = active.get(i);
                 boolean paused = tm.state == NamedTimer.State.PAUSED;
                 String label = paused ? tm.name + " · " + t.paused : tm.name;
-                p.text(Draw.fit(p, label, 23, Painter.Weight.REGULAR, 0.02f, W - PAD - x - (active.size() > shown ? 44 : 0)), x, y, 23,
+                boolean more = i == shown - 1 && active.size() > shown;
+                p.text(Draw.fit(p, label, name, Painter.Weight.REGULAR, 0.02f, r - x - (more ? 44 : 0)), x, y, name,
                         Painter.Weight.REGULAR, c.muted, Painter.LEFT, 0.02f);
-                Draw.tabular(p, Durations.clock(tm.remainingSeconds(now)), x - 2, y + 58, 58,
-                        Painter.Weight.LIGHT, paused ? c.muted : c.text, Painter.LEFT);
+                if (more) p.text("+" + (active.size() - shown), r, y, 24, Painter.Weight.MEDIUM, c.accent, Painter.RIGHT, 0.02f);
+                countdown(p, c, tm, now, x, y + drop, digits, r - x);
+                timerBar(p, c, tm, now, x, r, y + drop + (alone ? 26 : 13));
                 y += 104;
-            }
-            if (active.size() > shown) {
-                // Overflow count sits on the last name line, right-aligned.
-                p.text("+" + (active.size() - shown), W - PAD, y - 104, 23, Painter.Weight.MEDIUM, c.accent, Painter.RIGHT, 0.02f);
             }
             hitPlain(x - 24, 110, W, song ? 222 : 330, () -> show(Screen.TIMERS));
             if (song) drawHomeSong(p, c, x, 276, true);
@@ -884,6 +939,19 @@ public final class AppUi {
         if (song || !active.isEmpty()) drawSmallWeather(p, c);
 
         drawNav(p, c);
+    }
+
+    private void countdown(Painter p, Palette c, NamedTimer tm, long now, float x, float baseline, float size, float room) {
+        String left = Durations.clock(tm.remainingSeconds(now));
+        // Measured with the widest digits it could show, so it never changes size from one second to the next.
+        size = Draw.shrinkToFit(p, left.replaceAll("[0-9]", "0"), size, Painter.Weight.LIGHT, 0, room - 8, 30);
+        Draw.tabular(p, left, x - 2, baseline, size, Painter.Weight.LIGHT, tm.state == NamedTimer.State.PAUSED ? c.muted : c.text, Painter.LEFT);
+    }
+    /** How far along a timer is, seen without reading the numbers. */
+    private void timerBar(Painter p, Palette c, NamedTimer tm, long now, float l, float r, float y) {
+        p.line(l, y, r, y, 4, c.hairline);
+        float done = tm.progress(now);
+        if (done > 0) p.line(l, y, l + (r - l) * Math.min(1, done), y, 4, tm.state == NamedTimer.State.PAUSED ? c.muted : c.amber);
     }
 
     /** The next reminder still to come today, or before breakfast tomorrow. */
@@ -907,7 +975,9 @@ public final class AppUi {
         Icons.Icon[] icons = {Icons.Icon.MUSIC, Icons.Icon.BULB, Icons.Icon.MIC, Icons.Icon.TIMER, Icons.Icon.POT};
         Screen[] dest = {Screen.MUSIC, Screen.LIGHTS, Screen.VOICE, Screen.TIMERS, Screen.KITCHEN};
         float span = W - 2 * (PAD - 16), cell = span / labels.length;
-        float iconY = 392, labelY = 446;
+        float iconY = 390, labelY = 451, size = 23;
+        // One size for all five, small enough for the longest word beside a video.
+        for (String label : labels) size = Draw.shrinkToFit(p, label, size, Painter.Weight.REGULAR, 0.02f, cell - 10, 17);
         for (int i = 0; i < labels.length; i++) {
             float cx = PAD - 16 + cell * (i + 0.5f);
             float l = cx - cell / 2 + 6, r = cx + cell / 2 - 6;
@@ -915,14 +985,13 @@ public final class AppUi {
             boolean mic = dest[i] == Screen.VOICE;
             int iconColor = c.text;
             if (mic) {
-                p.circle(cx, iconY, 33, 1.6f, c.accent);
-                Icons.draw(p, icons[i], cx, iconY, 32, 2.2f, iconColor);
+                p.circle(cx, iconY, 36, 1.8f, c.accent);
+                Icons.draw(p, icons[i], cx, iconY, 38, 2.2f, iconColor);
             } else {
                 boolean live = dest[i] == Screen.TIMERS && timers.anyRunning();
-                Icons.draw(p, icons[i], cx, iconY, 34, 2.1f, live ? c.amber : iconColor);
+                Icons.draw(p, icons[i], cx, iconY, 42, 2.4f, live ? c.amber : iconColor);
             }
-            String label = Draw.fit(p, labels[i], 20, Painter.Weight.REGULAR, 0.03f, cell - 12);
-            p.text(label, cx, labelY, 20, Painter.Weight.REGULAR, c.muted, Painter.CENTER, 0.03f);
+            p.text(Draw.fit(p, labels[i], size, Painter.Weight.REGULAR, 0.02f, cell - 8), cx, labelY, size, Painter.Weight.REGULAR, c.text, Painter.CENTER, 0.02f);
             final Screen d = dest[i];
             hitPlain(l, 346, r, 468, mic ? this::talk : () -> show(d));
         }
@@ -945,9 +1014,8 @@ public final class AppUi {
         int shown = Math.min(2, active.size());
         for (int i = 0; i < shown; i++, x += step) {
             NamedTimer tm = active.get(i);
-            boolean paused = tm.state == NamedTimer.State.PAUSED;
-            p.text(Draw.fit(p, tm.name, 21, Painter.Weight.REGULAR, 0, step - 24), x, 276, 21, Painter.Weight.REGULAR, c.muted, Painter.LEFT, 0);
-            Draw.tabular(p, Durations.clock(tm.remainingSeconds(now)), x - 2, 324, 46, Painter.Weight.LIGHT, paused ? c.muted : c.text, Painter.LEFT);
+            p.text(Draw.fit(p, tm.name, 22, Painter.Weight.REGULAR, 0, step - 24), x, 274, 22, Painter.Weight.REGULAR, c.muted, Painter.LEFT, 0);
+            countdown(p, c, tm, now, x, 326, 56, step - 18);
         }
         if (active.size() > shown) p.text("+" + (active.size() - shown), x - 10, 322, 23, Painter.Weight.MEDIUM, c.accent, Painter.LEFT, 0);
         hitPlain(PAD - 20, 250, W * 0.6f, 340, () -> show(Screen.TIMERS));
@@ -1032,22 +1100,25 @@ public final class AppUi {
         if (open.isEmpty()) {
             p.text(t.shoppingEmpty, l + 28, top + 128, 25, Painter.Weight.LIGHT, c.text, Painter.LEFT, 0);
         } else {
-            int shown = Math.min(open.size() > 4 ? 3 : 4, open.size());
+            int shown = Math.min(open.size() > 5 ? 4 : 5, open.size());
             for (int i = 0; i < shown; i++)
-                p.text(Draw.fit(p, open.get(i), 26, Painter.Weight.REGULAR, 0, w - 56), l + 28, top + 128 + i * 42, 26,
+                p.text(Draw.fit(p, open.get(i), 28, Painter.Weight.REGULAR, 0, w - 56), l + 28, top + 124 + i * 43, 28,
                         Painter.Weight.REGULAR, c.text, Painter.LEFT, 0);
-            if (open.size() > shown) p.text("+" + (open.size() - shown) + (es ? " más" : " more"), l + 28, top + 128 + shown * 42, 22,
+            if (open.size() > shown) p.text("+" + (open.size() - shown) + (es ? " más" : " more"), l + 28, top + 124 + shown * 43, 24,
                     Painter.Weight.REGULAR, c.muted, Painter.LEFT, 0);
         }
         l = r + gap; r = l + w;
         card(p, c, l, top, r, bottom, Icons.Icon.BOOK, es ? "Receta" : "Recipe", () -> show(Screen.RECIPE));
         Recipe recipe = cook.recipe();
         if (!book.all().isEmpty()) pillRight(p, c, r - 16, top + 50, es ? "Todas" : "All", null, PillStyle.OUTLINE, c.hairline, () -> show(Screen.RECIPES));
-        List<String> lines = recipeWrap(p, recipe == null ? (es ? "Di «Oye Pepe, enséñame una receta de…» o envía una desde el móvil" : "Say “Hey Pepe, show me a recipe for…” or send one from your phone") : recipe.title, 28, w - 56);
-        for (int i = 0; i < Math.min(3, lines.size()); i++)
-            p.text(lines.get(i), l + 28, top + 128 + i * 38, 28, Painter.Weight.LIGHT, c.text, Painter.LEFT, 0);
+        String about = recipe == null ? (es ? "Di «Oye Pepe, enséñame una receta de…» o envía una desde el móvil" : "Say “Hey Pepe, show me a recipe for…” or send one from your phone") : recipe.title;
+        // Smaller only when a long title, or the narrow card beside a video, needs it.
+        float fs = 34; List<String> lines;
+        do { fs -= 2; lines = recipeWrap(p, about, fs, w - 56); } while (fs > 24 && lines.size() > 4);
+        for (int i = 0; i < Math.min(4, lines.size()); i++)
+            p.text(lines.get(i), l + 28, top + 128 + i * fs * 1.3f, fs, Painter.Weight.LIGHT, c.text, Painter.LEFT, 0);
         if (recipe != null) p.text((es ? "Paso " : "Step ") + (cook.index() + 1) + (es ? " de " : " of ") + recipe.steps.size(),
-                l + 28, bottom - 30, 22, Painter.Weight.REGULAR, c.accent, Painter.LEFT, 0);
+                l + 28, bottom - 28, 25, Painter.Weight.REGULAR, c.accent, Painter.LEFT, 0);
     }
     private void card(Painter p, Palette c, float l, float t, float r, float b, Icons.Icon icon, String title, Runnable action) {
         p.fillRoundRect(l, t, r, b, 24, c.surface);
@@ -1074,7 +1145,11 @@ public final class AppUi {
             p.text(es?"Tiempo":"Weather",x,216,25,Painter.Weight.REGULAR,c.text,Painter.LEFT,0);
             p.text(Draw.fit(p,weatherStatusText(),19,Painter.Weight.REGULAR,0,r-x),x,248,19,Painter.Weight.REGULAR,c.muted,Painter.LEFT,0);return;
         }
-        p.text(Draw.fit(p,w.shortTown(),23,Painter.Weight.REGULAR,0,r-x),x,145,23,Painter.Weight.REGULAR,c.accent,Painter.LEFT,0);
+        // The household knows where it lives; today's range is what decides the coat. The town is on the forecast.
+        String top=w.shortTown();java.time.LocalDate today=Instant.ofEpochMilli(host.now()).atZone(ZoneId.of(w.zone)).toLocalDate();
+        for(WeatherSnapshot.Day d:w.days)if(d.date.equals(today)&&d.high!=null&&d.low!=null)
+            top=(es?"Máx ":"High ")+WeatherSnapshot.degrees(d.high)+(es?"   Mín ":"   Low ")+WeatherSnapshot.degrees(d.low);
+        p.text(Draw.fit(p,top,23,Painter.Weight.REGULAR,0,r-x),x,145,23,Painter.Weight.REGULAR,c.accent,Painter.LEFT,0);
         WeatherIcons.draw(p,w.code,Integer.valueOf(0).equals(w.isDay),r-28,195,56,c.muted,c.amber);
         p.text(WeatherSnapshot.degrees(w.temperature),x,229,76,Painter.Weight.LIGHT,c.text,Painter.LEFT,-0.02f);
         p.text(Draw.fit(p,WeatherSnapshot.condition(w.code,es),24,Painter.Weight.REGULAR,0,r-x),x,263,24,Painter.Weight.REGULAR,c.text,Painter.LEFT,0);
@@ -1082,7 +1157,8 @@ public final class AppUi {
         // When it will rain, or stop, matters more than what it feels like.
         RainOutlook rain=w.rain(host.now());
         String when=rain.text(host.now(),ZoneId.of(w.zone),es,use24h());
-        p.text(Draw.fit(p,when.isEmpty()?sub:when,when.isEmpty()?19:21,Painter.Weight.REGULAR,0,r-x+14),x,293,when.isEmpty()?19:21,Painter.Weight.REGULAR,rain.pressing()?c.amber:when.isEmpty()?c.muted:c.accent,Painter.LEFT,0);
+        String line=when.isEmpty()?sub:when;float fs=Draw.shrinkToFit(p,line,when.isEmpty()?21:24,Painter.Weight.REGULAR,0,r-x+14,18);
+        p.text(Draw.fit(p,line,fs,Painter.Weight.REGULAR,0,r-x+14),x,295,fs,Painter.Weight.REGULAR,rain.pressing()?c.amber:when.isEmpty()?c.muted:c.accent,Painter.LEFT,0);
     }
     private void drawWeather(Painter p,Palette c){
         boolean es=i18n().spanish;WeatherSnapshot w=host.weather();
@@ -1115,33 +1191,33 @@ public final class AppUi {
         if(!when.isEmpty())rain=when;
         p.text(Draw.fit(p,rain,23,Painter.Weight.MEDIUM,0,lr-l),l,291,23,Painter.Weight.MEDIUM,ahead.pressing()?c.amber:c.accent,Painter.LEFT,0);
         p.line(l,306,lr,306,1,c.hairline);
-        p.text(es?"PRÓXIMAS HORAS · PRECIP. %":"NEXT HOURS · PRECIP. %",l,331,17,Painter.Weight.MEDIUM,c.accent,Painter.LEFT,.04f);
-        float cell=(lr-l)/6;
+        p.text(es?"PRÓXIMAS HORAS · LLUVIA":"NEXT HOURS · RAIN",l,332,19,Painter.Weight.MEDIUM,c.accent,Painter.LEFT,.02f);
+        float cell=(lr-l)/6,hour=Draw.shrinkToFit(p,use24h()?"00:00":"12 pm",20,Painter.Weight.REGULAR,0,cell-6,15);
         if(w.hours.isEmpty())p.text(es?"Sin previsión por hora":"Hourly forecast unavailable",l,385,22,Painter.Weight.REGULAR,c.muted,Painter.LEFT,0);
         for(int i=0;i<w.hours.size();i++){
             WeatherSnapshot.Hour h=w.hours.get(i);float cx=l+cell*(i+.5f);
-            String time=h.time.format(DateTimeFormatter.ofPattern(host.systemUses24h()?"HH:mm":"h a",es?new Locale("es","ES"):Locale.UK)).toLowerCase(es?new Locale("es","ES"):Locale.UK);
-            p.text(Draw.fit(p,time,17,Painter.Weight.REGULAR,0,cell-3),cx,359,17,Painter.Weight.REGULAR,c.muted,Painter.CENTER,0);
-            WeatherIcons.draw(p,h.code,Integer.valueOf(0).equals(h.isDay),cx,382,34,c.muted,c.amber);
-            p.text(WeatherSnapshot.degrees(h.temperature),cx,418,23,Painter.Weight.MEDIUM,c.text,Painter.CENTER,0);
-            p.text(WeatherSnapshot.percent(h.chance),cx,441,16,Painter.Weight.REGULAR,c.accent,Painter.CENTER,0);
+            String time=h.time.format(DateTimeFormatter.ofPattern(use24h()?"HH:mm":"h a",es?new Locale("es","ES"):Locale.UK)).toLowerCase(es?new Locale("es","ES"):Locale.UK);
+            p.text(Draw.fit(p,time,hour,Painter.Weight.REGULAR,0,cell-3),cx,361,hour,Painter.Weight.REGULAR,c.muted,Painter.CENTER,0);
+            WeatherIcons.draw(p,h.code,Integer.valueOf(0).equals(h.isDay),cx,386,36,c.muted,c.amber);
+            p.text(WeatherSnapshot.degrees(h.temperature),cx,427,25,Painter.Weight.MEDIUM,c.text,Painter.CENTER,0);
+            p.text(WeatherSnapshot.percent(h.chance),cx,454,20,Painter.Weight.REGULAR,c.accent,Painter.CENTER,0);
         }
-        p.line(split,104,split,446,1,c.hairline);
+        p.line(split,104,split,456,1,c.hairline);
         // Seven-day forecast, with comparable temperature ranges and chance of precipitation.
         float dx=split+20;float span=r-dx;
         p.text(es?"7 DÍAS":"7 DAYS",dx,110,18,Painter.Weight.MEDIUM,c.accent,Painter.LEFT,.06f);
-        p.text(es?"Mín / Máx":"Low / High",r-72,110,15,Painter.Weight.REGULAR,c.muted,Painter.RIGHT,0);
-        p.text("Prec. %",r,110,15,Painter.Weight.REGULAR,c.muted,Painter.RIGHT,0);
+        p.text(es?"Mín / Máx":"Low / High",r-76,110,18,Painter.Weight.REGULAR,c.muted,Painter.RIGHT,0);
+        p.text(es?"Lluvia":"Rain",r,110,18,Painter.Weight.REGULAR,c.muted,Painter.RIGHT,0);
         if(w.days.isEmpty())p.text(Draw.fit(p,es?"Sin previsión diaria":"Daily forecast unavailable",22,Painter.Weight.REGULAR,0,W-dx-8),dx,163,22,Painter.Weight.REGULAR,c.muted,Painter.LEFT,0);
         for(int i=0;i<w.days.size();i++){
             WeatherSnapshot.Day d=w.days.get(i);float y=151+i*42;
             boolean today=d.date.equals(Instant.ofEpochMilli(host.now()).atZone(ZoneId.of(w.zone)).toLocalDate());
             String day=today?(es?"Hoy":"Today"):d.date.format(DateTimeFormatter.ofPattern("EEE",es?new Locale("es","ES"):Locale.UK));
-            p.text(day,dx,y,22,Painter.Weight.REGULAR,c.text,Painter.LEFT,0);
+            p.text(day,dx,y,25,Painter.Weight.REGULAR,c.text,Painter.LEFT,0);
             WeatherIcons.draw(p,d.code,false,dx+span*.34f,y-7,31,c.muted,c.amber);
-            p.text(WeatherSnapshot.degrees(d.low),dx+span*.60f,y,22,Painter.Weight.REGULAR,c.muted,Painter.RIGHT,0);
-            p.text(WeatherSnapshot.degrees(d.high),dx+span*.78f,y,22,Painter.Weight.MEDIUM,c.text,Painter.RIGHT,0);
-            p.text(WeatherSnapshot.percent(d.chance),r,y,18,Painter.Weight.REGULAR,c.accent,Painter.RIGHT,0);
+            p.text(WeatherSnapshot.degrees(d.low),dx+span*.60f,y,25,Painter.Weight.REGULAR,c.muted,Painter.RIGHT,0);
+            p.text(WeatherSnapshot.degrees(d.high),dx+span*.78f,y,25,Painter.Weight.MEDIUM,c.text,Painter.RIGHT,0);
+            p.text(WeatherSnapshot.percent(d.chance),r,y,21,Painter.Weight.REGULAR,c.accent,Painter.RIGHT,0);
             if(i<w.days.size()-1)p.line(dx,y+14,r,y+14,.8f,c.hairline);
         }
         String clock=Instant.ofEpochMilli(w.fetchedAt).atZone(ZoneId.of(w.zone)).format(DateTimeFormatter.ofPattern("HH:mm"));
@@ -1304,7 +1380,7 @@ public final class AppUi {
             }
             String label = Draw.fit(p, names[i], 23, Painter.Weight.REGULAR, 0.01f, chipW - 28);
             centred(p, label, l + chipW / 2, top + chipH / 2 + 8, 23, sel ? Painter.Weight.MEDIUM : Painter.Weight.REGULAR,
-                    sel ? c.text : c.muted, Painter.CENTER, 0.01f);
+                    c.text, Painter.CENTER, 0.01f);
             final int idx = i;
             hit(l, top, l + chipW, top + chipH, chipH / 2, () -> {
                 if (idx == names.length - 1) {
@@ -1567,24 +1643,30 @@ public final class AppUi {
         header(p,c,es?"Controles":"Controls",null,Screen.HOME);
         float r=W-PAD;
         int v=host.volumePercent(),b=host.brightnessPercent();
-        p.text(es?"Volumen":"Volume",PAD,156,30,Painter.Weight.REGULAR,c.text,Painter.LEFT,0);
-        p.text(es?"Altavoz multimedia":"Media speaker",PAD,189,20,Painter.Weight.REGULAR,c.muted,Painter.LEFT,0);
-        controlRow(p,c,r,168,v,()->host.volume("down",-1),()->host.volume("up",-1));
-        p.line(PAD,224,r,224,1,c.hairline);
-        p.text(es?"Brillo":"Brightness",PAD,285,30,Painter.Weight.REGULAR,c.text,Painter.LEFT,0);
+        controlRow(p,c,es?"Volumen":"Volume",v<0?"—":v+"%",168,v,0,()->host.volume("down",-1),()->host.volume("up",-1),x->host.volume("set",x));
+        p.line(PAD,230,r,230,1,c.hairline);
         String mode=settings.brightnessAuto?(host.ambientBrightness()?(es?"Luz ambiental":"Ambient light"):(es?"Según la hora":"Time of day")):(es?"Manual":"Manual");
-        p.text(mode,PAD,320,20,Painter.Weight.REGULAR,c.muted,Painter.LEFT,0);
-        controlRow(p,c,r,292,b,()->host.brightness("down",-1),()->host.brightness("up",-1));
+        controlRow(p,c,es?"Brillo":"Brightness",b+"%  ·  "+mode,292,b,10,()->host.brightness("down",-1),()->host.brightness("up",-1),x->host.brightness("set",x));
         segmented(p,c,r,398,new String[]{es?"Automático":"Auto",es?"Manual":"Manual"},settings.brightnessAuto?0:1,
                 i->host.brightness(i==0?"auto":"set",host.brightnessPercent()));
         pill(p,c,PAD,370,PAD+250,426,es?"Todos los ajustes":"All settings",Icons.Icon.SLIDERS,PillStyle.OUTLINE,c.hairline,()->show(Screen.SETTINGS));
         String error=host.controlsError();
         if(!error.isEmpty())p.text(Draw.fit(p,error,18,Painter.Weight.REGULAR,0,W-2*PAD),PAD,455,18,Painter.Weight.REGULAR,c.terracotta,Painter.LEFT,0);
     }
-    private void controlRow(Painter p,Palette c,float r,float cy,int value,Runnable down,Runnable up){
-        iconButton(p,c,r-272,cy,Icons.Icon.MINUS,26,c.text,true,down);
-        p.text(value<0?"—":value+"%",r-145,cy+12,34,Painter.Weight.LIGHT,c.text,Painter.CENTER,0);
+    /** A level to slide or tap along, with a step either way at its ends. */
+    private void controlRow(Painter p,Palette c,String name,String detail,float cy,int value,int least,Runnable down,Runnable up,IntConsumer set){
+        float r=W-PAD,l=W*.38f;
+        p.text(Draw.fit(p,name,30,Painter.Weight.REGULAR,0,l-PAD-16),PAD,cy-6,30,Painter.Weight.REGULAR,c.text,Painter.LEFT,0);
+        fitted(p,detail,PAD,cy+28,23,l-PAD-16,c.muted);
+        iconButton(p,c,l+30,cy,Icons.Icon.MINUS,26,c.text,true,down);
         iconButton(p,c,r-30,cy,Icons.Icon.PLUS,26,c.text,true,up);
+        float from=l+92,to=r-92;
+        p.line(from,cy,to,cy,14,c.hairline);
+        if(value>0)p.line(from,cy,from+(to-from)*Math.min(100,value)/100f,cy,14,c.accent);
+        if(value>=0){
+            p.circle(from+(to-from)*Math.min(100,value)/100f,cy,16,0,c.text);
+            sliders.add(new Slider(from,to,cy-40,cy+40,least,set));
+        }
     }
 
     // ---- settings
@@ -1951,7 +2033,7 @@ public final class AppUi {
                 }
             }
             // As large as the step allows, so it can be read from the hob.
-            float fs=42;List<String> lines;
+            float fs=56;List<String> lines;
             do{fs-=2;lines=recipeWrap(p,cook.current(),fs,W-2*PAD);}while(fs>28&&lines.size()*fs*1.3f>bottom-top);
             float lineH=fs*1.3f;
             maxScroll[si]=Math.max(0,lines.size()*lineH-(bottom-top));
@@ -2072,8 +2154,7 @@ public final class AppUi {
             return;
         }
         fitted(p,es?"Escanea el código y rellena lo que falte.":"Scan the code and fill in what's missing.",PAD,122,23,w+20,c.text);
-        boolean songs=music.youtube()!=null?music.youtube().keyed():music.accountConnected();
-        boolean[] done={!settings.homeTown.isEmpty(),voice.configured(),host.wakeOn(),songs,lights.configured()};
+        boolean[] done=setUp();
         String[] what=es?new String[]{"Tu localidad","Pepe, el asistente","Despertar con «Oye Pepe»","Canciones","Luces y enchufes"}:new String[]{"Home town","Pepe, the assistant","Wake with “Hey Pepe”","Songs","Lights and plugs"};
         String[] why=es?new String[]{"para el tiempo y la lluvia","clave gratuita de Gemini","se activa aquí, no en el móvil","clave gratuita de YouTube; la radio ya funciona","Tapo y Smart Life"}:new String[]{"for the weather and rain","a free Gemini key","turned on here, not on the phone","a free YouTube key; radio already works","Tapo and Smart Life"};
         Runnable[] here={()->host.requestText(es?"Tu localidad":"Home town",es?"Ciudad, región, país":"Town, region, country",settings.homeTown,text->{settings.homeTown=org.echoreborn.display.core.weather.LocalInfo.cleanTown(text);host.settingsChanged();host.requestRedraw();}),
@@ -2235,16 +2316,17 @@ public final class AppUi {
         if (!lrc.lines.isEmpty() && music.canSyncLyrics()) {
             if (choosingLine || !music.lyricsTimed()) { chooseLine(p, c, lrc, track, x, top, w, bottom); return; }
             hitPlain(x - 4, top - 6, x + w + 4, bottom + 20, () -> { choosingLine = true; scroll[Screen.MUSIC.ordinal()] = Float.MAX_VALUE; host.requestRedraw(); });
-            fitted(p, es ? "¿A destiempo? Toca la letra" : "Out of time? Tap the words", x, bottom + 17, 17, w, c.muted);
+            fitted(p, es ? "¿A destiempo? Toca la letra" : "Out of time? Tap the words", x, bottom + 11, 18, w, c.muted);
+            bottom -= 14;
         }
         p.save(); p.clip(x - 4, top - 6, x + w + 4, bottom + 4);
         if (!lrc.lines.isEmpty()) {
             int i = lrc.current(track.positionMs);
             float y = top + 24;
             String line = lrc.textAt(i);
-            if (i >= 0) y = paragraph(p, line.isEmpty() ? "♪" : line, x, y, w, 27, 3, c.text) + 6;
+            if (i >= 0) y = paragraph(p, line.isEmpty() ? "♪" : line, x, y + 4, w, 32, 3, c.text) + 4;
             for (int k = Math.max(0, i + 1); k < lrc.lines.size() && y < bottom; k++)
-                if (!lrc.textAt(k).isEmpty()) y = paragraph(p, lrc.textAt(k), x, y, w, 21, 2, c.muted) + 5;
+                if (!lrc.textAt(k).isEmpty()) y = paragraph(p, lrc.textAt(k), x, y, w, 23, 2, c.muted) + 5;
         } else if (!music.plainLyrics().isEmpty()) {
             int si = Screen.MUSIC.ordinal();
             List<String> lines = new ArrayList<>();
