@@ -152,3 +152,8 @@ A successful Gradle build and unit tests mean compile/logic evidence only. No th
 - S1: With a familiar song playing, Settings → Music → Sound. Compare Original, Fuller and Clearer at 30%, 60% and 100% volume. Each must differ, with no crackle, pumping or lag behind the picture. Record which is preferred.
 - S2: While it plays, `adb shell dumpsys media.audio_flinger` shows the effect on the output in use, and processor use with it on and off.
 - S3: Ten tries of the wake word and one timer alarm with the preferred sound on. No worse than with Original.
+
+## T. 0.8.4 night and the light sensor (all open until done on the Echo)
+- T1: Devices → Other options → Check this Echo shows a light sensor. Note the lux with the kitchen lights on, with only a lamp or a hallway light, and with everything off. If "on" is under 8 or "off" over 3, change the two levels in `RoomLight`.
+- T2: After 22:00 (or Settings → Theme → Night) with the lights on, the clock is readable from across the kitchen, also after five minutes untouched.
+- T3: Lights off: it goes dark within about ten seconds and does not light up the room, yet can be read close to. Lights on: readable at once. No flicker in between, or when someone walks past.

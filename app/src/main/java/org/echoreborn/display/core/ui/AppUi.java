@@ -91,6 +91,8 @@ public final class AppUi {
         default int volumePercent(){return -1;}
         default int brightnessPercent(){return 60;}
         default boolean ambientBrightness(){return false;}
+        /** The lights are on in the room, or nothing can say. Only night looks at this. */
+        default boolean roomLit(){return false;}
         default String controlsError(){return "";}
         default Map<String,Object> volume(String action,int percent){return Json.o("ok",false,"error","Unavailable");}
         default Map<String,Object> brightness(String action,int percent){return Json.o("ok",false,"error","Unavailable");}
@@ -375,9 +377,11 @@ public final class AppUi {
     // ------------------------------------------------------------------ theme & locale
 
     public Palette palette() {
-        if (settings.themeOverride >= 0) return Palette.get(settings.themeOverride);
-        return Palette.get(ThemeSchedule.phaseAt(minuteOfDay(host.now()), settings.themeStarts));
+        int phase = settings.themeOverride >= 0 ? settings.themeOverride : ThemeSchedule.phaseAt(minuteOfDay(host.now()), settings.themeStarts);
+        return phase == Palette.NIGHT && host.roomLit() ? Palette.NIGHT_LIT : Palette.get(phase);
     }
+    /** Night with the lights off, the only time the screen may go black. */
+    private boolean darkNight() { return palette().id == Palette.NIGHT && !host.roomLit(); }
 
     public I18n i18n() {
         switch (settings.language) {
@@ -518,7 +522,7 @@ public final class AppUi {
             delay = Math.min(delay, Math.max(10, overlayErrorAt + 4000 - now));
         // Schedule just the two inactivity thresholds, not an additional polling loop.
         delay=Math.min(delay,DisplayCare.nextTransition(careEligible(),settings.displayCare,settings.blankNight,
-                palette().id==Palette.NIGHT,displayIdle()));
+                darkNight(),displayIdle()));
         return Math.max(10, delay);
     }
 
@@ -661,7 +665,7 @@ public final class AppUi {
         sliders.clear();
         Palette c = palette();
         hitOffsetX=hitOffsetY=0;
-        displayMode=DisplayCare.mode(careEligible(),settings.displayCare,settings.blankNight,c.id==Palette.NIGHT,displayIdle());
+        displayMode=DisplayCare.mode(careEligible(),settings.displayCare,settings.blankNight,darkNight(),displayIdle());
         // Opaque black; no active hit targets while hidden. Do not suspend Android or the mic.
         p.fillRect(0, 0, W, H, displayMode==DisplayCare.Mode.BLANK ? 0xff000000 : c.background);
         docked=false;

@@ -36,6 +36,7 @@ import org.echoreborn.display.core.home.HaProtocol;
 import org.echoreborn.display.core.settings.Settings;
 import org.echoreborn.display.core.shopping.ShoppingList;
 import org.echoreborn.display.core.theme.Palette;
+import org.echoreborn.display.core.theme.RoomLight;
 import org.echoreborn.display.core.timers.NamedTimer;
 import org.echoreborn.display.core.ui.AppUi;
 
@@ -55,19 +56,28 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     private SensorManager sensors;
     private Sensor lightSensor;
     private boolean sensorRegistered;
-    private float ambientLux=Float.NaN;
+    private RoomLight room;
     private int lastAudibleStep=1;
     private String controlError="";
     private final SensorEventListener ambientListener=new SensorEventListener(){
         @Override public void onAccuracyChanged(Sensor sensor,int accuracy){}
         @Override public void onSensorChanged(SensorEvent e){
             if(e.values.length==0||!Float.isFinite(e.values[0])||e.values[0]<0)return;
-            int before=brightnessPercent();
-            boolean first=!Float.isFinite(ambientLux);
-            ambientLux=Float.isNaN(ambientLux)?e.values[0]:ambientLux*.6f+e.values[0]*.4f;
-            if(first||Math.abs(before-brightnessPercent())>=5||Float.isNaN(appliedBrightness))requestRedraw();
+            room.read(e.values[0],elapsed());
+            settleRoom();
         }
     };
+    /** Follows the last reading until colours and brightness have caught up, then rests until the light changes. */
+    private final Runnable settle=this::settleRoom;
+    private void settleRoom(){
+        long again=room.settle(elapsed());
+        if(room.proven()&&!store.lightSeen())store.setLightSeen();
+        view.removeCallbacks(settle);
+        if(again>=0)view.postDelayed(settle,again);
+        if(room.lit()!=shownLit||Math.abs(shownPercent-brightnessPercent())>=3||Float.isNaN(appliedBrightness))requestRedraw();
+    }
+    private boolean shownLit;
+    private int shownPercent;
     private int appliedBackground;
     private boolean wasRinging;
 
@@ -112,6 +122,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
                 | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
 
         store = Store.get(this);
+        room=new RoomLight(store.lightSeen());
         sensors=(SensorManager)getSystemService(SENSOR_SERVICE);
         lightSensor=sensors==null?null:sensors.getDefaultSensor(Sensor.TYPE_LIGHT);
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
@@ -180,7 +191,6 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         ui.displayActivity();
         ui.onCancel();
         appliedBrightness=Float.NaN;
-        ambientLux=Float.NaN;
         syncAmbientSensor();
         // Catch anything that finished while we were away, then re-sync alarms.
         store.completeDueAndSync();
@@ -261,7 +271,8 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         if(ringing&&!wasRinging)view.post(this::clearTheWayForAlarm);
         wasRinging=ringing;
         view.post(()->refreshOvernight(false));
-        float target=DeviceControls.effective(mode,brightnessPercent(),store.timers.anyRinging());
+        shownLit=room.lit();shownPercent=brightnessPercent();
+        float target=DeviceControls.effective(mode,shownPercent,ringing,p.id==Palette.NIGHT,shownLit);
         if (target != appliedBrightness) {
             WindowManager.LayoutParams lp = getWindow().getAttributes();
             lp.screenBrightness = target;
@@ -297,19 +308,21 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     }
     private void stopAmbientSensor(){
         if(sensorRegistered){sensors.unregisterListener(ambientListener);sensorRegistered=false;}
-        ambientLux=Float.NaN;
+        view.removeCallbacks(settle);
+        room.pause();
     }
     private void syncAmbientSensor(){
-        if(!store.settings.brightnessAuto){stopAmbientSensor();return;}
         if(lightSensor!=null&&!sensorRegistered){
             try{sensorRegistered=sensors.registerListener(ambientListener,lightSensor,1_000_000);}
             catch(RuntimeException ignored){sensorRegistered=false;}
         }
+        if(!sensorRegistered)room.unavailable();
     }
     @Override public int brightnessPercent(){
-        return store.settings.brightnessAuto?DeviceControls.adaptive(ui.palette().id,store.settings.nightBrightness,ambientLux):store.settings.manualBrightness;
+        return store.settings.brightnessAuto?DeviceControls.adaptive(ui.palette().id,store.settings.nightBrightness,room.lit(),room.lux()):store.settings.manualBrightness;
     }
-    @Override public boolean ambientBrightness(){return sensorRegistered&&Float.isFinite(ambientLux);}
+    @Override public boolean ambientBrightness(){return sensorRegistered&&Float.isFinite(room.lux());}
+    @Override public boolean roomLit(){return room.lit();}
     private AudioManager audio(){return (AudioManager)getSystemService(AUDIO_SERVICE);}
     @Override public boolean soundFailed(){return sound!=null&&sound.failed();}
     @Override public int volumePercent(){
@@ -968,7 +981,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
                 if (isDestroyed()) return;
                 StringBuilder left = new StringBuilder();
                 for (NamedTimer t : store.timers.all()) left.append(left.length() == 0 ? "" : ",").append(t.state).append(':').append(t.remainingSeconds(System.currentTimeMillis()) / 5 * 5);
-                String now = "screen=" + ui.screen() + " voice=" + voice.state() + " error=[" + voice.error() + "] follow=" + voice.followUp() + " ringing=" + store.timers.anyRinging()
+                String now = "screen=" + ui.screen() + " voice=" + voice.state() + " error=[" + voice.error() + "] follow=" + voice.followUp() + " ringing=" + store.timers.anyRinging() + " room=" + (room.lit() ? "lit" : "dark") + " bright=" + Math.round(100 * appliedBrightness)
                         + " timers=[" + left + "] wake=" + wake.status() + " radio=" + (radio.radio().station() == null ? "off" : radio.radio().playing() + "/" + radio.radio().problem()) + " recipe=" + ui.recipes().all().size() + " list=" + store.shopping.remainingCount() + " dialogs=" + open.stream().filter(AlertDialog::isShowing).count() + " music=" + (youtube == null ? "off" : youtube.youtube().alive() + "/" + youtube.youtube().problem());
                 if (!now.equals(traced)) android.util.Log.i("EchoRebornTrace", now);
                 traced = now;

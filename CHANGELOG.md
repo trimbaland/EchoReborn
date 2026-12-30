@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.4 — night follows the lights in the room (unreleased)
+**Changed**
+- **Night is readable with the lights on.** Until now night began at 22:00 whatever the room was like: dark brown letters on black, and a backlight cut in half again after five minutes. The light sensor now decides. With the lights on, night has bright letters and at least 45% brightness (30% once idle). With them off, it goes down to the Night brightness chosen in Settings. Lights on counts at once, lights off after about four seconds.
+- The dark version has lighter letters than before too, and no longer halves an already low brightness.
+- A black night screen (Settings → Night screen → Blank) comes back when the lights are on.
+- If there is no light sensor, or it has never shown any light, night stays readable instead of going dark.
+- Devices → Other options → Check this Echo shows what the sensor reads.
+
+Fixed: Android reports light only when it changes, and the app moved less than half way to each new reading, so switching the lights off or on could leave the brightness stuck in between.
+
+Checked with unit tests and an emulator with a simulated sensor. The levels that count as on (8 lux) and off (3 lux) are estimates until read on the Echo.
+
 ## 0.8.2 — easier to read, and set-up that gets out of the way (unreleased)
 **Changed**
 - **Easier to read from across the kitchen.** A timer on its own fills the space beside the clock, and timers there have a bar showing how far along they are (not while a video is beside them). The five buttons, Pepe's answers, recipe steps, the line being sung and the forecast are larger. Today's high and low are on the clock.

@@ -38,13 +38,15 @@ public final class RenderPreviews {
         long now;
         @Override public int volumePercent(){return 47;}
         @Override public int brightnessPercent(){return 70;}
+        boolean lit;
+        @Override public boolean roomLit(){return lit;}
         boolean spanish;
         WeatherSnapshot forecast;
         AppUi.PhonePage phone;
         boolean wakeOn;
         @Override public boolean wakeOn(){return wakeOn;}
         @Override public AppUi.PhonePage phone(){return phone;}
-        @Override public String appVersion(){return "0.8.2";}
+        @Override public String appVersion(){return "0.8.4";}
         @Override public WeatherSnapshot weather(){return forecast;}
         FakeHost(long now) { this.now = now; }
         @Override public long now() { return now; }
@@ -283,6 +285,9 @@ public final class RenderPreviews {
             FakeHost host = new FakeHost(at(times[i][0], times[i][1]));
             render("01-home-" + keys[i], ui(host, false), W, H);
         }
+        FakeHost litHost = new FakeHost(at(23, 48));
+        litHost.lit = true;
+        render("01-home-night-lights-on", ui(litHost, false), W, H);
         FakeHost careHost=new FakeHost(at(13,5));
         AppUi care=ui(careHost,false);
         careHost.now+=5*60_000;

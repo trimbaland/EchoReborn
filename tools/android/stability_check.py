@@ -513,6 +513,18 @@ def offline():
     server_free = not log("EchoRebornRecovery"); check("no network: every screen still opens", pid() and server_free, now_state()[:50]); sh("svc wifi enable; svc data enable")
 
 
+def room_light():
+    """Night colours and brightness follow the light in the room. Android's sensor speaks once per change."""
+    def light(lux): adb("emu", "sensor", "set", "light", str(lux))
+    def seen(pattern, seconds):
+        found, took = wait(pattern, seconds); return found and int(re.search(r"bright=(\d+)", found).group(1)), took
+    light(200); mark(); start("--ez reset true --ei theme 3 --es screen HOME"); bright, _ = seen(r"room=lit bright=(4[5-9]|[5-9]\d)", 15); shot("night-lights-on")
+    light(0); dark, took = seen(r"room=dark bright=\d\b", 20); time.sleep(1); shot("night-lights-off")
+    light(200); again, back = seen(r"room=lit bright=(4[5-9]|[5-9]\d)", 15)
+    check("night follows the lights in the room", bright and dark and again and dark <= 10, f"{bright}% lit, {dark}% dark after {took:.0f} s, {again}% again after {back:.0f} s")
+    start("--ei theme -1 --ez reset true")
+
+
 def overnight():
     start("--ez reset true --es screen HOME"); time.sleep(2); before, old = numbers(), pid(); start("--ez refresh true"); time.sleep(5); new = pid(); mark(); start(); ok, _ = wait("screen=HOME", 8); time.sleep(2)
     check("the overnight refresh gives memory back", new and new != old and ok and numbers()["pss_mb"] < before["pss_mb"], f"{before['pss_mb']} MB -> {numbers()['pss_mb']} MB")
@@ -537,7 +549,7 @@ def main():
     prepare(); opening(); time.sleep(3); base = numbers(); print("INFO  at start", base, flush=True)
     only = sys.argv[2] if len(sys.argv) > 2 else ""
     if only == "songs": steps = (radio, lambda: songs(3),)
-    else: steps = (alarms, away, recovery, clock, video, lambda: talking(server), radio, phone, hands_free, offline, lambda: coming_and_going(base), lambda: songs(15 if LONG else 1), lambda: random_touches(0), lambda: random_touches(1), overnight)
+    else: steps = (alarms, away, recovery, clock, video, lambda: talking(server), radio, phone, hands_free, offline, lambda: coming_and_going(base), lambda: songs(15 if LONG else 1), lambda: random_touches(0), lambda: random_touches(1), room_light, overnight)
     for step in steps:
         try: print("INFO  seed", SEED) if step is overnight else None; step()
         except Exception as e: check(getattr(step, "__name__", "step"), False, f"the check itself failed: {e!r}")

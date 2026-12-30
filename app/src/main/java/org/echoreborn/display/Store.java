@@ -131,6 +131,9 @@ final class Store {
     // Preserve the opt-in, but erase obsolete Jarvis voice templates on migration.
     boolean wakeEnabled(){return prefs.getBoolean("wake_enabled",false);}
     void setWakeEnabled(boolean value){prefs.edit().putBoolean("wake_enabled",value).apply();}
+    /** The light sensor has shown light on this device, so a dark reading can be believed. */
+    boolean lightSeen(){return prefs.getBoolean("light_seen",false);}
+    void setLightSeen(){prefs.edit().putBoolean("light_seen",true).apply();}
     void migrateWake(){
         if(prefs.getBoolean("pepe_migrated",false))return;
         secrets.edit().remove("wake_templates").remove("wake_key_enc").apply();

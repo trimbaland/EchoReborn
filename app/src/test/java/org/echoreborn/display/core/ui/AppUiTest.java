@@ -58,6 +58,8 @@ public class AppUiTest {
         int volume=40,brightness=70,changes;
         @Override public int volumePercent(){return volume;}
         @Override public int brightnessPercent(){return brightness;}
+        boolean lit;
+        @Override public boolean roomLit(){return lit;}
         @Override public java.util.Map<String,Object> volume(String action,int pc){changes++;volume=action.equals("set")?pc:volume+(action.equals("up")?10:-10);return org.echoreborn.display.core.util.Json.o("ok",true);}
         @Override public java.util.Map<String,Object> brightness(String action,int pc){changes++;brightness=action.equals("set")?pc:brightness+(action.equals("up")?10:-10);return org.echoreborn.display.core.util.Json.o("ok",true);}
         @Override public long now() { return now; }
@@ -461,6 +463,14 @@ public class AppUiTest {
         ui.onDown(810,400);draw();assertEquals(DisplayCare.Mode.NORMAL,ui.displayMode());
         ui.onUp(810,400);draw();assertEquals(AppUi.Screen.HOME,ui.screen());
         tapText("Kitchen");assertEquals(AppUi.Screen.KITCHEN,ui.screen());
+    }
+    @Test public void lightsOnMakesNightReadableAndNeverBlank(){
+        ui.settings.themeOverride=Palette.NIGHT;ui.settings.blankNight=true;host.lit=true;
+        assertSame(Palette.NIGHT_LIT,ui.palette());
+        host.now+=2*DisplayCare.BLANK_AFTER_MS;draw();assertEquals(DisplayCare.Mode.DIM,ui.displayMode());assertFalse(p.texts.isEmpty());
+        host.lit=false;draw();assertEquals(DisplayCare.Mode.BLANK,ui.displayMode());
+        host.lit=true;draw();assertEquals(DisplayCare.Mode.DIM,ui.displayMode());
+        ui.settings.themeOverride=Palette.DAY;assertSame(Palette.get(Palette.DAY),ui.palette());
     }
     @Test public void detectedWakeWordAndTimerAlarmRevealBlankScreen(){
         ui.settings.themeOverride=Palette.NIGHT;ui.settings.blankNight=true;

@@ -99,7 +99,7 @@ connections, alarms, Pepe, thirty quick changes, and one stream open at a time.
 3. Start a timer, swipe the app away, reopen: the countdown is unchanged.
 4. Start a 3-minute timer, reboot: it rings (or rings immediately if it ended
    during boot).
-5. Settings → Theme → Night: the screen visibly dims. Auto restores brightness.
+5. Settings → Theme → Night: bright letters with the lights on, a dark screen a few seconds after they go off.
 6. Airplane mode: everything above still works.
 
 ## Voice and music checks on a phone

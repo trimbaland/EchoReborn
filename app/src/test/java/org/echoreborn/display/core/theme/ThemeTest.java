@@ -43,17 +43,18 @@ public class ThemeTest {
     /**
      * Legibility gate. Primary text must be readable at a distance; muted text
      * and contextual colours are used for labels and state, so need >= 3:1.
-     * Night is deliberately dim: primary text there is >= 3:1 and only used large.
+     * That includes night: the backlight does the dimming, so the colours must not do it as well.
      */
     @Test public void paletteContrast() {
-        for (Palette p : Palette.ALL) {
+        assertTrue(Colors.contrast(Palette.NIGHT_LIT.text, Palette.NIGHT_LIT.background) >= 10);
+        java.util.List<Palette> all = new java.util.ArrayList<>(java.util.Arrays.asList(Palette.ALL)); all.add(Palette.NIGHT_LIT);
+        for (Palette p : all) {
             double primary = Colors.contrast(p.text, p.background);
-            double min = p.id == Palette.NIGHT ? 3.0 : 4.5;
-            assertTrue(p.key + " text " + primary, primary >= min);
-            assertTrue(p.key + " muted", Colors.contrast(p.muted, p.background) >= (p.id == Palette.NIGHT ? 2.4 : 3.0));
+            assertTrue(p.key + " text " + primary, primary >= 4.5);
+            assertTrue(p.key + " muted", Colors.contrast(p.muted, p.background) >= 3.0);
             for (int c : new int[]{p.sage, p.champagne, p.amber, p.terracotta}) {
                 assertTrue(p.key + " contextual " + Integer.toHexString(c) + " " + Colors.contrast(c, p.background),
-                        Colors.contrast(c, p.background) >= (p.id == Palette.NIGHT ? 2.6 : 3.0));
+                        Colors.contrast(c, p.background) >= 3.0);
             }
         }
     }

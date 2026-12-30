@@ -93,9 +93,12 @@ speaker ◀─24 kHz PCM── LiveSession ◀─ audio, transcripts, tool calls
 ## Theme and brightness
 
 `ThemeSchedule.phaseAt(minuteOfDay, starts)` picks the palette; starts are
-configurable in 30-minute steps. In the night palette, the activity sets
-`WindowManager.LayoutParams.screenBrightness` to the chosen night level, so
-the backlight dims, not just the colours. The window background is
+configurable in 30-minute steps. `RoomLight` turns the light sensor's readings
+into lights on or off. Night uses `Palette.NIGHT_LIT` and a readable backlight
+with the lights on, and `Palette.NIGHT` with the chosen night level when they are
+off. `DeviceControls` holds the brightness rules; the activity applies them
+through `WindowManager.LayoutParams.screenBrightness`. A sensor that is missing
+or has never shown light counts as lights on. The window background is
 near-black, so launching never flashes a bright screen.
 
 ## Why targetSdk 30
