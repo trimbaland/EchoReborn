@@ -33,6 +33,8 @@ public final class Settings {
     public int manualBrightness=60;
     /** 0 YouTube (free, no account), 1 Spotify. */
     public int musicSource=0;
+    /** One of the {@link org.echoreborn.display.core.audio.SoundShape} choices. */
+    public int sound=0;
     /** The first-time checklist has been seen. */
     public boolean welcomed=false;
 
@@ -64,7 +66,7 @@ public final class Settings {
     public String encode() {
         return Codec.join("v1", clock.name(), language.name(), themeOverride,
                 themeStarts[0], themeStarts[1], themeStarts[2], themeStarts[3],
-                nightBrightness, idleReturnSeconds, assistantModel, homeTown, wakeSensitivity, displayCare, blankNight, brightnessAuto, manualBrightness, musicSource, welcomed);
+                nightBrightness, idleReturnSeconds, assistantModel, homeTown, wakeSensitivity, displayCare, blankNight, brightnessAuto, manualBrightness, musicSource, welcomed, sound);
     }
 
     public static Settings decode(String data) {
@@ -100,6 +102,7 @@ public final class Settings {
         if(f.size()>=18) s.musicSource="1".equals(f.get(17))?1:0;
         // Anyone updating from a version without the checklist has already found their way round.
         s.welcomed=f.size()<19||"true".equals(f.get(18));
+        if(f.size()>=20){int n=Codec.parseInt(f.get(19),0);if(n>=0&&n<org.echoreborn.display.core.audio.SoundShape.COUNT)s.sound=n;}
         return s;
     }
 

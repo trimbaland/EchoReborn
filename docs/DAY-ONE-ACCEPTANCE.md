@@ -147,3 +147,8 @@ A successful Gradle build and unit tests mean compile/logic evidence only. No th
 - R6: The chime is loud enough from the next room.
 - R7: "Rain in about…" against the window for a week, in the UK and in Spain. The quarter-hour forecast is finer in the UK than in south-east Spain.
 - R8: A reminder for tomorrow survives a night and a power cut.
+
+## S. 0.8.1 sound choice (all open until done on the Echo)
+- S1: With a familiar song playing, Settings → Music → Sound. Compare Original, Fuller and Clearer at 30%, 60% and 100% volume. Each must differ, with no crackle, pumping or lag behind the picture. Record which is preferred.
+- S2: While it plays, `adb shell dumpsys media.audio_flinger` shows the effect on the output in use, and processor use with it on and off.
+- S3: Ten tries of the wake word and one timer alarm with the preferred sound on. No worse than with Original.

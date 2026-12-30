@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.1 — a choice of sound (unreleased)
+**New**
+- **Settings → Music → Sound: Original, Fuller or Clearer.** Fuller adds warmth and a little sparkle; Clearer thins the muddy middle and brings voices forward. Both take out the deepest notes, which this speaker cannot play, raise things less when the volume is high, and hold the loudest moments just short of crackling. They work through Android's own audio effects on everything the display plays, alarms and Pepe included, so YouTube's player itself is untouched. Original, the default, adds nothing. If the device refuses, the setting says so.
+
+The curves come from the speaker's size and published reviews, not from measuring or hearing an Echo.
+
 ## 0.8.0 — reminders that repeat, and favourites (unreleased)
 **New**
 - **Reminders that repeat.** "Every Tuesday at 8, put the bins out", "wake me at 7 on weekdays", every other week up to every four, by voice; every day, Monday to Friday, weekends or one day a week from Timers → New → At a time. They keep their time when the clocks change. Ignoring one never silences the next, and one missed by more than 12 hours, with the display off, waits for its next turn. They have twelve places of their own.

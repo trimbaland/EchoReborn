@@ -307,6 +307,7 @@ def songs(minutes):
         check(f"{kind}: the clip plays, is seen and moves", on and colours(a, box) > 200 and moving, f"starts in {took:.1f} s, {colours(a, box)} colours, {f}")
         check(f"{kind}: its sound is playing", sound and "muted false" in f["last"], (sound or ["none"])[0].strip()[:120])
         print(f"INFO  {kind}: available {available()} MB, app {numbers()['pss_mb']} MB", flush=True)
+    sound_choice("video")
     mark(); start("--es screen HOME"); time.sleep(3); a = picture("home-video"); start("--es screen RECIPE"); time.sleep(3); b = picture("docked-video")
     check("and carries on beside the clock and a recipe", colours(a, (600, 104, 912, 306)) > 200 and colours(b, (744, 104, 946, 306)) > 200 and frames()["frames"] > 30, f"{colours(a, (600, 104, 912, 306))} and {colours(b, (744, 104, 946, 306))} colours")
     mark(); start("--ei ringIn 3"); rang, _ = wait("ringing=true", 10); time.sleep(3); hushed = frames(); tap(338, 363); time.sleep(4); back = frames()
@@ -393,6 +394,23 @@ class Broadcast(http.server.BaseHTTPRequestHandler):
     def answer(self, kind, b): self.send_response(200); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
 
 
+def shaped():
+    """What Android's mixer says: the outputs that are playing now, and which of them the chosen sound is working on."""
+    playing = [t for t in re.split(r"\n(?=Output thread )", sh("dumpsys media.audio_flinger")) if t.startswith("Output thread") and re.search(r"Standby: no", t)]
+    return playing, [t for t in playing if re.search(r"(?s)Effect Chains.*(Dynamics|Equalizer)", t)]
+
+
+def sound_choice(where):
+    """The chosen sound has to land on the output the music uses, and go completely when Original is chosen."""
+    mark(); start("--ei sound 1"); on, _ = wait("on: shape 1", 8, "EchoRebornSound"); time.sleep(2); playing, on_it = shaped()
+    open(f"{OUT}/mixer-{where}.txt", "w").write("\n=====\n".join(playing))
+    check(f"the Fuller sound works on the {where}", on and playing and len(on_it) == len(playing), f"{on}; {len(on_it)} of {len(playing)} playing outputs")
+    level = sh("media volume --stream 3 --get"); now = re.search(r"volume is (\d+)", level); before = int(now.group(1)) if now else 5
+    mark(); start("--ei sound 2"); other, _ = wait("on: shape 2", 8, "EchoRebornSound"); sh(f"media volume --stream 3 --set {before + 3}"); time.sleep(2); still = bool(shaped()[1]); sh(f"media volume --stream 3 --set {before}")
+    start("--ei sound 0"); time.sleep(2); left = shaped()[1]
+    check(f"changing the sound and the volume on the {where}, then back to Original", other and still and not left and not log("AndroidRuntime"), f"{len(left)} effects left")
+
+
 def sounding(usage="USAGE_MEDIA"): return [l for l in sh("dumpsys audio").splitlines() if "state:started" in l and usage in l]
 
 
@@ -404,6 +422,7 @@ def radio():
         check(f"radio plays ({kind})", a and sounding() and "radio=true/NONE" in now_state(), f"after {took:.1f} s; {log('EchoRebornRadio')[-1].split(': ', 1)[-1] if log('EchoRebornRadio') else ''}")
     mark(); start(on + ".mp3"); wait("radio=true/NONE", 25); start("--es screen MUSIC"); time.sleep(2); shot("radio"); start("--es screen HOME"); time.sleep(1.5); shot("radio-home"); n = numbers()
     print(f"INFO  radio adds {n['pss_mb'] - before['pss_mb']} MB to the app; media service {sh('dumpsys meminfo media.extractor 2>/dev/null | grep TOTAL | head -1').split()[1:2]}", flush=True)
+    sound_choice("radio")
     mark(); Broadcast.off = True; lost, _ = wait("radio=false", 40); time.sleep(5); Broadcast.off = False; back, took = wait("radio=true/NONE", 45); check("a dropped station comes back by itself", lost and back, f"{took:.0f} s after it was lost")
     mark(); start("--ei ringIn 3"); rang, _ = wait("ringing=true radio=false|ringing=true.*radio=false", 12); time.sleep(3.5); quiet = not sounding(); start("--ez wakeWord true"); off, _ = wait("ringing=false", 6); again, took = wait("radio=true/NONE", 20)
     check("an alarm silences the radio; “Hey Pepe” stops it and the radio returns", rang and quiet and off and again, f"{took:.1f} s later")
