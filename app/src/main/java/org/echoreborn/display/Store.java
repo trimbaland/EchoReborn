@@ -57,8 +57,9 @@ final class Store {
         this.homePreset=preset;
         // Once: 3.8 Live was only ever the default, and it cannot use the British and Spanish voices.
         if(!prefs.getBoolean("regional_voices",false)){
-            if(settings.assistantModel==0)settings.assistantModel=2;
-            prefs.edit().putBoolean("regional_voices",true).putString("settings",settings.encode()).apply();
+            SharedPreferences.Editor once=prefs.edit().putBoolean("regional_voices",true);
+            if(settings.assistantModel==0){settings.assistantModel=2;once.putString("settings",settings.encode());}
+            once.apply();
         }
         // Do not overwrite an explicitly chosen town, even in a newly personalized update.
         if(preset!=null&&!prefs.getBoolean("household_preset_applied",false)){
