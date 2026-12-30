@@ -45,7 +45,14 @@ sh(f"am start -n {APP}/.MainActivity"); time.sleep(6); shot("1-old"); was, key =
 check("0.4.4 opens with the saved data", alive() and was.get("settings") == settings and "Pasta" in was.get("timers", "") and "Piñones" in was.get("shopping", ""), str(was)[:300])
 
 out = adb("install", "-r", new).decode().strip(); after = version(); check("installs over it without removing it", "Success" in out and after != before, f"{before} -> {after}")
-got = prefs("echo_reborn"); check("saved files are untouched by the install", all(got.get(k) == was.get(k) for k in ("settings", "timers", "shopping")) and prefs("echo_reborn_secrets") == key)
+# Android tells the new version it was installed, and it saves the timers again so they ring on time. Newer versions
+# add fields at the end of each line; everything 0.4.4 wrote must still be there. How soon that happens varies.
+def kept(old, new):
+    a, b = [[l.split("\t") for l in x.split("\n")] for x in (old, new)]
+    return len(a) == len(b) and all(y[:len(x)] == x for x, y in zip(a, b))
+time.sleep(3); got, now_key = prefs("echo_reborn"), prefs("echo_reborn_secrets")
+lost = [k for k in ("settings", "shopping") if got.get(k) != was.get(k)] + ([] if kept(was.get("timers", ""), got.get("timers", "")) else ["timers"]) + ([] if now_key == key else ["key"])
+check("the install itself loses nothing", not lost, f"changed: {lost} {got}"[:400] if lost else "")
 sh("logcat -c"); sh(f"am start -n {APP}/.MainActivity --ez trace true"); time.sleep(8); shot("2-new")
 trace = [l for l in sh("logcat -d -s EchoRebornTrace:V").splitlines() if "screen=" in l]; last = trace[-1].split(": ", 1)[-1] if trace else "(no trace)"
 check("the new version opens on the clock", alive() and "screen=HOME" in last, last[:160])
