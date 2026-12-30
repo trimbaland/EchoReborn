@@ -122,6 +122,9 @@ final class Store {
     String youTubeRecent() { return prefs.getString("youtube_recent", ""); }
     void saveYouTubeRecent(String value) { prefs.edit().putString("youtube_recent", value).apply(); }
 
+    String lyricTiming() { return prefs.getString("lyric_timing", ""); }
+    void saveLyricTiming(String value) { prefs.edit().putString("lyric_timing", value).apply(); }
+
     // Preserve the opt-in, but erase obsolete Jarvis voice templates on migration.
     boolean wakeEnabled(){return prefs.getBoolean("wake_enabled",false);}
     void setWakeEnabled(boolean value){prefs.edit().putBoolean("wake_enabled",value).apply();}

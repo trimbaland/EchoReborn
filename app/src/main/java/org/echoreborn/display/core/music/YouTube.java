@@ -139,6 +139,8 @@ public final class YouTube {
         artist = GUESTS.matcher(artist).replaceAll("").trim();
         return new Song(id, title.isEmpty() ? text : title, artist, text, channel, ms, studio);
     }
+    /** A song's name without guests, "Official Video" or "Remastered 2011". A live version or a remix keeps its label. */
+    static String plainTitle(String s) { return s == null ? "" : GUESTS.matcher(tidy(s)).replaceAll("").trim(); }
     private static String tidy(String s) {
         String before;
         do { before = s; s = NOISE.matcher(s).replaceAll("").trim(); } while (!s.equals(before) && !s.isEmpty());

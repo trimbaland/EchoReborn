@@ -451,6 +451,11 @@ public final class AppUi {
         }
     }
 
+    /** Redrawn as each line begins, rather than up to half a second after it. */
+    private long untilNextLine() {
+        long wait = music.lyrics().untilNext(music.track().positionMs);
+        return wait < 0 ? 5000 : Math.max(20, Math.min(1000, wait + 10));
+    }
     /**
      * Milliseconds until something visible changes. Countdowns tick per second
      * only while a timer is running and visible; otherwise the clock needs one
@@ -466,7 +471,7 @@ public final class AppUi {
         if (music.radio() != null) { long due = music.radio().due(now); if (due >= 0) delay = Math.min(delay, due + 20); }
         if (noticed(now)) delay = Math.min(delay, (screen == Screen.HOME ? noticeUntil : Math.min(noticeUntil, noticeFrom + 5000)) - now + 10);
         if (screen == Screen.MUSIC && music.track().playing && !radioMode) delay = Math.min(delay, music.youtube() != null
-                ? (browse || music.lyrics().lines.isEmpty() ? 5000 : 500) : lyricsMode ? 500 : 1000);
+                ? (browse || music.lyrics().lines.isEmpty() || !music.lyricsTimed() ? 5000 : untilNextLine()) : lyricsMode ? 500 : 1000);
         if (secondsVisible) delay = Math.min(delay, 1000 - (now % 1000) + 10);
         // A video that is loading, or has hung, is checked every few seconds.
         if (video() && music.youtube().wanted() && !music.youtube().playing()) delay = Math.min(delay, 5000);
@@ -2147,7 +2152,8 @@ public final class AppUi {
         for (int i = 0; i < Math.min(2, title.size()); i++, at += 34)
             p.text(i == 1 && title.size() > 2 ? Draw.fit(p, title.get(1) + "…", 29, Painter.Weight.REGULAR, 0, w) : title.get(i), x, at, 29, Painter.Weight.REGULAR, c.text, Painter.LEFT, 0);
         p.text(Draw.fit(p, track.artist, 21, Painter.Weight.REGULAR, 0, w), x, at, 21, Painter.Weight.REGULAR, c.accent, Painter.LEFT, 0);
-        if (!lyricsTrack.equals(track.title + track.artist)) { lyricsTrack = track.title + track.artist; scroll[Screen.MUSIC.ordinal()] = 0; }
+        String playing = (y.current() == null ? "" : y.current().id) + track.title + track.artist;
+        if (!lyricsTrack.equals(playing)) { lyricsTrack = playing; choosingLine = false; scroll[Screen.MUSIC.ordinal()] = 0; }
         maxScroll[Screen.MUSIC.ordinal()] = 0;
         String problem = problemText(y.problem());
         float words = at + 24;
@@ -2174,10 +2180,19 @@ public final class AppUi {
         for (int i = 0; i < Math.min(most, lines.size()); i++, y += size * 1.3f) p.text(lines.get(i), x, y, size, Painter.Weight.REGULAR, color, Painter.LEFT, 0);
         return y;
     }
+    /** The person has opened the whole list to say which line is being sung. */
+    private boolean choosingLine;
+    private static final long CHOOSING_MS = 30_000;
     /** The line being sung and what follows, or the full words to scroll when only those exist. */
     private void drawWords(Painter p, Palette c, TrackState track, float x, float top, float w, float bottom) {
         boolean es = i18n().spanish;
         Lrc lrc = music.lyrics();
+        if (choosingLine && !dragging && host.now() - lastInteraction > CHOOSING_MS) { choosingLine = false; scroll[Screen.MUSIC.ordinal()] = 0; }
+        if (!lrc.lines.isEmpty() && music.canSyncLyrics()) {
+            if (choosingLine || !music.lyricsTimed()) { chooseLine(p, c, lrc, track, x, top, w, bottom); return; }
+            hitPlain(x - 4, top - 6, x + w + 4, bottom + 20, () -> { choosingLine = true; scroll[Screen.MUSIC.ordinal()] = Float.MAX_VALUE; host.requestRedraw(); });
+            fitted(p, es ? "¿A destiempo? Toca la letra" : "Out of time? Tap the words", x, bottom + 17, 17, w, c.muted);
+        }
         p.save(); p.clip(x - 4, top - 6, x + w + 4, bottom + 4);
         if (!lrc.lines.isEmpty()) {
             int i = lrc.current(track.positionMs);
@@ -2198,6 +2213,37 @@ public final class AppUi {
             }
         } else p.text(music.lyricsLoading() ? (es ? "Buscando la letra…" : "Finding the lyrics…") : (es ? "Sin letra para esta canción" : "No lyrics for this one"),
                 x, top + 24, 21, Painter.Weight.REGULAR, c.muted, Painter.LEFT, 0);
+        p.restore();
+    }
+    /** Every line to scroll through; the one tapped is the one being sung now. */
+    private void chooseLine(Painter p, Palette c, Lrc lrc, TrackState track, float x, float top, float w, float bottom) {
+        boolean es = i18n().spanish, timed = music.lyricsTimed();
+        fitted(p, es ? "Toca el verso que oyes ahora" : "Tap the line you hear now", x, top + 14, 19, w, c.accent);
+        float list = top + 26, size = 22, step = size * 1.3f, gap = 18;
+        int si = Screen.MUSIC.ordinal(), now = timed ? lrc.current(track.positionMs) : -1;
+        List<List<String>> rows = new ArrayList<>();
+        float height = 0, nowAt = 0;
+        for (int i = 0; i < lrc.lines.size() && i < 400; i++) {
+            List<String> row = recipeWrap(p, lrc.textAt(i), size, w);
+            if (i == now) nowAt = height;
+            rows.add(row); if (!lrc.textAt(i).isEmpty()) height += row.size() * step + gap;
+        }
+        maxScroll[si] = Math.max(0, height - (bottom + 20 - list));
+        // Opened from the moving words: start a line before the one it thinks is being sung.
+        if (scroll[si] == Float.MAX_VALUE) scroll[si] = nowAt - step - gap;
+        scroll[si] = Math.max(0, Math.min(scroll[si], maxScroll[si]));
+        p.save(); p.clip(x - 4, list, x + w + 4, bottom + 20);
+        float y = list - scroll[si];
+        for (int i = 0; i < rows.size(); i++) {
+            if (lrc.textAt(i).isEmpty()) continue;
+            float end = y + rows.get(i).size() * step + gap;
+            if (end > list && y < bottom + 20) {
+                paragraph(p, lrc.textAt(i), x, y + gap / 2 + size * .85f, w, size, rows.get(i).size(), i == now ? c.accent : c.text);
+                final int line = i;
+                hitPlain(x - 4, Math.max(list, y), x + w + 4, Math.min(bottom + 20, end), () -> { music.syncLyrics(line); choosingLine = false; scroll[si] = 0; host.requestRedraw(); });
+            }
+            y = end;
+        }
         p.restore();
     }
     private void drawFindMusic(Painter p, Palette c, YouTubeSession y) {

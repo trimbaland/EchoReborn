@@ -133,7 +133,9 @@ public final class RenderPreviews {
     }
     static final class FakeTube implements MusicPort {
         final org.echoreborn.display.core.music.YouTubeSession session;
-        String plain="";
+        String plain="";boolean timed=true;
+        @Override public boolean lyricsTimed(){return timed;}
+        @Override public boolean canSyncLyrics(){return true;}
         FakeTube(FakeHost host,String recent){
             session=new org.echoreborn.display.core.music.YouTubeSession(new org.echoreborn.display.core.music.YouTubeSession.Player(){
                 @Override public void load(String id,double at){}
@@ -184,6 +186,7 @@ public final class RenderPreviews {
         m.session.release();u.show(AppUi.Screen.MUSIC);video("21-youtube-find-day",u,h);
         m.playing("Evening Light","Demo artist");u.show(AppUi.Screen.MUSIC);u.tick();
         video("21-youtube-playing-day",u,h);
+        m.timed=false;video("21-youtube-line-up-day",u,h);m.timed=true;
         u.show(AppUi.Screen.HOME);video("21-youtube-home-day",u,h);
         u.settings.clock=Settings.Clock.H12;long noon=h.now;h.now=at(22,48);u.settings.themeOverride=1;video("21-youtube-home-12h-day",u,h);h.now=noon;u.settings.themeOverride=-1;u.settings.clock=Settings.Clock.SYSTEM;
         u.timers.start("Pasta",12*60_000L,h.now-90_000L);u.timers.start("Garlic bread",20*60_000L,h.now-90_000L);

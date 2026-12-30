@@ -11,6 +11,8 @@
 - **Shopping list to go.** A code puts the list into WhatsApp or plain text on a phone.
 - Lights off (never plugs), when each long timer will be ready, and an idea of what to say each time Pepe listens.
 
+- **Lyrics in time with the video.** A music video longer or shorter than the album version now gets timed words too: tap the line you hear and the rest follow. It is remembered for that video, and the same tap corrects any song that runs early or late. Guests, remasters, "The" and duplicate entries no longer stop a match, lines change as they are sung rather than up to half a second later, and a second video of the same song no longer keeps the first one's timing.
+
 **Changed**
 - Pepe asks Gemini for British speech (`en-GB`), or Castilian (`es-ES`) when the display is in Spanish, instead of falling back to American; the accent now leads the instructions. Gemini 4 Live can be chosen in Settings. Not yet heard with a real key.
 - Settings are in four tabs.
