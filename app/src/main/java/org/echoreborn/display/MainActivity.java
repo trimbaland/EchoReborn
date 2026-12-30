@@ -1056,6 +1056,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
                 settingsChanged();
             } catch (IllegalArgumentException ignored) { }
         }
+        if (intent.getBooleanExtra("autoBrightness", false)) brightness("auto", -1);
         if (intent.hasExtra("sound")) { store.settings.sound = intent.getIntExtra("sound", 0); settingsChanged(); }
         String video = intent.getStringExtra("youtube");
         String player = intent.getStringExtra("player");
