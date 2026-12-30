@@ -12,6 +12,7 @@
 - Lights off (never plugs), when each long timer will be ready, and an idea of what to say each time Pepe listens.
 
 **Changed**
+- Pepe asks Gemini for British speech (`en-GB`), or Castilian (`es-ES`) when the display is in Spanish, instead of falling back to American; the accent now leads the instructions. Gemini 4 Live can be chosen in Settings. Not yet heard with a real key.
 - Settings are in four tabs.
 - The test hooks behind the emulator checks no longer work on a real device. Until now another app on the same device could have used them to change settings, clear the lists, or listen through Pepe by posing as Gemini.
 - The one-recipe-only, unencrypted phone page of earlier versions is gone.
