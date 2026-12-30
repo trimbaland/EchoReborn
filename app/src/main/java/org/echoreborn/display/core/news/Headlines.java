@@ -31,7 +31,7 @@ public final class Headlines {
 
     private static final String[][] UK = {
             {"BBC News", "https://feeds.bbci.co.uk/news/rss.xml"},
-            {"The Guardian", "https://www.theguardian.com/uk/rss"}};
+            {"Sky News", "https://feeds.skynews.com/feeds/rss/home.xml"}};
     private static final String[][] SPAIN = {
             {"El País", "https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/portada"},
             {"El Mundo", "https://e00-elmundo.uecdn.es/rss/portada.xml"}};
@@ -106,7 +106,7 @@ public final class Headlines {
             if (at > 0 && now - at > OLDEST) continue; // a feature left on the front page
             seen.add(title);
             Map<String, Object> story = Json.o("headline", title);
-            String summary = shorten(field(m.group(), "description"), MAX_SUMMARY);
+            String summary = shorten(field(m.group(), "description").replaceAll("\\s+Leer$", ""), MAX_SUMMARY); // El Mundo's "read more" link
             if (!summary.isEmpty() && !summary.equals(title)) story.put("summary", summary);
             if (at > 0) story.put("hours_ago", Math.max(0, now - at) / 3_600_000L);
             out.add(story);

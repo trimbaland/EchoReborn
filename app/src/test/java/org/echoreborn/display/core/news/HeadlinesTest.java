@@ -23,7 +23,7 @@ public class HeadlinesTest {
     @Test public void readsPlainWordsInTheNewsroomsOrder() {
         List<Object> s = Headlines.parse(feed(
                 item("<![CDATA[Rates cut to 3% & more]]>", "<![CDATA[The Bank's decision]]>", TODAY),
-                item("Storm &amp; floods", "&lt;p&gt;Trains &lt;b&gt;stopped&lt;/b&gt;&lt;/p&gt; &#8216;all day&#8217;", "Wed, 30 Dec 2026 12:50:00 +0100")), NOW);
+                item("Storm &amp; floods", "&lt;p&gt;Trains &lt;b&gt;stopped&lt;/b&gt;&lt;/p&gt; &#8216;all day&#8217; &lt;a href=&quot;x&quot;&gt;Leer&lt;/a&gt;", "Wed, 30 Dec 2026 12:50:00 +0100")), NOW);
         assertEquals(2, s.size());
         assertEquals("Rates cut to 3% & more", Json.path(s.get(0), "headline"));
         assertEquals("The Bank's decision", Json.path(s.get(0), "summary"));

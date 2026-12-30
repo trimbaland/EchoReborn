@@ -28,6 +28,7 @@ Built and tested on emulators. Nothing from 0.5.0 on has been reported working o
 | Recipes | From Pepe, or any recipe pasted on a phone; step timers and ingredients to the shopping list ([how](docs/RECIPES.md)). Pairing once for direct sharing is not built |
 | Set up from a phone | Scan a code, paste keys and logins; encrypted with the code on the screen |
 | Lights and plugs | Smart Life and Tapo in one list, by touch and voice, no hub; protocol-tested, needs real devices ([setup](docs/SETUP-LIGHTS.md)) |
+| News | Ask Pepe for the headlines, from the UK or Spain; no key |
 | Weather | Forecast, and when rain starts or stops, from Open-Meteo; no key |
 | Shopping list on phones | Add to it or take a copy by scanning a code; it does not stay in step |
 

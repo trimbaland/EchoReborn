@@ -24,6 +24,7 @@ app/src/main/java/org/echoreborn/display/
 │   ├── music/                 MusicPort; YouTube and YouTubeSession; Radio; WithRadio joins them; lyrics
 │   ├── home/                  LightPort; CombinedDevices; Tapo, Smart Life, Home Assistant
 │   ├── recipe/                RecipeText (pasted recipes), StepTimes, RecipeBook, CookSession
+│   ├── news/                  Headlines
 │   ├── weather/               LocalInfo, WeatherSnapshot, RainOutlook, CountryClock
 │   ├── setup/                 PhoneLink (the page for phones), Qr
 │   ├── timers/ shopping/ settings/ theme/

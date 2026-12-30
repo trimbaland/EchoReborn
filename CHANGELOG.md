@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.5 — news headlines (unreleased)
+**New**
+- **Ask Pepe for the news**, in English or Spanish: "what's in the news?", "dime las noticias". He gives the four most important stories, a sentence each. English gets the UK's front pages (BBC News and Sky News), Spanish gets Spain's (El País and El Mundo). Either country can be asked for in either language, such as "what's the news in Spain?". Ask for more on a story and he uses the newsroom's own summary.
+- The feeds are free and need no key or account. They are read only when somebody asks, and kept for five minutes. If one newsroom cannot be reached the other is used; if neither can, he says so instead of guessing.
+
+Changed: a spoken answer can now be up to 87 seconds long before it is cut off (was 43), because headlines take longer to say.
+
 ## 0.8.4 — night follows the lights in the room (unreleased)
 **Changed**
 - **Night is readable with the lights on.** Until now night began at 22:00 whatever the room was like: dark brown letters on black, and a backlight cut in half again after five minutes. The light sensor now decides. With the lights on, night has bright letters and at least 45% brightness (30% once idle). With them off, it goes down to the Night brightness chosen in Settings. Lights on counts at once, lights off after about four seconds.
