@@ -43,10 +43,13 @@ public final class HouseholdTools {
     private final Household h;
     private final org.echoreborn.display.core.weather.LocalInfo localInfo;
     private final String homeTown;
+    /** Shared, so asking again in a new conversation need not fetch again. */
+    private static final org.echoreborn.display.core.news.Headlines NEWS=new org.echoreborn.display.core.news.Headlines();
 
-    public boolean isLookup(String name) { return "get_weather".equals(name)||"get_local_time".equals(name)||"set_device".equals(name)||"list_devices".equals(name); }
+    public boolean isLookup(String name) { return "get_weather".equals(name)||"get_news".equals(name)||"get_local_time".equals(name)||"set_device".equals(name)||"list_devices".equals(name); }
     /** Network lookups must be executed off the UI thread. */
     public Map<String,Object> lookup(String name, Map<String,Object> args, long now) {
+        if("get_news".equals(name))return NEWS.top(args==null?"":s(args,"edition"),now);
         if("list_devices".equals(name))return h.lights().describe();
         if("set_device".equals(name)){
             if(args==null||!(args.get("on") instanceof Boolean))return error("Specify on or off.");
@@ -87,6 +90,8 @@ public final class HouseholdTools {
         return Json.a(
             fn("get_weather","Fetch current weather, next-hour rain forecast, next 6 hours precipitation probabilities, daily forecasts and sunrise/sunset. Call for every live weather or sunset question.",
                 Json.o("location",str("Empty means local device time, even if no town is saved. Otherwise country or city, optionally region and country separated by commas. Resolve references to earlier cities in the conversation."))),
+            fn("get_news","Read today's front pages. Call for every request for the news, headlines or what is happening, e.g. 'what's in the news?', 'dime las noticias', '¿qué ha pasado hoy?'.",
+                Json.o("edition",Json.o("type","STRING","enum",Json.a("uk","spain"),"description","uk when they speak English, spain when they speak Spanish, unless they ask for the other country's news.")),"edition"),
             fn("get_local_time","Read actual current time from the system clock. Use empty location for here/local time, no town needed. A country name such as UK or Spain or a city is also accepted; only clarify if the tool returns multiple different current times or ambiguity.",
                 Json.o("location",str("Empty means local device time, even if no town is saved. Otherwise country or city, optionally region and country separated by commas."))),
             fn("set_device","Switch one named light or smart plug on or off, e.g. 'kitchen lamp', 'coffee machine', 'luz del salón'. Names may be stored in English or Spanish. If the name is not found, the result lists the real names: pick the one that clearly matches in either language and call again, otherwise ask. For several devices call once for each. Only report success if confirmed.",

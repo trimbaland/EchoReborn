@@ -74,7 +74,7 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
     private String testServer = "";
     void useTestServer(String url) { if (url.matches("ws://127\\.0\\.0\\.1:\\d+/?")) testServer = url; }
     private final java.util.concurrent.atomic.AtomicLong pendingBytes = new java.util.concurrent.atomic.AtomicLong();
-    private static final long MAX_REPLY_BYTES=2L*1024*1024; // 43.7 s PCM, bounded burst buffer
+    private static final long MAX_REPLY_BYTES=4L*1024*1024; // 87 s PCM, bounded burst buffer; headlines run longer than other answers
     private long drainedAt;
     private boolean waitingForMicPermission;
     private WebSocketClient socket;
