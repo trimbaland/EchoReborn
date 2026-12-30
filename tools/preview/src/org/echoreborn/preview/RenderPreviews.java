@@ -44,7 +44,7 @@ public final class RenderPreviews {
         boolean wakeOn;
         @Override public boolean wakeOn(){return wakeOn;}
         @Override public AppUi.PhonePage phone(){return phone;}
-        @Override public String appVersion(){return "0.8.2";}
+        @Override public String appVersion(){return "0.8.3";}
         @Override public WeatherSnapshot weather(){return forecast;}
         FakeHost(long now) { this.now = now; }
         @Override public long now() { return now; }
@@ -56,6 +56,7 @@ public final class RenderPreviews {
         @Override public boolean systemUses24h() { return true; }
         @Override public boolean systemSpanish() { return spanish; }
         @Override public String geminiKeyStatus() { return "••••x7Qa"; }
+        @Override public String voicesStatus() { return "Example · Ejemplo"; }
         @Override public void editGeminiKey() { }
     }
 

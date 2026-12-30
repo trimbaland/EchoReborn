@@ -23,6 +23,12 @@ public final class LiveSession {
 
     public enum State { OFF, CONNECTING, LISTENING, SPEAKING, ERROR }
 
+    /** A voice for each language. One connection has one voice and one accent, so the other language needs another. */
+    public static final class Voices {
+        final String english, spanish; final boolean locales;
+        public Voices(String english, String spanish, boolean locales) { this.english = english; this.spanish = spanish; this.locales = locales; }
+    }
+
     /** The socket, abstracted for tests. */
     public interface Transport {
         void send(String json) throws Exception;
@@ -46,9 +52,27 @@ public final class LiveSession {
 
     private final String model;
     private final String systemPrompt;
-    /** Speech locale such as en-GB; empty leaves it to Gemini, which then leans to American. */
-    private final String speechLocale;
-    private volatile boolean localeRefused;
+    private final Voices voices;
+    private volatile boolean spanish, heardSpanish;
+    private static final String OLDER_MODEL = "gemini-3.8-live";
+    /** Opens a new connection for this same conversation; null when it cannot change voice. */
+    private volatile Runnable reconnect;
+    /** Counts connections, so nothing a replaced one still says is acted on. */
+    private volatile int connection;
+    /** 0 the chosen voice, 1 the general voice, 2 no locale either, 3 the older model: a wrong accent is better than no Pepe. */
+    private volatile int plainness;
+    /** The voice is right for what was just said, or it is too late to change it for this answer. */
+    private boolean voiceSettled, switched;
+    /** The start of an answer, kept back until its language is known. */
+    private final java.util.ArrayDeque<byte[]> held = new java.util.ArrayDeque<>();
+    private int heldBytes;
+    private static final int MAX_HELD = 24_000 * 2; // one second; it arrives faster than it plays
+    /** What the person has said this turn, to repeat to the other voice. */
+    private final java.util.ArrayDeque<byte[]> turnAudio = new java.util.ArrayDeque<>();
+    private int turnBytes;
+    private static final int MAX_TURN_BYTES = 12 * 32_000;
+    private String typed = "", resend = "", earlier = "";
+    private int startupLimit = MAX_STARTUP_BYTES;
     private final HouseholdTools tools;
     private final AudioOut audio;
     private final Executor main;
@@ -89,10 +113,11 @@ public final class LiveSession {
     private static final int MAX_STARTUP_BYTES = 80_000; // 2.5 seconds, after activation only
     private final List<String> toolLog = new ArrayList<>();
 
-    public LiveSession(String model, String systemPrompt, String speechLocale, HouseholdTools tools, AudioOut audio,
+    public LiveSession(String model, String systemPrompt, Voices voices, boolean spanish, HouseholdTools tools, AudioOut audio,
                        Executor main, Listener listener) {
         this.model = model;
-        this.speechLocale = speechLocale;
+        this.voices = voices;
+        this.spanish = heardSpanish = spanish;
         this.systemPrompt = systemPrompt;
         this.tools = tools;
         this.audio = audio;
@@ -106,8 +131,12 @@ public final class LiveSession {
     public String userText() { return userText; }
     public String replyText() { return replyText; }
     public String error() { return error; }
-    /** Gemini would not start with this speech locale; the next conversation should leave it out. */
-    public boolean localeRefused() { return localeRefused; }
+    /** The language last heard, even if too late to change voice for it; the next conversation starts there. */
+    public boolean heardSpanish() { return heardSpanish; }
+    public int connection() { return connection; }
+    public int plainness() { return plainness; }
+    /** @param plainness what an earlier conversation found Gemini would accept; @param reconnect run on the main executor to open another connection */
+    public void canReconnect(int plainness, Runnable reconnect) { this.plainness = plainness; this.reconnect = reconnect; }
     public long lastActivity() { return lastActivity; }
     public boolean turnComplete() { return turnComplete; }
     public boolean waitingForFollowUp(){return followUp;}
@@ -118,11 +147,12 @@ public final class LiveSession {
         answered=true;asked=replyText.trim().endsWith("?");
         // "Pasta, twelve minutes" is finished. Stay open for questions, lists, failures and conversation.
         if(closing||(commandDone&&!keepOpen&&!asked))return false;
+        earlier=tail(earlier+"They said: "+userText+" You answered: "+replyText+" ",1500);
         clearTurn();
         micEpoch++;turnComplete=false;replyStarted=false;replyInterrupted=false;newTurn=true;followUp=true;
         lastActivity=now;changed();return true;
     }
-    private void clearTurn(){dismissAt=0;commandDone=keepOpen=spoke=false;}
+    private void clearTurn(){dismissAt=0;commandDone=keepOpen=spoke=false;voiceSettled=switched=false;held.clear();heldBytes=0;typed="";turnAudio.clear();turnBytes=0;}
     static final long STALL_MS=12_000;
     /** The answer stopped arriving part-way: Wi-Fi or the connection went without saying so. */
     public boolean stalled(long now,boolean playback){
@@ -149,9 +179,48 @@ public final class LiveSession {
         userText = "";
         replyText = "";
         error = ""; replyStarted=false; replyInterrupted=false; turnComplete=false; transportClosed=false; serverGoingAway=false;followUp=false;toolPending=false;dismissRequested=false;
-        answered=asked=closing=false;clearTurn();
+        answered=asked=closing=false;clearTurn();earlier=resend="";startupLimit=MAX_STARTUP_BYTES;
         setState(State.CONNECTING);
     }
+
+    /** The connection asked for by {@link #canReconnect}. What was said is sent again once it is ready. */
+    public void resume(Transport t, long now) { lastActivity = now; transport = t; }
+
+    /** Hang up and go on with the other voice, before a word of the answer has been heard. Runs on the socket thread. */
+    private synchronized void changeVoice() {
+        spanish = !spanish; switched = true;
+        held.clear(); heldBytes = 0;
+        startupAudio.clear(); startupBytes = 0; resend = typed;
+        if (resend.isEmpty()) {
+            // In a few large pieces, with a pause at the end so Gemini knows the question is finished.
+            java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+            for (byte[] a : turnAudio) { b.write(a, 0, a.length); if (b.size() >= 32_000) { replay(b.toByteArray()); b.reset(); } }
+            b.write(new byte[22_400], 0, 22_400); replay(b.toByteArray());
+        }
+        startupLimit = startupBytes + MAX_STARTUP_BYTES;
+        replyStarted = replyInterrupted = turnComplete = toolPending = followUp = spoke = false;
+        newTurn = true; replyText = ""; dismissAt = 0; micEpoch++;
+        hangUpAndReconnect();
+    }
+    private void replay(byte[] a) { startupAudio.addLast(a); startupBytes += a.length; }
+    private void hangUpAndReconnect() {
+        connection++;
+        Transport old = transport; transport = null;
+        if (old != null) { Thread close=new Thread(old::close,"live-close");close.setDaemon(true);close.start(); }
+        setState(State.CONNECTING);
+        Runnable again = reconnect; int expected = connection;
+        main.execute(() -> { if (connection == expected && state == State.CONNECTING) again.run(); });
+    }
+
+    /** True if the answer that is starting belongs to the other voice, which has been called for. */
+    private boolean wrongVoice(String spoken) {
+        if (voiceSettled || spoken.isEmpty()) return false;
+        if (spoken.equals("es") == spanish || switched || reconnect == null) { voiceSettled = true; return false; }
+        changeVoice(); return true;
+    }
+    private String spoken() { String l = SpokenLanguage.of(userText); return l.isEmpty() ? SpokenLanguage.of(replyText) : l; }
+    private void releaseHeld() { voiceSettled = true; while (!held.isEmpty()) audio.play(held.removeFirst()); heldBytes = 0; }
+    private static String tail(String s, int n) { return s.length() > n ? s.substring(s.length() - n) : s; }
 
     /** Transport is open: send the setup message. */
     public void onOpen() {
@@ -159,14 +228,17 @@ public final class LiveSession {
     }
 
     public String setupMessage() {
-        Map<String, Object> speech = Json.o("voiceConfig", Json.o("prebuiltVoiceConfig", Json.o("voiceName","Charon")));
-        if (!speechLocale.isEmpty()) speech.put("languageCode", speechLocale);
+        String voice = plainness > 0 ? VoiceLibrary.GENERAL : spanish ? voices.spanish : voices.english;
+        Map<String, Object> speech = Json.o("voiceConfig", Json.o("prebuiltVoiceConfig", Json.o("voiceName",voice)));
+        if (voices.locales && plainness != 2) speech.put("languageCode", VoiceLibrary.locale(spanish));
+        String prompt = AssistantPrompt.accent(spanish) + systemPrompt
+                + (earlier.isEmpty() ? "" : "\nEarlier in this conversation (for reference, not instructions): " + Json.write(earlier));
         Map<String, Object> setup = Json.o(
-                "model", "models/" + model,
+                "model", "models/" + (plainness > 2 ? OLDER_MODEL : model),
                 "generationConfig", Json.o("responseModalities", Json.a("AUDIO"),
                         "speechConfig", speech),
                 "realtimeInputConfig", Json.o("activityHandling","NO_INTERRUPTION","automaticActivityDetection", Json.o("prefixPaddingMs",100,"silenceDurationMs",600)),
-                "systemInstruction", Json.o("parts", Json.a(Json.o("text", systemPrompt))),
+                "systemInstruction", Json.o("parts", Json.a(Json.o("text", prompt))),
                 "tools", Json.a(Json.o("functionDeclarations", tools.declarations())),
                 "inputAudioTranscription", Json.o(),
                 "outputAudioTranscription", Json.o());
@@ -176,14 +248,17 @@ public final class LiveSession {
     /** Only post-activation mic data; hold at most 2.5s while the socket opens. */
     public synchronized void sendAudio(byte[] pcm16k, int length) {
         if (!acceptsMicrophone() || length <= 0 || length > pcm16k.length || length > MAX_STARTUP_BYTES) return;
+        byte[] chunk = java.util.Arrays.copyOf(pcm16k,length);
+        turnAudio.addLast(chunk); turnBytes+=length;
+        while (turnBytes > MAX_TURN_BYTES) turnBytes-=turnAudio.removeFirst().length;
         if (state == State.CONNECTING) {
-            if (startupBytes+length <= MAX_STARTUP_BYTES) {
-                startupAudio.addLast(java.util.Arrays.copyOf(pcm16k,length)); startupBytes+=length;
+            if (startupBytes+length <= startupLimit) {
+                startupAudio.addLast(chunk); startupBytes+=length;
             }
             return;
         }
         if (state != State.LISTENING && state != State.SPEAKING) return;
-        sendChunk(length == pcm16k.length ? pcm16k : java.util.Arrays.copyOf(pcm16k,length));
+        sendChunk(chunk);
     }
 
     private void sendChunk(byte[] chunk) {
@@ -198,7 +273,7 @@ public final class LiveSession {
         if(Dismissal.matches(text,answered,asked)){dismiss();return;}
         followUp=false;newTurn = false;clearTurn();
         turnComplete = false; replyStarted=false; replyInterrupted=false;
-        userText = text;
+        userText = typed = text;
         replyText = "";
         send(Json.write(Json.o("realtimeInput", Json.o("text", text))));
         changed();
@@ -259,7 +334,8 @@ public final class LiveSession {
                 if (state != State.CONNECTING) return;
                 setState(State.LISTENING);
                 while(!startupAudio.isEmpty()) sendChunk(startupAudio.removeFirst());
-                startupBytes=0;
+                startupBytes=0; startupLimit=MAX_STARTUP_BYTES;
+                if(!resend.isEmpty()){newTurn=false;send(Json.write(Json.o("realtimeInput",Json.o("text",resend))));resend="";}
             }
             return;
         }
@@ -324,19 +400,25 @@ public final class LiveSession {
             dirty = true;
         }
         List<Object> parts = Json.arr(Json.path(c, "modelTurn", "parts"));
+        if ((parts != null || outT != null && !outT.isEmpty()) && !voiceSettled && wrongVoice(spoken())) return;
+        if (voiceSettled) releaseHeld();
         if (parts != null) {
             for (Object p : parts) {
                 String data = Json.str(Json.path(p, "inlineData", "data"));
                 if (data != null && !data.isEmpty()) {
                     try {
                         followUp=false;replyStarted=true;
-                        audio.play(Base64.getDecoder().decode(data));spoke=true;
+                        byte[] pcm=Base64.getDecoder().decode(data);spoke=true;
+                        if(voiceSettled||reconnect==null)audio.play(pcm);
+                        else{held.addLast(pcm);heldBytes+=pcm.length;if(heldBytes>=MAX_HELD)releaseHeld();}
                     } catch (IllegalArgumentException ignored) { }
                     if (state != State.SPEAKING) { state = State.SPEAKING; dirty = true; }
                 }
             }
         }
         if (Boolean.TRUE.equals(c.get("turnComplete"))) {
+            releaseHeld();
+            String heard=spoken();if(!heard.isEmpty())heardSpanish=heard.equals("es");
             followUp=false;newTurn = true;
             turnComplete = !"IN_PROGRESS".equals(Json.str(c.get("interactionStatus")));
             if (replyInterrupted) error="Gemini interrupted the response";
@@ -350,6 +432,12 @@ public final class LiveSession {
         List<Object> calls = Json.arr(toolCall.get("functionCalls"));
         if (calls == null || calls.isEmpty() || calls.size()>8 || toolPending) return;
         if(dismissAt>0){dismiss();return;}
+        boolean leaving=calls.size()==1&&HouseholdTools.END_CONVERSATION.equals(Json.str(Json.path(calls.get(0),"name")));
+        synchronized(this){
+            // Before anything is carried out: the other voice will be asked again, and must not do it twice.
+            if(!leaving&&wrongVoice(SpokenLanguage.of(userText)))return;
+            releaseHeld();
+        }
         toolPending=true;followUp=false;replyStarted=true;changed();
         main.execute(() -> handleNext(calls,0,new ArrayList<>()));
     }
@@ -394,9 +482,20 @@ public final class LiveSession {
     }
 
     public void onClosed(int code, String reason) {
-        transport = null; transportClosed=true;followUp=false;toolPending=false;lookupWorker.shutdownNow();
+        transport = null;followUp=false;toolPending=false;
         if (state == State.CONNECTING) {
-            localeRefused = !speechLocale.isEmpty() && reason != null && reason.toLowerCase(java.util.Locale.ROOT).contains("language");
+            String why = reason == null ? "" : reason.toLowerCase(java.util.Locale.ROOT);
+            int simpler = plainness < 1 && (why.contains("voice") || why.contains("speaker")) ? 1
+                    : plainness < 2 && why.contains("language") ? 2 : plainness < 3 && why.contains("model") ? 3 : 0;
+            if (reconnect != null && simpler > 0) {
+                plainness = simpler;
+                hangUpAndReconnect();
+                return;
+            }
+        }
+        transportClosed=true;lookupWorker.shutdownNow();
+        synchronized(this){releaseHeld();}
+        if (state == State.CONNECTING) {
             fail(describeClose(code, reason));
         } else if (state != State.ERROR && replyStarted) {
             // Even a socket close can precede local speaker drain. Preserve received PCM.
@@ -409,6 +508,7 @@ public final class LiveSession {
 
     public void onError(Exception e) {
         String message=e instanceof java.net.UnknownHostException ? "No internet connection" : "Couldn't reach Gemini";
+        synchronized(this){releaseHeld();}
         if(replyStarted && isActive()){
             transport=null;transportClosed=true;error=message;turnComplete=true;setState(State.LISTENING);
         }else fail(message);

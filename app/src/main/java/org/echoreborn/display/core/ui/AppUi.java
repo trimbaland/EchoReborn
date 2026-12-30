@@ -77,6 +77,9 @@ public final class AppUi {
         default String weatherStatus(){return "";}
         default void refreshWeather(boolean force){}
         default void configureWake() {}
+        /** Pepe's voices as "British, Spanish", or why they are not in use. */
+        default String voicesStatus() { return ""; }
+        default void chooseVoice() {}
         default void setupSmartLife() {}
         default void setupTapo() {}
         default void setupYouTube() {}
@@ -1741,6 +1744,10 @@ public final class AppUi {
                     t.spanish?new String[]{"Baja","Media","Alta"}:new String[]{"Low","Balanced","High"},settings.wakeSensitivity,i->{
                         settings.wakeSensitivity=i;host.settingsChanged();
                     }));
+            y = settingRow(p,c,y,rowH,top,t.spanish?"Voces":"Voices",cy->{
+                float left=pillRight(p,c,r,cy,t.spanish?"Elegir":"Choose",null,PillStyle.OUTLINE,c.hairline,host::chooseVoice);
+                p.text(Draw.fit(p,host.voicesStatus(),21,Painter.Weight.REGULAR,0,left-PAD-180),left-20,cy+8,21,Painter.Weight.REGULAR,c.muted,Painter.RIGHT,0);
+            });
             y = settingRow(p, c, y, rowH, top, t.geminiModel, (cy) -> segmented(p, c, r, cy,
                     Settings.ASSISTANT_MODEL_LABELS, settings.assistantModel, i -> {
                         settings.assistantModel = i;

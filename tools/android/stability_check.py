@@ -108,7 +108,7 @@ class Gemini(threading.Thread):
     def __init__(self):
         super().__init__(daemon=True)
         self.s = socket.socket(); self.s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); self.s.bind(("127.0.0.1", 8765)); self.s.listen(8)
-        self.play = None; self.heard = []; self.closed = threading.Event(); Gemini.now = self
+        self.play = None; self.heard = []; self.setups = []; self.closed = threading.Event(); Gemini.now = self
 
     def run(self):
         while True:
@@ -118,6 +118,22 @@ class Gemini(threading.Thread):
     def send(c, obj):
         b = json.dumps(obj).encode(); n = len(b)
         c.sendall(bytes([0x81]) + (bytes([n]) if n < 126 else bytes([126]) + struct.pack(">H", n) if n < 65536 else bytes([127]) + struct.pack(">Q", n)) + b)
+
+    @staticmethod
+    def first(c):
+        """The opening message, which names the voice and its accent."""
+        def read(n):
+            b = b""
+            while len(b) < n:
+                part = c.recv(n - len(b))
+                if not part: raise OSError("closed")
+                b += part
+            return b
+        n = read(2)[1] & 127
+        if n == 126: n = struct.unpack(">H", read(2))[0]
+        elif n == 127: n = struct.unpack(">Q", read(8))[0]
+        mask = read(4); body = read(n)
+        return json.loads(bytes(x ^ mask[i % 4] for i, x in enumerate(body)))["setup"]
 
     @staticmethod
     def speech(seconds):
@@ -140,6 +156,7 @@ class Gemini(threading.Thread):
             key = re.search(rb"Sec-WebSocket-Key: (\S+)", head).group(1)
             token = base64.b64encode(hashlib.sha1(key + b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest()).decode()
             c.sendall(f"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {token}\r\n\r\n".encode())
+            self.setups.append(self.first(c))
             threading.Thread(target=self.script, args=(c, self.play), daemon=True).start()
             while True:
                 b = c.recv(65536)
@@ -155,6 +172,9 @@ class Gemini(threading.Thread):
             self.send(c, {"setupComplete": {}}); time.sleep(.6)
             if play in ("short", "long", "cut", "timer"):
                 self.send(c, {"serverContent": {"inputTranscription": {"text": "test question"}}}); time.sleep(.3)
+            if play == "spanish":
+                self.send(c, {"serverContent": {"inputTranscription": {"text": "\u00bfQu\u00e9 tiempo hace hoy?"}}}); time.sleep(.3)
+                self.send(c, self.speech(.5)); self.send(c, {"serverContent": {"outputTranscription": {"text": "Hoy hace sol."}}}); self.send(c, {"serverContent": {"turnComplete": True}})
             if play == "timer":
                 self.send(c, {"toolCall": {"functionCalls": [{"id": "1", "name": "set_timer", "args": {"name": "Pasta", "duration_seconds": 720}}]}}); time.sleep(.5)
             calls = {"recipe": ("show_recipe", {"title": "Tortilla", "language": "es", "serves": "4", "ingredients": ["6 huevos", "1 kg de patatas"], "steps": ["Pela las patatas.", "Cuaja la tortilla 3 minutos por cada lado."]}),
@@ -358,6 +378,12 @@ def talking(server):
     check("the microphone reaches the assistant", sum(server.heard) > 20000, f"{sum(server.heard) // 1024} KB")
     talk("long"); a, _ = wait("voice=SPEAKING", 10); b, took = wait("follow=true", 12); check("a four second reply is heard to the end", a and b and took > 2.5, f"{took:.1f} s"); wait("voice=OFF", 16)
     talk("timer"); a, _ = wait("voice=(LISTENING|SPEAKING).*timers=.RUNNING:7", 10); c, took = wait("voice=OFF.*RUNNING:7", 10); check("a spoken timer is set and the conversation closes", a and c, f"{took:.1f} s after it was set"); start("--ez reset true")
+    server.setups.clear(); talk("spanish"); a, _ = wait("voice=SPEAKING", 12); b, _ = wait("follow=true", 8); wait("voice=OFF", 16)
+    accents = [x["generationConfig"]["speechConfig"].get("languageCode") for x in server.setups]
+    check("Spanish on an English display is answered by the Spanish voice", a and b and accents == ["en-GB", "es-ES"], str(accents))
+    server.setups.clear(); talk("spanish"); wait("voice=SPEAKING", 12); wait("voice=OFF", 20)
+    accents = [x["generationConfig"]["speechConfig"].get("languageCode") for x in server.setups]
+    check("and straight away the next time", accents == ["es-ES"], str(accents))
     talk("cut"); a, _ = wait("voice=SPEAKING", 10); b, took = wait(r"error=\[Connection lost", 22); check("losing Wi-Fi mid-answer is noticed", a and b and took < 20, f"{took:.0f} s"); wait("voice=OFF error=..", 8)
     for play, limit in (("silent", 18), ("mute", 18), ("refuse", 14), ("drop", 14)):
         talk(play); a, _ = wait("voice=CONNECTING", 6); b, took = wait(r"voice=(ERROR|OFF)", limit); why = re.search(r"error=\[(.*?)\]", b or "")
