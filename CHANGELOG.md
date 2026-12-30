@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.2 — easier to read, and set-up that gets out of the way (unreleased)
+**Changed**
+- **Easier to read from across the kitchen.** A timer on its own fills the space beside the clock, and timers there have a bar showing how far along they are (not while a video is beside them). The five buttons, Pepe's answers, recipe steps, the line being sung and the forecast are larger. Today's high and low are on the clock.
+- **Volume and brightness slide**, or go straight to where they are tapped.
+- The Kitchen screen shows five things to buy instead of four, and buttons show more clearly when they are pressed.
+- **Set-up gets out of the way.** After sending the YouTube key, Tapo or Smart Life from a phone, the code on the screen makes way for Music or Devices by itself. It used to stay for up to ten minutes.
+
+Fixed: the hours on the forecast now follow the 12 or 24 hour setting.
+
+Checked with unit tests and drawn previews; not on the Echo yet.
+
 ## 0.8.1 — a choice of sound (unreleased)
 **New**
 - **Settings → Music → Sound: Original, Fuller or Clearer.** Fuller adds warmth and a little sparkle; Clearer thins the muddy middle and brings voices forward. Both take out the deepest notes, which this speaker cannot play, raise things less when the volume is high, and hold the loudest moments just short of crackling. They work through Android's own audio effects on everything the display plays, alarms and Pepe included, so YouTube's player itself is untouched. Original, the default, adds nothing. If the device refuses, the setting says so.
@@ -11,14 +22,6 @@ The curves come from the speaker's size and published reviews, not from measurin
 - **Reminders that repeat.** "Every Tuesday at 8, put the bins out", "wake me at 7 on weekdays", every other week up to every four, by voice; every day, Monday to Friday, weekends or one day a week from Timers → New → At a time. They keep their time when the clocks change. Ignoring one never silences the next, and one missed by more than 12 hours, with the display off, waits for its next turn. They have twelve places of their own.
 - **Favourites.** A heart beside the song that is playing and on every row of search results and recent songs. "Play my favourites" shuffles them, "add this to my favourites" keeps the song that is playing. Up to 200. Their details are checked with YouTube weekly, as its terms require; this uses no searches.
 - "Next day" when setting a reminder by touch, instead of tapping "+1 h" twenty-four times.
-
-- **Easier to read from across the kitchen.** A timer on its own fills the space beside the clock, and every timer there has a bar showing how far along it is. The five buttons, Pepe's answers, recipe steps, the line being sung and the forecast are larger. Today's high and low are on the clock.
-- **Volume and brightness slide**, or go straight to where they are tapped.
-- The Kitchen screen shows five things to buy instead of four, and buttons show more clearly when they are pressed.
-
-- **Set-up gets out of the way.** After sending the YouTube key, Tapo or Smart Life from a phone, the code on the screen makes way for Music or Devices by itself. It used to stay for up to ten minutes.
-
-Fixed: the hours on the forecast now follow the 12 or 24 hour setting.
 
 Not possible yet: monthly reminders, or favourites with Spotify as the music source.
 
