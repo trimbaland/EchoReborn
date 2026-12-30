@@ -76,6 +76,16 @@ public class ThemeTest {
         assertEquals(-1, Settings.decode("junk").themeOverride);
     }
 
+    /** Written by 0.4.4's own code, which is what the Echo has. */
+    @Test public void settingsSavedBy044AreKept() {
+        Settings s = Settings.decode("v1\tH24\tES\t-1\t390\t600\t1020\t1320\t0.08\t120\t1\tSampletown\t0\tfalse\ttrue\tfalse\t45");
+        assertEquals(Settings.Clock.H24, s.clock); assertEquals(Settings.Language.ES, s.language);
+        assertEquals(390, s.themeStarts[0]); assertEquals(0.08f, s.nightBrightness, 0.0001); assertEquals(120, s.idleReturnSeconds);
+        assertEquals(1, s.assistantModel); assertEquals("Sampletown", s.homeTown); assertEquals(0, s.wakeSensitivity);
+        assertFalse(s.displayCare); assertTrue(s.blankNight); assertFalse(s.brightnessAuto); assertEquals(45, s.manualBrightness);
+        assertTrue("no first-time checklist after an update", s.welcomed);
+    }
+
     @Test public void displayCareSettingsAreBackwardCompatible(){
         Settings s=Settings.decode("v1\tSYSTEM\tAUTO\t-1\t360\t600\t1020\t1320\t0.04\t60\t0\t\t2");
         assertTrue(s.displayCare);assertFalse(s.blankNight);

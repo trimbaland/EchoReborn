@@ -58,8 +58,9 @@ not emulator captures; the coloured block marks where YouTube's player sits. Rea
 1. Open the [Releases page](https://github.com/trimbaland/EchoReborn/releases) on
    the phone and download the file ending in `64bit.apk`.
 2. Open it, and allow your browser to install apps when Android asks.
-3. If Android says it conflicts with another version, remove the old test build
-   first. Versions from 0.7.0 on update each other and keep their settings.
+3. It installs over household versions from 0.3.6 on and keeps their settings. If
+   Android reports a conflict, the old one is a test build signed with another key;
+   removing it erases its settings.
 4. Rotate to landscape. The app keeps the screen on while open.
 
 Optional: to make it the home screen on a dedicated device,
