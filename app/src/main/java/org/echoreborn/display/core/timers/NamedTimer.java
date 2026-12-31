@@ -25,6 +25,10 @@ public final class NamedTimer {
     public boolean acknowledged;
     /** Rings at a time of day rather than after a length of time, so a corrected clock does not move it. */
     public boolean reminder;
+    /** When a reminder comes round again, or null for one that rings once. */
+    public Repeat repeat;
+    /** For one ringing (or put off for ten minutes) of a repeating reminder: that reminder's id. Otherwise 0. */
+    public int series;
 
     public NamedTimer(int id, String name, long durationMs, long now) {
         this.id = id;
@@ -59,7 +63,7 @@ public final class NamedTimer {
     }
 
     String encode() {
-        return Codec.join(id, name, state.name(), durationMs, endAtMs, remainingMs, acknowledged ? 1 : 0, reminder ? 1 : 0);
+        return Codec.join(id, name, state.name(), durationMs, endAtMs, remainingMs, acknowledged ? 1 : 0, reminder ? 1 : 0, repeat == null ? "" : repeat.encode(), series);
     }
 
     static NamedTimer decode(String line) {
@@ -77,6 +81,8 @@ public final class NamedTimer {
         t.remainingMs = Codec.parseLong(f.get(5), 0);
         t.acknowledged = "1".equals(f.get(6));
         t.reminder = f.size() > 7 && "1".equals(f.get(7));
+        if (t.reminder && f.size() > 8) t.repeat = Repeat.decode(f.get(8));
+        if (t.reminder && f.size() > 9) t.series = Math.max(0, Codec.parseInt(f.get(9), 0));
         return t;
     }
 }

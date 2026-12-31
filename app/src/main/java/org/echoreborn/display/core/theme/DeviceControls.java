@@ -15,23 +15,33 @@ public final class DeviceControls {
             default:return current;
         }
     }
-    public static int adaptive(int phase,float night,float lux){
-        if(Float.isFinite(lux)&&lux>=0){
-            // Log-scale response to typical indoor illumination, bounded & quantized.
-            int value=3+Math.round(97f*(float)(Math.log10(1+lux)/3.7));
-            return clamp(Math.round(value/5f)*5,3,100);
+    /** Least brightness for a readable night screen with the lights on, in use and once idle. */
+    public static final int LIT_NIGHT=45, LIT_NIGHT_IDLE=30;
+    /** @param lit the lights are on, or nothing can say; @param lux NaN when there is no reading to trust */
+    public static int adaptive(int phase,float night,boolean lit,float lux){
+        boolean known=Float.isFinite(lux)&&lux>=0;
+        // Log-scale response to typical indoor illumination, bounded & quantized.
+        int value=known?clamp(Math.round((3+Math.round(97f*(float)(Math.log10(1+lux)/3.7)))/5f)*5,3,100):0;
+        if(phase==Palette.NIGHT){
+            if(lit)return Math.max(LIT_NIGHT,value);
+            // The chosen night level in the dark, a little more by the light of a hallway.
+            return clamp(Math.round(100*night)+(known?Math.round(Math.min(lux,RoomLight.LIT_LUX)*2):0),3,LIT_NIGHT);
         }
-        return phase==Palette.NIGHT?clamp(Math.round(100*night),3,100):
-            phase==Palette.EVENING?30:phase==Palette.MORNING?45:70;
+        return known?value:phase==Palette.EVENING?30:phase==Palette.MORNING?45:70;
     }
     public static int brightnessTarget(int current,String action,int percent){
         return clamp(action.equals("up")?current+10:action.equals("down")?current-10:percent,3,100);
     }
-    public static float effective(DisplayCare.Mode mode,int requested,boolean ringing){
+    /** @param night the night colours are showing */
+    public static float effective(DisplayCare.Mode mode,int requested,boolean ringing,boolean night,boolean lit){
         float normal=clamp(requested,3,100)/100f;
         if(ringing)return Math.max(.12f,normal);
         if(mode==DisplayCare.Mode.BLANK)return .01f;
-        if(mode==DisplayCare.Mode.DIM)return Math.max(.01f,Math.min(.25f,normal*.5f));
+        if(mode==DisplayCare.Mode.DIM){
+            float idle=Math.max(.01f,Math.min(.25f,normal*.5f));
+            // Night starts from so little that halving it again leaves nothing to see.
+            return night?Math.max(idle,Math.min(normal,lit?LIT_NIGHT_IDLE/100f:.03f)):idle;
+        }
         return normal;
     }
 }

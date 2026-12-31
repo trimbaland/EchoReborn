@@ -63,4 +63,21 @@ public class HouseholdToolsTest {
         assertEquals(false, call("nonexistent").get("ok"));
         assertEquals(false, tools.execute("set_timer", null).get("ok"));
     }
+
+    /** On the main thread it would freeze the display, so it must count as a lookup. */
+    @Test public void newsIsOfferedInBothEditionsAndFetchedOffTheMainThread() {
+        assertTrue(tools.isLookup("get_news"));
+        Object news = tools.declarations().stream().filter(d -> "get_news".equals(Json.path(d, "name"))).findFirst().get();
+        assertEquals(Json.a("uk", "spain"), Json.path(news, "parameters", "properties", "edition", "enum"));
+        assertTrue(AssistantPrompt.build(0, java.util.TimeZone.getTimeZone("UTC")).contains("get_news"));
+    }
+
+    @Test public void localQuestionsHaveToolsThatRunOffTheMainThread() {
+        for (String name : new String[]{"find_places", "search_web"}) {
+            assertTrue(tools.isLookup(name));
+            assertTrue(tools.declarations().stream().anyMatch(d -> name.equals(Json.path(d, "name"))));
+            assertTrue(AssistantPrompt.build(0, java.util.TimeZone.getTimeZone("UTC")).contains(name));
+            assertEquals("nothing is set up", false, tools.lookup(name, Json.o("what", "Tesco", "question", "x"), 0).get("ok"));
+        }
+    }
 }

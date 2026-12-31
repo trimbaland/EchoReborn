@@ -23,9 +23,12 @@ Built and tested on emulators. Nothing from 0.5.0 on has been reported working o
 | Gemini voice assistant (EN/ES, can set timers, edit the list, play songs) | Implemented; earlier versions answered aloud on the owner's phone and Echo. Needs a free API key |
 | Music | Any song by voice or search through YouTube's official player, with synchronised lyrics; free, needs one search key ([setup](docs/SETUP-GEMINI-AND-MUSIC.md)). Unit-tested; needs the real Echo. Spotify optional |
 | Radio | Free live stations by name, no key or account; plays, reconnects and gives way to alarms and Pepe on an Android 11 emulator; needs the real Echo |
+| Reminders | At a time of day, once or repeating (daily, chosen days, every other week); unit-tested |
+| Favourites | A heart on any YouTube song; "play my favourites"; unit-tested |
 | Recipes | From Pepe, or any recipe pasted on a phone; step timers and ingredients to the shopping list ([how](docs/RECIPES.md)). Pairing once for direct sharing is not built |
 | Set up from a phone | Scan a code, paste keys and logins; encrypted with the code on the screen |
 | Lights and plugs | Smart Life and Tapo in one list, by touch and voice, no hub; protocol-tested, needs real devices ([setup](docs/SETUP-LIGHTS.md)) |
+| News | Ask Pepe for the headlines, from the UK or Spain; no key |
 | Weather | Forecast, and when rain starts or stops, from Open-Meteo; no key |
 | Shopping list on phones | Add to it or take a copy by scanning a code; it does not stay in step |
 
@@ -58,8 +61,9 @@ not emulator captures; the coloured block marks where YouTube's player sits. Rea
 1. Open the [Releases page](https://github.com/trimbaland/EchoReborn/releases) on
    the phone and download the file ending in `64bit.apk`.
 2. Open it, and allow your browser to install apps when Android asks.
-3. If Android says it conflicts with another version, remove the old test build
-   first. Versions from 0.7.0 on update each other and keep their settings.
+3. It installs over household versions from 0.3.6 on and keeps their settings. If
+   Android reports a conflict, the old one is a test build signed with another key;
+   removing it erases its settings.
 4. Rotate to landscape. The app keeps the screen on while open.
 
 Optional: to make it the home screen on a dedicated device,
