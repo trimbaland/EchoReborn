@@ -450,7 +450,10 @@ def radio():
     print(f"INFO  radio adds {n['pss_mb'] - before['pss_mb']} MB to the app; media service {sh('dumpsys meminfo media.extractor 2>/dev/null | grep TOTAL | head -1').split()[1:2]}", flush=True)
     sound_choice("radio")
     mark(); Broadcast.off = True; lost, _ = wait("radio=false", 40); time.sleep(5); Broadcast.off = False; back, took = wait("radio=true/NONE", 45); check("a dropped station comes back by itself", lost and back, f"{took:.0f} s after it was lost")
-    mark(); start("--ei ringIn 3"); rang, _ = wait("ringing=true radio=false|ringing=true.*radio=false", 12); time.sleep(3.5); quiet = not sounding(); start("--ez wakeWord true"); off, _ = wait("ringing=false", 6); again, took = wait("radio=true/NONE", 20)
+    mark(); start("--ei ringIn 3"); rang, _ = wait("ringing=true radio=false|ringing=true.*radio=false", 12); time.sleep(3.5); quiet = not sounding(); start("--ez wakeWord true"); off, took = wait("ringing=false", 6)
+    # The radio can be back within the same tenth of a second, and then one line says both.
+    again = off if off and "radio=true/NONE" in off else None
+    if not again: again, took = wait("radio=true/NONE", 20)
     check("an alarm silences the radio; “Hey Pepe” stops it and the radio returns", rang and quiet and off and again, f"{took:.1f} s later")
     sh("input keyevent KEYCODE_HOME"); time.sleep(3); hushed = not sounding(); mark(); start(); again, _ = wait("radio=true/NONE", 20); check("leaving the app stops the radio, returning brings it back", hushed and again and pid() == app)
     mark(); start("--es radio http://127.0.0.1:9/none"); time.sleep(5); start("--es screen TIMERS"); moved, _ = wait("screen=TIMERS", 5); check("a dead station leaves the display usable", moved and pid() == app, now_state()[:120])
