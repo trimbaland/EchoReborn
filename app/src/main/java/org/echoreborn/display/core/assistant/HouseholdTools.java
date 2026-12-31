@@ -157,6 +157,14 @@ public final class HouseholdTools {
                 Json.o("action", Json.o("type", "STRING", "enum", Json.a("add", "remove"))),
                 "action"),
             fn("play_favourites", "Play the household's saved favourite songs, shuffled. For 'play my favourites', 'pon mis favoritas'.", null),
+            fn("play_saved_playlist", "Play a playlist the household has saved under its own name. Use whenever they say my, our or the ... playlist, or mi lista de ..., e.g. 'play my chill house playlist', 'pon mi lista de guitarra'. If the name is not found the result lists the saved names: pick the one that clearly matches in either language and call again; if none does, say so and offer to look for one with play_music.",
+                Json.o("name", str("Name of the saved playlist, without 'my' or 'playlist'")), "name"),
+            fn("save_playlist", "Save the YouTube playlist that is playing now under a name, or give it a new name. For 'save this playlist as acoustic Spanish', 'I like this mix, keep it', 'guarda esta lista como cena'. For one song use favourite_song.",
+                Json.o("name", str("Short name in the words they used, without 'my' or 'playlist'. If they gave none, use the kind of music they asked for."),
+                       "replace", Json.o("type", "BOOLEAN", "description", "True only after they agree that this one takes the name from another saved playlist")),
+                "name"),
+            fn("list_saved_playlists", "Read the names of the household's saved playlists.", null),
+            fn("remove_saved_playlist", "Forget a saved playlist, only when clearly asked to.", Json.o("name", str("Name of the saved playlist")), "name"),
             fn("control_music", "Pause, resume or skip the music.",
                 Json.o("action", Json.o("type", "STRING", "enum", Json.a("play", "pause", "next", "previous"))),
                 "action")
@@ -192,6 +200,10 @@ public final class HouseholdTools {
                 case "set_brightness": return deviceControl(args,false);
                 case "favourite_song": return favourite(s(args,"action"));
                 case "play_favourites": return playFavourites();
+                case "play_saved_playlist": return playSaved(s(args,"name"));
+                case "save_playlist": return savePlaylist(s(args,"name"),Boolean.TRUE.equals(args.get("replace")));
+                case "list_saved_playlists": return h.music().youtube()==null?error(NEEDS_YOUTUBE):Json.o("ok",true,"playlists",savedNames(h.music().youtube().playlists()));
+                case "remove_saved_playlist": return removeSaved(s(args,"name"));
                 case "control_music": return controlMusic(args);
                 case "recipe_step": return h.recipeAction(s(args,"action"));
                 default: return error("Unknown function " + name);
@@ -360,6 +372,58 @@ public final class HouseholdTools {
         return ok ? Json.o("ok", true, "songs", y.favouriteCount(), "note", "Starting shuffled. Playback is not confirmed.") : error("The favourites can't be played right now. Check Music on the display.");
     }
 
+    private static final String NEEDS_YOUTUBE = "Saved playlists need YouTube as the music source in Settings.";
+    private static List<Object> savedNames(List<org.echoreborn.display.core.music.YouTubeSession.Playlist> all) {
+        List<Object> names = new ArrayList<>();
+        for (org.echoreborn.display.core.music.YouTubeSession.Playlist p : all) names.add(p.name);
+        return names;
+    }
+    /** The one meant, or null with the reason put in problem. */
+    private static org.echoreborn.display.core.music.YouTubeSession.Playlist oneSaved(org.echoreborn.display.core.music.YouTubeSession y, String name, Map<String, Object> problem) {
+        List<org.echoreborn.display.core.music.YouTubeSession.Playlist> found = y.matching(name);
+        if (found.size() == 1) return found.get(0);
+        problem.putAll(y.playlists().isEmpty() ? error("No playlists are saved yet. While a playlist or a style of music plays, ask to save it, or add a YouTube link in Music, Playlists.")
+                : found.isEmpty() ? Json.o("ok", false, "error", "No saved playlist has that name.", "saved", savedNames(y.playlists()))
+                : Json.o("ok", false, "error", "Several match; ask which one.", "saved", savedNames(found)));
+        return null;
+    }
+    private Map<String, Object> playSaved(String name) {
+        org.echoreborn.display.core.music.YouTubeSession y = h.music().youtube();
+        if (y == null) return error(NEEDS_YOUTUBE);
+        if (org.echoreborn.display.core.music.YouTubeSession.meansFavourites(name)) return playFavourites();
+        Map<String, Object> problem = Json.o();
+        org.echoreborn.display.core.music.YouTubeSession.Playlist p = oneSaved(y, name, problem);
+        return p == null ? problem : start(y, p);
+    }
+    private Map<String, Object> start(org.echoreborn.display.core.music.YouTubeSession y, org.echoreborn.display.core.music.YouTubeSession.Playlist p) {
+        if (!h.music().available()) return error(h.music().setupHint());
+        if (!y.playPlaylist(p)) return error("Playlists can't be played right now. Check Music on the display.");
+        h.musicAsked();
+        return Json.o("ok", true, "playlist", p.name, "note", "Starting shuffled. Playback is not confirmed.");
+    }
+    private Map<String, Object> savePlaylist(String name, boolean replace) {
+        org.echoreborn.display.core.music.YouTubeSession y = h.music().youtube();
+        if (y == null) return error(NEEDS_YOUTUBE);
+        if (h.music().radio() != null && h.music().radio().active()) return error("The radio is on. Only YouTube playlists can be saved.");
+        if (y.current() == null) return error("Nothing is playing. Play a playlist or a style of music first, then ask to save it.");
+        if (y.playingList().isEmpty()) return error("What is playing is not from a playlist, so there is no playlist to save. favourite_song can keep the song. Asking for a style of music usually plays a playlist.");
+        switch (y.savePlaylist(y.playingList(), name, replace)) {
+            case SAVED: return Json.o("ok", true, "saved_as", y.saved(y.playingList()).name);
+            case NAME_TAKEN: return error("Another saved playlist already has that name. Ask whether this one should replace it, or for a different name.");
+            case FULL: return error("There is no room for more playlists. Remove one first.");
+            default: return error("Ask what to call it. 'Favourites' is taken by the favourite songs.");
+        }
+    }
+    private Map<String, Object> removeSaved(String name) {
+        org.echoreborn.display.core.music.YouTubeSession y = h.music().youtube();
+        if (y == null) return error(NEEDS_YOUTUBE);
+        // Deleting goes by the exact name; anything less is offered back.
+        org.echoreborn.display.core.music.YouTubeSession.Playlist p = y.named(name);
+        if (p == null) return Json.o("ok", false, "error", "No saved playlist has exactly that name.", "saved", savedNames(y.playlists()));
+        y.removePlaylist(p);
+        return Json.o("ok", true, "removed", p.name);
+    }
+
     private Map<String, Object> playSong(Map<String, Object> a) {
         MusicPort m = h.music();
         if (s(a, "artist").isEmpty() && org.echoreborn.display.core.music.YouTubeSession.meansFavourites(s(a, "title")) && m.youtube() != null) return playFavourites();
@@ -378,6 +442,8 @@ public final class HouseholdTools {
         if(q.isEmpty()||q.length()>150||(!kind.equals("mix")&&!kind.equals("playlist")))return error("Specify the playlist or type of music.");
         MusicPort m=h.music();
         if(m.youtube()!=null&&org.echoreborn.display.core.music.YouTubeSession.meansFavourites(q))return playFavourites();
+        // "Play chill house" means the one they chose, once they have saved one by that name.
+        if(m.youtube()!=null&&m.youtube().named(q)!=null)return start(m.youtube(),m.youtube().named(q));
         if(!m.available())return error(m.setupHint());
         if(!m.playMusic(q,kind.equals("playlist")))return error(m.appName()+" cannot handle this search right now. Check Music on the display.");
         h.musicAsked();

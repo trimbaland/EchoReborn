@@ -84,7 +84,9 @@ public class YouTubeScreensTest {
                 @Override public void pause() { commands.add("pause"); }
                 @Override public void volume(int v) { commands.add("volume " + v); }
                 @Override public void close() { commands.add("close"); }
-            }, url -> url.contains("/search?") ? Json.o("items", Json.a(Json.o("id", Json.o("videoId", "aaaaaaaaaaa")), Json.o("id", Json.o("videoId", "bbbbbbbbbbb")))) : Json.o("items", Json.a(video("aaaaaaaaaaa", "Evening Light"), video("bbbbbbbbbbb", "Morning Coffee"))),
+            }, url -> url.contains("type=playlist") ? Json.o("items", Json.a(Json.o("id", Json.o("playlistId", "PL0123456789"), "snippet", Json.o("title", "Chill House Mix"))))
+                    : url.contains("/playlistItems?") ? Json.o("items", Json.a(Json.o("contentDetails", Json.o("videoId", "aaaaaaaaaaa")), Json.o("contentDetails", Json.o("videoId", "bbbbbbbbbbb"))))
+                    : url.contains("/search?") ? Json.o("items", Json.a(Json.o("id", Json.o("videoId", "aaaaaaaaaaa")), Json.o("id", Json.o("videoId", "bbbbbbbbbbb")))) : Json.o("items", Json.a(video("aaaaaaaaaaa", "Evening Light"), video("bbbbbbbbbbb", "Morning Coffee"))),
                     Runnable::run, Runnable::run, () -> host.now, () -> { }, "", s -> { });
             session.setKeyed(true);
         }
@@ -95,6 +97,7 @@ public class YouTubeScreensTest {
         @Override public boolean available() { return session.keyed(); }
         @Override public String appName() { return "YouTube"; }
         @Override public boolean playSong(String t, String a) { return session.playSong(t, a); }
+        @Override public boolean playMusic(String q, boolean named) { return session.playMix(q, named); }
         @Override public void play() { session.play(); }
         @Override public void pause() { session.pause(); }
         @Override public void next() { session.next(); }
@@ -219,6 +222,27 @@ public class YouTubeScreensTest {
         music.session.next(); music.session.onState(1); draw(); assertEquals("the next song leaves the clock alone", AppUi.Screen.HOME, ui.screen());
         tap("Show the lyrics"); assertEquals(AppUi.Screen.MUSIC, ui.screen()); assertTrue(p.has("First line of"));
         tap("13:36"); assertEquals("the time is a way back too", AppUi.Screen.HOME, ui.screen());
+    }
+    @Test public void aPlaylistIsSavedAndPlayedByVoice() {
+        assertEquals(false, ask("play_saved_playlist", "name", "chill house").get("ok")); assertEquals("nothing playing", false, ask("save_playlist", "name", "chill house").get("ok"));
+        ask("play_song", "title", "Evening Light", "artist", "Demo Artist"); assertEquals("a song is not a playlist", false, ask("save_playlist", "name", "chill house").get("ok"));
+        ask("play_music", "query", "chill house", "kind", "mix"); assertEquals("Chill house", ask("save_playlist", "name", "Chill house").get("saved_as"));
+        music.session.release(); ui.show(AppUi.Screen.HOME); music.commands.clear();
+        assertEquals("Chill house", ask("play_saved_playlist", "name", "my chill house playlist").get("playlist")); assertEquals(AppUi.Screen.MUSIC, ui.screen()); assertTrue(music.last().startsWith("load "));
+        assertEquals("the saved one, not a new search", "Chill house", ask("play_music", "query", "chill house", "kind", "mix").get("playlist"));
+        Map<String, Object> no = ask("play_saved_playlist", "name", "guitarra"); assertEquals(false, no.get("ok")); assertEquals("offers the real names", Json.a("Chill house"), no.get("saved"));
+        music.session.savePlaylist("PLaaaaaaaaaa", "Deep house", false); assertEquals("asks which", 2, Json.arr(ask("play_saved_playlist", "name", "house").get("saved")).size());
+        assertEquals("never deletes on a guess", false, ask("remove_saved_playlist", "name", "deep").get("ok")); assertEquals(true, ask("remove_saved_playlist", "name", "deep house").get("ok"));
+        assertEquals(Json.a("Chill house"), ask("list_saved_playlists").get("playlists"));
+    }
+    @Test public void aPlaylistIsSavedPlayedRenamedAndDeletedByTouch() {
+        ask("play_music", "query", "chill house", "kind", "mix"); music.session.onState(1); draw();
+        host.nextText = "Sunday"; tap("Save playlist"); assertPlayerClear("saved"); assertEquals("Sunday", music.session.playlists().get(0).name);
+        host.now += 10_000; draw(); assertFalse("already saved", p.has("Save playlist"));
+        tap("Find music"); tap("Playlists"); assertPlayerClear("playlists"); music.commands.clear(); tap("Sunday"); assertTrue(music.last().startsWith("load ")); assertTrue("shows the song", p.has("Find music"));
+        music.session.release(); ui.show(AppUi.Screen.MUSIC); draw(); ui.tap(960 - 48 - 26, 252); draw(); host.nextText = "Monday"; tap("Rename"); assertEquals("Monday", music.session.playlists().get(0).name);
+        ui.tap(960 - 48 - 26, 252); draw(); tap("Delete"); assertTrue(music.session.playlists().isEmpty()); assertTrue(p.has("save this playlist as"));
+        tap("Add a link"); assertEquals(AppUi.Screen.PHONE, ui.screen()); assertTrue(p.has("Paste the link"));
     }
     @Test public void theClockCanPauseTheSong() {
         playSomething(); ui.show(AppUi.Screen.HOME); draw(); ui.tap(880, 318); assertEquals("pause", music.last()); draw(); ui.tap(880, 318); assertEquals("play", music.last());

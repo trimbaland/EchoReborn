@@ -13,6 +13,7 @@ import android.speech.tts.TextToSpeech;
 import org.echoreborn.display.core.recipe.Recipe;
 import org.echoreborn.display.core.recipe.RecipeBook;
 import org.echoreborn.display.core.recipe.RecipeText;
+import org.echoreborn.display.core.music.YouTubeSession;
 import org.echoreborn.display.core.setup.PhoneLink;
 import android.content.SharedPreferences;
 import java.net.InetAddress;
@@ -714,6 +715,26 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
                 String said=es?items.size()+" en la lista de la compra":items.size()+" on the shopping list";
                 runOnUiThread(()->{for(String i:items)store.shopping.add(i,now());store.saveShopping();phoneSays(said);});
                 return said+".";
+            }
+            case "playlist":{
+                if(youtube==null)throw new IllegalArgumentException(es?"Elige YouTube como música en los ajustes de la pantalla.":"Choose YouTube as the music in the display's Settings.");
+                YouTubeSession songs=youtube.youtube();
+                if(!songs.keyed())throw new IllegalArgumentException(es?"Primero añade la clave de YouTube, más abajo.":"Add the YouTube key first, further down.");
+                String id=org.echoreborn.display.core.music.YouTube.playlistIn(text);
+                if(id.isEmpty())throw new IllegalArgumentException(es?"Eso no es el enlace de una lista de YouTube. Abre la lista entera y cópialo desde Compartir.":"That isn't a YouTube playlist link. Open the whole playlist and copy it from Share.");
+                YouTubeSession.Problem problem=songs.checkPlaylist(id);
+                if(problem==YouTubeSession.Problem.NO_LIST)throw new IllegalArgumentException(es?"YouTube no deja usar esa lista. Puede ser privada o una mezcla hecha solo para tu cuenta. Elige una pública o no listada.":"YouTube won't share that one. It may be private, or a mix made just for your account. Choose a public or unlisted playlist.");
+                if(problem==YouTubeSession.Problem.LIMIT)throw new IllegalArgumentException(es?"Se ha acabado el uso gratuito de YouTube por hoy. Inténtalo mañana.":"Today's free use of YouTube is spent. Try again tomorrow.");
+                if(problem==YouTubeSession.Problem.KEY)throw new IllegalArgumentException(es?"Google no aceptó la clave de YouTube de la pantalla.":"Google didn't accept the display's YouTube key.");
+                if(problem!=YouTubeSession.Problem.NONE)throw new IllegalArgumentException(es?"La pantalla no puede conectar con YouTube. Inténtalo otra vez.":"The display can't reach YouTube. Try again.");
+                YouTubeSession.Kept kept=await(done->done.accept(songs.savePlaylist(id,field(f,"name"),false)));
+                if(kept==null)throw new IllegalArgumentException(es?"La pantalla no responde. Inténtalo otra vez.":"The display isn't answering. Try again.");
+                if(kept==YouTubeSession.Kept.NAME_TAKEN)throw new IllegalArgumentException(es?"Ya hay una lista con ese nombre. Elige otro.":"Another playlist has that name. Choose a different one.");
+                if(kept==YouTubeSession.Kept.FULL)throw new IllegalArgumentException(es?"No caben más listas. Borra alguna en la pantalla.":"There's no room for more playlists. Delete one on the display.");
+                if(kept==YouTubeSession.Kept.BAD_NAME)throw new IllegalArgumentException(es?"Elige otro nombre.":"Choose another name.");
+                String said=es?"Di «Oye Pepe, pon mi lista "+field(f,"name")+"»":"Say “Hey Pepe, play my "+field(f,"name")+" playlist”";
+                runOnUiThread(()->phoneSays(said));
+                return (es?"Guardada. ":"Saved. ")+said+".";
             }
             case "town":{
                 String town=org.echoreborn.display.core.weather.LocalInfo.cleanTown(field(f,"town"));

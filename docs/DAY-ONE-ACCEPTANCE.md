@@ -166,3 +166,10 @@ Background: [LineageOS for the Echo Show 5, 2026.10.4](https://github.com/jxlarr
 - U4: Ask Pepe a question in both languages, in the quiet and over music: he understands as well as before.
 - U5: The microphone button on top, off for a minute and on again: Pepe hears at once, and the log ends on the chosen input.
 - U6: If it ever sounds scratchy, before restarting anything save: `adb shell dumpsys audio`, `adb shell dumpsys media.audio_flinger`, `adb logcat -d`, and as root `adb shell tinymix`. Then try, in this order, and note what cures it: turn Pepe off in Settings; stop the music for ten seconds; restart the Echo.
+
+## V. 0.9.0 saved playlists (all open until done on the Echo)
+- V1: "Hey Pepe, play some chill house", then "save this playlist as chill house". Restart the app. "Play my chill house playlist" plays songs from the same playlist, in another order.
+- V2: The same in Spanish, and a playlist saved in one language asked for in the other.
+- V3: Add a public playlist from a phone with Music → Playlists → Add a link. A private one, and a "My Mix", are refused with a clear reason.
+- V4: Ask to save while a single song plays, and while the radio plays: Pepe explains, and nothing is saved.
+- V5: Note how long a saved playlist of 200 songs takes to start.

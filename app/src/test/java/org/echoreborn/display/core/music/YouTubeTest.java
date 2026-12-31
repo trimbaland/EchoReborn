@@ -41,7 +41,11 @@ public class YouTubeTest {
         List<Object> items = new ArrayList<>();
         if (url.contains("/search?") && url.contains("type=playlist")) items.add(Json.o("id", Json.o("playlistId", "PL0123456789"), "snippet", Json.o("title", playlistTitle)));
         else if (url.contains("/search?")) for (String id : found) items.add(Json.o("id", Json.o("videoId", id), "snippet", Json.o("title", "Tom &amp; Jerry")));
-        else if (url.contains("/playlistItems?")) for (String id : playlist) items.add(Json.o("contentDetails", Json.o("videoId", id)));
+        else if (url.contains("/playlistItems?")) {
+            int from = url.contains("&pageToken=") ? Integer.parseInt(url.substring(url.indexOf("&pageToken=") + 11)) : 0, to = Math.min(playlist.size(), from + 50);
+            for (String id : playlist.subList(from, to)) items.add(Json.o("contentDetails", Json.o("videoId", id)));
+            if (to < playlist.size()) return Json.parse(Json.write(Json.o("items", items, "nextPageToken", String.valueOf(to))));
+        }
         else for (String id : url.substring(url.indexOf("&id=") + 4).split(",")) if (catalogue.containsKey(id)) items.add(catalogue.get(id));
         return Json.parse(Json.write(Json.o("items", items)));
     }
@@ -266,5 +270,55 @@ public class YouTubeTest {
     @Test public void askingForFavourites() {
         for (String s : new String[]{"my favourites", "Favorites", "our favourite songs", "mis favoritas", "mis canciones favoritas", "Play my favourites"}) assertTrue(s, YouTubeSession.meansFavourites(s));
         for (String s : new String[]{"Favourite", "My Favourite Things", "My Favourite Game", "Mi favorita", "Favourite Worst Nightmare"}) assertFalse(s, YouTubeSession.meansFavourites(s));
+    }
+
+    // ------------------------------------------------------------ saved playlists
+
+    private String lists = "";
+    private void reopenLists() { yt = open(); yt.restorePlaylists(lists, s -> lists = s); yt.setRegion("GB"); yt.setKeyed(true); }
+    private void five() { playlist = Arrays.asList(video("a", "A - One", "A", "PT4M"), video("b", "B - Two", "B", "PT5M"), video("c", "C - Three", "C", "PT5M"), video("d", "D - Four", "D", "PT5M"), video("e", "E - Five", "E", "PT5M")); }
+    @Test public void aMixThatPlaysCanBeSavedAndAskedForByName() {
+        five(); reopenLists(); assertEquals("", yt.playingList());
+        yt.playMix("chill house", false); String id = yt.playingList(); assertEquals("PL0123456789", id);
+        assertEquals(YouTubeSession.Kept.SAVED, yt.savePlaylist(id, "  Chill \n house ", false)); assertFalse("no details from Google are stored", lists.contains("Mix"));
+        reopenLists(); assertEquals("Chill house", yt.playlists().get(0).name); requests.clear();
+        for (String said : new String[]{"chill house", "my Chill House playlist", "mi lista de chill house", "house chill"}) assertNotNull(said, yt.named(said));
+        assertNull(yt.named("chill")); assertNull(yt.named("deep house")); assertEquals(1, yt.matching("chill").size()); assertEquals(0, yt.matching("jazz").size()); assertEquals(0, yt.matching("").size());
+        assertTrue(yt.playPlaylist(yt.named("chill house"))); assertTrue(last().startsWith("load ")); assertEquals("no searches used", 0, searches()); assertEquals(id, yt.playingList());
+        yt.playItem(named("Song", "B - Topic")); assertEquals("a single song is not a playlist", "", yt.playingList());
+    }
+    @Test public void namesOfPlaylistsStayApart() {
+        reopenLists(); String a = "PLaaaaaaaaaa", b = "PLbbbbbbbbbb";
+        yt.savePlaylist(a, "Acústico español", false);
+        assertEquals(YouTubeSession.Kept.NAME_TAKEN, yt.savePlaylist(b, "acustico Español", false)); assertNull(yt.saved(b));
+        assertEquals(YouTubeSession.Kept.SAVED, yt.savePlaylist(a, "Dinner", false)); assertEquals("renamed", 1, yt.playlists().size());
+        yt.savePlaylist(b, "Party", false); assertEquals(YouTubeSession.Kept.SAVED, yt.savePlaylist(a, "party", true)); assertEquals("takes the name over", 1, yt.playlists().size()); assertNull(yt.saved(b));
+        for (String bad : new String[]{"", "  ", null, "!!", "my favourites"}) assertEquals(YouTubeSession.Kept.BAD_NAME, yt.savePlaylist(b, bad, false));
+        assertEquals(YouTubeSession.Kept.BAD_NAME, yt.savePlaylist("x&key=y", "Name", false));
+        yt.removePlaylist(yt.saved(a)); reopenLists(); assertTrue(yt.playlists().isEmpty());
+        for (int i = 0; i < 50; i++) assertEquals(YouTubeSession.Kept.SAVED, yt.savePlaylist("PL000000000" + i, "Number " + i, false));
+        assertEquals(YouTubeSession.Kept.FULL, yt.savePlaylist(a, "One more", false)); assertEquals("room for a replacement", YouTubeSession.Kept.SAVED, yt.savePlaylist(a, "Number 7", true)); assertEquals(50, yt.playlists().size());
+        for (String bad : new String[]{"rubbish", "{}", "[3,{\"id\":\"x\"},{\"id\":\"PLaaaaaaaaaa\"}]"}) { lists = bad; reopenLists(); assertTrue(yt.playlists().isEmpty()); }
+    }
+    @Test public void allOfALongPlaylistGetsItsTurn() {
+        playlist = new ArrayList<>(); for (int i = 0; i < 180; i++) playlist.add(video("n" + i + "x", "Artist - Song " + i, "Artist", "PT4M"));
+        reopenLists(); yt.savePlaylist("PLaaaaaaaaaa", "Long", false); yt.playPlaylist(yt.named("long"));
+        assertEquals("four pages and one lookup", 5, requests.size());
+        java.util.Set<String> heard = new HashSet<>(); for (int i = 0; i < 50; i++) { heard.add(yt.current().id); yt.next(); }
+        assertEquals(50, heard.size()); assertTrue("not only the first page", heard.stream().anyMatch(id -> playlist.indexOf(id) >= 50));
+    }
+    @Test public void aPlaylistThatHasGoneIsExplained() {
+        reopenLists(); yt.savePlaylist("PLaaaaaaaaaa", "Gone", false);
+        failure = new YouTubeSession.ApiException(404, "playlistNotFound"); yt.playPlaylist(yt.named("gone")); assertEquals(Problem.NO_LIST, yt.problem()); assertEquals(Problem.NO_LIST, yt.checkPlaylist("PLaaaaaaaaaa"));
+        failure = new YouTubeSession.ApiException(403, "playlistItemsNotAccessible"); assertEquals(Problem.NO_LIST, yt.checkPlaylist("PLaaaaaaaaaa"));
+        failure = new java.io.IOException(); assertEquals(Problem.OFFLINE, yt.checkPlaylist("PLaaaaaaaaaa"));
+        failure = null; playlist = new ArrayList<>(); assertEquals(Problem.NO_LIST, yt.checkPlaylist("PLaaaaaaaaaa")); assertEquals("still saved", 1, yt.playlists().size());
+        five(); assertEquals(Problem.NONE, yt.checkPlaylist("PLaaaaaaaaaa"));
+    }
+    @Test public void playlistLinksAreRecognised() {
+        for (String link : new String[]{"https://youtube.com/playlist?list=PL0123456789&si=abc", "https://www.youtube.com/watch?v=M7lc1UVf-VE&list=PL0123456789&index=2", "https://music.youtube.com/playlist?list=PL0123456789", "Listen to this: https://youtu.be/M7lc1UVf-VE?list=PL0123456789 good"})
+            assertEquals(link, "PL0123456789", YouTube.playlistIn(link));
+        for (String link : new String[]{null, "", "chill house", "https://www.youtube.com/watch?v=M7lc1UVf-VE", "https://example.com/?list=PL0123456789", "https://notyoutube.com/playlist?list=PL0123456789", "https://youtube.com/playlist?list=LL"})
+            assertEquals(link, "", YouTube.playlistIn(link));
     }
 }

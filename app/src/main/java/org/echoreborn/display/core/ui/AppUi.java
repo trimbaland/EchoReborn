@@ -2196,8 +2196,8 @@ public final class AppUi {
 
     // ---- the page for phones, with what is left to set up beside it
     private void drawPhone(Painter p,Palette c){
-        I18n t=i18n();boolean es=t.spanish,setup=!phonePart.equals("recipe");
-        header(p,c,setup?(settings.welcomed?(es?"Configurar":"Set up"):es?"Hola":"Welcome"):es?"Desde el móvil":"From your phone",null,setup?Screen.HOME:Screen.RECIPES);
+        I18n t=i18n();boolean es=t.spanish,list=phonePart.equals("playlist"),setup=!list&&!phonePart.equals("recipe");
+        header(p,c,setup?(settings.welcomed?(es?"Configurar":"Set up"):es?"Hola":"Welcome"):es?"Desde el móvil":"From your phone",null,setup?Screen.HOME:list?Screen.MUSIC:Screen.RECIPES);
         PhonePage page=host.phone();
         float size=300,left=W-PAD-size,w=left-PAD-36;
         String link=page==null?"":page.link;
@@ -2210,7 +2210,8 @@ public final class AppUi {
         }
         String said=page==null?"":page.said;
         if(!setup){
-            String[] lines=es?new String[]{"Escanea el código con la cámara del móvil","Pega la receta, tal como venga","Toca Enviar"}:new String[]{"Scan this with your phone's camera","Paste the recipe, just as it comes","Tap Send"};
+            String[] lines=list?es?new String[]{"En YouTube, abre la lista, toca Compartir y copia el enlace","Escanea este código con la cámara del móvil","Pega el enlace y ponle nombre"}:new String[]{"In YouTube, open the playlist, tap Share and copy the link","Scan this with your phone's camera","Paste the link and give it a name"}
+                    :es?new String[]{"Escanea el código con la cámara del móvil","Pega la receta, tal como venga","Toca Enviar"}:new String[]{"Scan this with your phone's camera","Paste the recipe, just as it comes","Tap Send"};
             float y=150;
             for(int i=0;i<lines.length;i++){
                 p.circle(PAD+18,y-9,18,1.5f,c.accent);p.text(String.valueOf(i+1),PAD+18,y-1,22,Painter.Weight.MEDIUM,c.accent,Painter.CENTER,0);
@@ -2302,6 +2303,7 @@ public final class AppUi {
             case BLOCKED: return es ? "YouTube no permite este vídeo aquí" : "YouTube doesn't allow this video here";
             case STUCK: return es ? "El reproductor no responde. Toca reproducir" : "The player stopped responding. Tap play";
             case TAP_PLAY: return es ? "Toca reproducir en el vídeo" : "Tap play on the video";
+            case NO_LIST: return es ? "YouTube ya no ofrece esa lista aquí" : "YouTube no longer offers that playlist here";
             default: return "";
         }
     }
@@ -2351,6 +2353,22 @@ public final class AppUi {
         String find = i18n().spanish ? "Buscar música" : "Find music";
         float x = r + 14, w = p.measure(find, 22, Painter.Weight.MEDIUM, 0.02f) + 48;
         if (x + w <= edge) pill(p, c, x, 20, x + w, 76, find, null, PillStyle.OUTLINE, c.hairline, () -> { browse = true; scroll[Screen.MUSIC.ordinal()] = 0; host.requestRedraw(); });
+        YouTubeSession y = music.youtube();
+        String list = y.playingList();
+        if (list.isEmpty() || y.saved(list) != null) return;
+        x += w + 14; String save = i18n().spanish ? "Guardar lista" : "Save playlist"; w = p.measure(save, 22, Painter.Weight.MEDIUM, 0.02f) + 48;
+        if (x + w <= edge) pill(p, c, x, 20, x + w, 76, save, null, PillStyle.OUTLINE, c.hairline, () -> namePlaylist(list, y.lastRequest()));
+    }
+    /** Asks what to call a playlist, then saves it or changes its name. */
+    private void namePlaylist(String id, String suggested) {
+        boolean es = i18n().spanish; YouTubeSession y = music.youtube();
+        host.requestText(es ? "Nombre de la lista" : "Playlist name", es ? "Guitarra tranquila" : "Chill house", suggested, name -> {
+            YouTubeSession.Kept kept = y.savePlaylist(id, name, false);
+            notice(kept == YouTubeSession.Kept.SAVED ? (es ? "Di “Oye Pepe, pon mi lista " : "Say “Hey Pepe, play my ") + y.saved(id).name + (es ? "”" : " playlist”")
+                    : kept == YouTubeSession.Kept.NAME_TAKEN ? (es ? "Ya hay una lista con ese nombre" : "Another playlist has that name")
+                    : kept == YouTubeSession.Kept.FULL ? (es ? "No caben más listas" : "There's no room for more playlists") : es ? "Elige otro nombre" : "Choose another name", 6000);
+            host.requestRedraw();
+        });
     }
     private void drawVideo(Painter p, Palette c, YouTubeSession y) {
         boolean es = i18n().spanish;
@@ -2462,7 +2480,45 @@ public final class AppUi {
         p.restore();
     }
     /** Which list the music screen shows when nothing has been searched for. */
-    private boolean favouritesOpen;
+    private boolean favouritesOpen, playlistsOpen;
+    private YouTubeSession.Playlist changing;
+    private void drawPlaylists(Painter p, Palette c, YouTubeSession y) {
+        boolean es = i18n().spanish; float edge = W - PAD, top = 214, rowH = 76; int si = Screen.MUSIC.ordinal();
+        List<YouTubeSession.Playlist> all = y.playlists();
+        String problem = problemText(y.problem());
+        String heading = !problem.isEmpty() ? problem : all.isEmpty() ? "" : es ? "Tus listas" : "Your playlists";
+        p.text(Draw.fit(p, heading, 21, Painter.Weight.REGULAR, 0, edge - PAD - 260), PAD, 194, 21, Painter.Weight.REGULAR,
+                problem.isEmpty() || y.problem() == YouTubeSession.Problem.SEARCHING ? c.muted : c.terracotta, Painter.LEFT, 0);
+        pillRight(p, c, edge, 187, es ? "Añadir un enlace" : "Add a link", Icons.Icon.PHONE, PillStyle.QUIET, c.accent, () -> showPhone("playlist"));
+        if (all.isEmpty()) {
+            maxScroll[si] = 0;
+            centred(p, es ? "Pide un estilo y, si te gusta, guárdalo" : "Ask for a style, and keep it if you like it", W / 2, 292, 30, Painter.Weight.LIGHT, c.text, Painter.CENTER, 0);
+            centred(p, es ? "Di “Oye Pepe, guarda esta lista como…” mientras suena" : "Say “Hey Pepe, save this playlist as…” while it plays", W / 2, 330, 22, Painter.Weight.REGULAR, c.muted, Painter.CENTER, 0);
+            return;
+        }
+        maxScroll[si] = Math.max(0, all.size() * rowH + 6 - (H - top));
+        scroll[si] = Math.min(scroll[si], maxScroll[si]);
+        p.save(); p.clip(0, top, W, H);
+        for (int i = 0; i < all.size(); i++) {
+            YouTubeSession.Playlist list = all.get(i);
+            float ry = top + i * rowH - scroll[si], cy = ry + rowH / 2;
+            if (ry + rowH < top || ry >= H) continue;
+            boolean asked = changing != null && changing.id.equals(list.id), on = y.alive() && y.playingList().equals(list.id);
+            float stop = edge - (asked ? 330 : 80);
+            if (isPressed(PAD - 12, Math.max(top, ry), stop, Math.min(H, ry + rowH))) p.fillRoundRect(PAD - 12, ry + 3, stop, ry + rowH - 3, 14, c.surface);
+            Icons.draw(p, on ? Icons.Icon.MUSIC : Icons.Icon.PLAY, PAD + 16, cy, 26, 2, c.accent);
+            p.text(Draw.fit(p, list.name, 28, Painter.Weight.REGULAR, 0, stop - PAD - 64), PAD + 52, cy + 10, 28, Painter.Weight.REGULAR, on ? c.accent : c.text, Painter.LEFT, 0);
+            p.line(PAD, ry + rowH - 1, edge, ry + rowH - 1, 1, c.hairline);
+            hitPlain(PAD - 12, Math.max(top, ry), stop, Math.min(H, ry + rowH), () -> { changing = null; if (y.playPlaylist(list)) browse = false; host.requestRedraw(); });
+            if (cy - 26 < top) continue;
+            if (asked) {
+                float left = pillRight(p, c, edge, cy, es ? "Borrar" : "Delete", null, PillStyle.OUTLINE, c.terracotta, () -> { changing = null; y.removePlaylist(list); });
+                pillRight(p, c, left - 12, cy, es ? "Renombrar" : "Rename", null, PillStyle.OUTLINE, c.hairline, () -> { changing = null; namePlaylist(list.id, list.name); });
+            } else iconButton(p, c, edge - 26, cy, Icons.Icon.SLIDERS, 22, c.muted, false, () -> { changing = list; host.requestRedraw(); });
+        }
+        p.restore();
+        drawScrollbar(p, c, si, top);
+    }
     private void heart(Painter p, Palette c, YouTubeSession y, YouTube.Song song, float cx, float cy, boolean ring) {
         boolean kept = y.isFavourite(song);
         iconButton(p, c, cx, cy, kept ? Icons.Icon.HEART_FULL : Icons.Icon.HEART, 25, kept ? c.terracotta : c.muted, ring, () -> {
@@ -2479,10 +2535,16 @@ public final class AppUi {
         String kept = es ? "Favoritas" : "Favourites";
         float kw = p.measure(kept, 22, Painter.Weight.MEDIUM, 0.02f) + 74;
         pill(p, c, x, 104, x + kw, 156, kept, Icons.Icon.HEART, favouritesOpen ? PillStyle.FILLED : PillStyle.OUTLINE, c.accent, () -> {
-            favouritesOpen = !favouritesOpen; scroll[Screen.MUSIC.ordinal()] = 0; y.clearResults();
+            favouritesOpen = !favouritesOpen; playlistsOpen = false; scroll[Screen.MUSIC.ordinal()] = 0; y.clearResults();
             if (favouritesOpen) y.checkFavourites();
         });
         x += kw + 12;
+        String lists = es ? "Listas" : "Playlists";
+        float lw = p.measure(lists, 22, Painter.Weight.MEDIUM, 0.02f) + 74;
+        pill(p, c, x, 104, x + lw, 156, lists, Icons.Icon.LIST, playlistsOpen ? PillStyle.FILLED : PillStyle.OUTLINE, c.accent, () -> {
+            playlistsOpen = !playlistsOpen; favouritesOpen = false; changing = null; scroll[Screen.MUSIC.ordinal()] = 0; y.clearResults();
+        });
+        x += lw + 12;
         if (music.radio() != null) {
             float w = p.measure("Radio", 22, Painter.Weight.MEDIUM, 0.02f) + 74;
             pill(p, c, x, 104, x + w, 156, "Radio", Icons.Icon.RADIO, PillStyle.OUTLINE, c.accent, () -> { radioMode = true; scroll[Screen.MUSIC.ordinal()] = 0; });
@@ -2495,6 +2557,7 @@ public final class AppUi {
             x += w + 12;
         }
         boolean searched = !y.resultsFor().isEmpty();
+        if (playlistsOpen && !searched) { drawPlaylists(p, c, y); return; }
         boolean mine = favouritesOpen && !searched;
         List<YouTube.Song> songs = searched ? y.results() : mine ? y.favourites() : y.recent();
         int missing = mine ? y.favouriteCount() - songs.size() : 0;
@@ -2871,6 +2934,11 @@ public final class AppUi {
                 if (music.youtube() != null && cmd.artist.isEmpty() && YouTubeSession.meansFavourites(cmd.name)) {
                     voiceOk = music.youtube().playFavourites();
                     voiceResult = voiceOk ? (t.spanish ? "Pongo tus favoritas" : "Playing your favourites") : (t.spanish ? "Todavía no hay favoritas" : "No favourites to play yet");
+                } else if (music.youtube() != null && music.youtube().named(cmd.name + " " + cmd.artist) != null) {
+                    // The Spanish "mi lista de cena" arrives as a title and an artist.
+                    YouTubeSession.Playlist list = music.youtube().named(cmd.name + " " + cmd.artist);
+                    voiceOk = music.youtube().playPlaylist(list);
+                    voiceResult = voiceOk ? (t.spanish ? "Pongo tu lista " : "Playing your playlist ") + list.name : noMusic(t);
                 } else if (!music.available()) {
                     voiceOk = false;
                     voiceResult = noMusic(t);

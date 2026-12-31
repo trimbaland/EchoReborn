@@ -61,9 +61,17 @@ public final class YouTube {
     public static String details(List<String> ids) {
         return API + "videos?part=snippet,contentDetails,status&id=" + String.join(",", ids.subList(0, Math.min(50, ids.size())));
     }
-    public static String playlistItems(String id) {
+    public static String playlistItems(String id) { return playlistItems(id, ""); }
+    /** Fifty at a time; page is the reply's own nextPageToken, or "" for the first. */
+    static String playlistItems(String id, String page) {
         if (!playlistId(id)) throw new IllegalArgumentException("Invalid playlist");
-        return API + "playlistItems?part=contentDetails&maxResults=50&playlistId=" + id;
+        return API + "playlistItems?part=contentDetails&maxResults=50&playlistId=" + id + (page.isEmpty() ? "" : "&pageToken=" + enc(page));
+    }
+    static String nextPage(Object reply) { String t = Json.str(Json.path(reply, "nextPageToken")); return t == null ? "" : t; }
+    /** The playlist in a link shared from YouTube or YouTube Music, or "" if there is none. */
+    public static String playlistIn(String shared) {
+        Matcher m = Pattern.compile("(?i)\\b(?:(?:www|m|music)\\.)?(?:youtube\\.com|youtu\\.be)/[^\\s#]*[?&]list=([A-Za-z0-9_-]+)").matcher(shared == null ? "" : shared);
+        return m.find() && playlistId(m.group(1)) ? m.group(1) : "";
     }
 
     // ------------------------------------------------------------ replies
@@ -236,6 +244,23 @@ public final class YouTube {
             boolean show = heading != null && channel != null && ms instanceof Number && now - when <= KEEP_MS;
             // Nothing to show and never checked: due to be asked about at once.
             out.add(new Object[]{id, show ? song(id, heading, channel, ((Number) ms).longValue()) : null, show || heading == null ? when : 0L});
+        }
+        return out;
+    }
+    /** Each is the household's own name for a playlist and its id. Nothing Google supplied is kept, so nothing goes out of date. */
+    static String encodePlaylists(List<YouTubeSession.Playlist> playlists) {
+        List<Object> out = new ArrayList<>();
+        for (YouTubeSession.Playlist p : playlists) out.add(Json.o("id", p.id, "name", p.name));
+        return Json.write(out);
+    }
+    static List<YouTubeSession.Playlist> decodePlaylists(String saved) {
+        List<YouTubeSession.Playlist> out = new ArrayList<>(); Set<String> seen = new HashSet<>();
+        if (saved == null || saved.isEmpty()) return out;
+        List<Object> all;
+        try { all = Json.arr(Json.parse(saved)); } catch (RuntimeException e) { return out; }
+        if (all != null) for (Object o : all) {
+            String id = Json.str(Json.path(o, "id")), name = Json.str(Json.path(o, "name"));
+            if (playlistId(id) && name != null && !name.trim().isEmpty() && seen.add(id)) out.add(new YouTubeSession.Playlist(id, name));
         }
         return out;
     }

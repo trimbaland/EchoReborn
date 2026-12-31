@@ -24,6 +24,10 @@ output{display:block;margin-top:.8rem;min-height:1.4em}.bad{color:var(--bad)}.go
 <label><span data-es="Receta">Recipe</span><textarea name="text" required maxlength="24000"></textarea></label><button data-es="Enviar receta">Send recipe</button><output></output></form></details>
 <details id="shopping"><summary data-es="Lista de la compra">Shopping list</summary><form data-kind="shopping">
 <label><span data-es="Una cosa por línea, o separadas por comas">One item per line, or separated by commas</span><textarea name="text" required maxlength="6000"></textarea></label><button data-es="Añadir a la lista">Add to list</button><output></output></form></details>
+<details id="playlist"><summary data-es="Lista de YouTube">YouTube playlist</summary><form data-kind="playlist">
+<p data-es="En YouTube, abre la lista, toca Compartir y copia el enlace. Tiene que ser pública o no listada.">In YouTube, open the playlist, tap Share and copy the link. It has to be public or unlisted.</p>
+<label><span data-es="Enlace">Link</span><input name="text" required maxlength="1000" autocomplete="off" autocapitalize="off" placeholder="https://youtube.com/playlist?list=…"></label>
+<label><span data-es="¿Cómo la llamarás al pedírsela a Pepe?">What will you call it when you ask Pepe?</span><input name="name" required maxlength="40" autocomplete="off" placeholder="Chill house"></label><button data-es="Guardar lista">Save playlist</button><output></output></form></details>
 
 <h2 data-es="Configuración">Setting up</h2>
 <details id="town"><summary data-es="Tu localidad, para el tiempo">Home town, for the weather</summary><form data-kind="town">

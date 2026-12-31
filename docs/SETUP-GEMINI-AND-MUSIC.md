@@ -55,6 +55,8 @@ Google limits those to Gemini.
 - 100 searches a day, reset at midnight Pacific time (08:00 in the UK).
   Repeating a search within 12 hours is free, and so is anything under
   Recently played.
+- Saved playlists cost no searches. To add one from a phone: **Music →
+  Playlists → Add a link**. It must be public or unlisted.
 - YouTube shows adverts, as it does everywhere without Premium.
 - The video is always on screen while music plays. YouTube does not allow
   sound without it, or anything drawn over it.

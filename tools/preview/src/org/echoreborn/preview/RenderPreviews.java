@@ -146,7 +146,12 @@ public final class RenderPreviews {
                 @Override public void pause(){}
                 @Override public void volume(int v){}
                 @Override public void close(){}
-            },url->{throw new java.io.IOException("offline");},Runnable::run,Runnable::run,()->host.now,()->{},recent,x->{});
+            },url->{
+                // One playlist with one song, for the picture of a mix that can be saved.
+                java.util.Map<String,Object> song=org.echoreborn.display.core.util.Json.o("id","aaaaaaaaaaa","snippet",org.echoreborn.display.core.util.Json.o("title","Evening Light","channelTitle","Demo artist - Topic"),"contentDetails",org.echoreborn.display.core.util.Json.o("duration","PT3M41S","videoId","aaaaaaaaaaa"));
+                if(url.contains("type=playlist"))song=org.echoreborn.display.core.util.Json.o("id",org.echoreborn.display.core.util.Json.o("playlistId","PLexample0009"),"snippet",org.echoreborn.display.core.util.Json.o("title","Chill house"));
+                return org.echoreborn.display.core.util.Json.o("items",org.echoreborn.display.core.util.Json.a(song));
+            },Runnable::run,Runnable::run,()->host.now,()->{},recent,x->{});
             session.setKeyed(true);
         }
         static org.echoreborn.display.core.music.YouTube.Song song(String id,String title,String artist,int seconds){
@@ -189,6 +194,11 @@ public final class RenderPreviews {
         for(int i=0;i<3;i++)m.session.setFavourite(m.session.recent().get(i),true);
         m.session.release();u.show(AppUi.Screen.MUSIC);video("21-youtube-find-day",u,h);
         u.tap(110,130);video("21-youtube-favourites-day",u,h);u.tap(110,130);
+        u.tap(300,130);video("21-youtube-playlists-empty-day",u,h);
+        String[] lists={"Chill house","Acoustic Spanish","Sunday cooking"};for(int i=0;i<3;i++)m.session.savePlaylist("PLexample000"+i,lists[i],false);
+        video("21-youtube-playlists-day",u,h);u.tap(960-48-26,252+76);video("21-youtube-playlists-change-day",u,h);u.tap(300,130);
+        h.phone=new AppUi.PhonePage("http://192.168.1.50:40123/#7K3MQ2XA9RTB","192.168.1.50:40123","7K3M-Q2XA-9RTB","");u.showPhone("playlist");video("21-youtube-playlists-phone-day",u,h);h.phone=null;
+        m.session.playMix("chill house",false);m.session.onState(1);m.session.onTime(47,221);u.show(AppUi.Screen.MUSIC);u.tick();video("21-youtube-playing-mix-day",u,h);
         m.playing("Evening Light","Demo artist");u.show(AppUi.Screen.MUSIC);u.tick();
         video("21-youtube-playing-day",u,h);
         m.timed=false;video("21-youtube-line-up-day",u,h);m.timed=true;

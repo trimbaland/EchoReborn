@@ -56,6 +56,7 @@ final class YouTubeMusic implements MusicPort {
         session = new YouTubeSession(player, this::api, io, main::post, System::currentTimeMillis, this::changed, store.youTubeRecent(), store::saveYouTubeRecent);
         player.bind(session);
         session.restoreFavourites(store.youTubeFavourites(), store::saveYouTubeFavourites);
+        session.restorePlaylists(store.youTubePlaylists(), store::saveYouTubePlaylists);
         session.setRegion(Locale.getDefault().getCountry());
         session.setKeyed(!store.youTubeKey().isEmpty());
     }

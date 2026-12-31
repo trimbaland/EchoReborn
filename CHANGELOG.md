@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.0 — your own playlists (unreleased)
+**New**
+- **Save a playlist and ask for it by name.** While a style or playlist plays, say "Hey Pepe, save this playlist as acoustic Spanish", or tap Save playlist. Then "play my acoustic Spanish playlist" or "pon mi lista de…" plays that one every time, shuffled, without using a daily search. Pepe matches names across both languages, and asks when two could fit.
+- **Add one found on a phone.** Music → Playlists → Add a link shows a code to scan; paste the link from YouTube's Share button and name it. It must be public or unlisted. Private playlists and the mixes YouTube makes for one account are refused with the reason.
+- **Music → Playlists** lists them, to play, rename or delete. Up to 50.
+- From a long playlist, each play picks 50 songs out of the first 200. Songs added on YouTube later are included.
+
+Only the household's name for a playlist and its YouTube id are stored. If YouTube removes a playlist, the display says so. Checked with unit tests and drawn previews; not on the Echo yet.
+
 ## 0.8.8 — the video in a frame of its own (unreleased)
 **Changed**
 - **The lyrics lead on the music screen.** The line being sung is larger and has the whole height. The video is smaller and sits in one card with the song, its heart, the buttons and the volume. Find music moved to the top.
