@@ -36,6 +36,7 @@ import org.echoreborn.display.core.home.HaProtocol;
 import org.echoreborn.display.core.settings.Settings;
 import org.echoreborn.display.core.shopping.ShoppingList;
 import org.echoreborn.display.core.theme.Palette;
+import org.echoreborn.display.core.theme.RoomLight;
 import org.echoreborn.display.core.timers.NamedTimer;
 import org.echoreborn.display.core.ui.AppUi;
 
@@ -55,19 +56,28 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     private SensorManager sensors;
     private Sensor lightSensor;
     private boolean sensorRegistered;
-    private float ambientLux=Float.NaN;
+    private RoomLight room;
     private int lastAudibleStep=1;
     private String controlError="";
     private final SensorEventListener ambientListener=new SensorEventListener(){
         @Override public void onAccuracyChanged(Sensor sensor,int accuracy){}
         @Override public void onSensorChanged(SensorEvent e){
             if(e.values.length==0||!Float.isFinite(e.values[0])||e.values[0]<0)return;
-            int before=brightnessPercent();
-            boolean first=!Float.isFinite(ambientLux);
-            ambientLux=Float.isNaN(ambientLux)?e.values[0]:ambientLux*.6f+e.values[0]*.4f;
-            if(first||Math.abs(before-brightnessPercent())>=5||Float.isNaN(appliedBrightness))requestRedraw();
+            room.read(e.values[0],elapsed());
+            settleRoom();
         }
     };
+    /** Follows the last reading until colours and brightness have caught up, then rests until the light changes. */
+    private final Runnable settle=this::settleRoom;
+    private void settleRoom(){
+        long again=room.settle(elapsed());
+        if(room.proven()&&!store.lightSeen())store.setLightSeen();
+        view.removeCallbacks(settle);
+        if(again>=0)view.postDelayed(settle,again);
+        if(room.lit()!=shownLit||Math.abs(shownPercent-brightnessPercent())>=3||Float.isNaN(appliedBrightness))requestRedraw();
+    }
+    private boolean shownLit;
+    private int shownPercent;
     private int appliedBackground;
     private boolean wasRinging;
 
@@ -93,6 +103,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     private PhoneLink link;
     private AppUi.PhonePage phonePage;
     private boolean greeted;
+    private SoundShaper sound;
     private SharedPreferences recipePrefs;
 
     private final BroadcastReceiver clockChanges = new BroadcastReceiver() {
@@ -111,6 +122,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
                 | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
 
         store = Store.get(this);
+        room=new RoomLight(store.lightSeen());
         sensors=(SensorManager)getSystemService(SENSOR_SERVICE);
         lightSensor=sensors==null?null:sensors.getDefaultSensor(Sensor.TYPE_LIGHT);
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
@@ -124,6 +136,8 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         root = new FrameLayout(this);
         root.addView(view, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         radio=new RadioPlayer(this,store.radioStations(),store::saveRadioStations,this::requestRedraw);
+        sound=new SoundShaper(this,this::volumePercent,this::requestRedraw);
+        sound.choose(store.settings.sound);
         applyMusicSource();
         lights = new HomeAssistantLights(this, this::requestRedraw, this::configureLights);
         smartLife=new SmartLifeController(this,this::requestRedraw,this::setupSmartLife);
@@ -177,11 +191,11 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         ui.displayActivity();
         ui.onCancel();
         appliedBrightness=Float.NaN;
-        ambientLux=Float.NaN;
         syncAmbientSensor();
         // Catch anything that finished while we were away, then re-sync alarms.
         store.completeDueAndSync();
         resumed=true;
+        sound.start();
         radio.radio().hold("background",false);
         if(youtube!=null)youtube.start();
         if(music!=null)music.start();
@@ -198,6 +212,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         weather.foreground(false,store.settings.homeTown);
         releaseRecipeSpeech();
         resumed=false;
+        sound.stop();
         radio.radio().hold("background",true);
         if(youtube!=null)youtube.stop();
         if(music!=null)music.stop();
@@ -256,7 +271,8 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         if(ringing&&!wasRinging)view.post(this::clearTheWayForAlarm);
         wasRinging=ringing;
         view.post(()->refreshOvernight(false));
-        float target=DeviceControls.effective(mode,brightnessPercent(),store.timers.anyRinging());
+        shownLit=room.lit();shownPercent=brightnessPercent();
+        float target=DeviceControls.effective(mode,shownPercent,ringing,p.id==Palette.NIGHT,shownLit);
         if (target != appliedBrightness) {
             WindowManager.LayoutParams lp = getWindow().getAttributes();
             lp.screenBrightness = target;
@@ -292,20 +308,23 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     }
     private void stopAmbientSensor(){
         if(sensorRegistered){sensors.unregisterListener(ambientListener);sensorRegistered=false;}
-        ambientLux=Float.NaN;
+        view.removeCallbacks(settle);
+        room.pause();
     }
     private void syncAmbientSensor(){
-        if(!store.settings.brightnessAuto){stopAmbientSensor();return;}
         if(lightSensor!=null&&!sensorRegistered){
             try{sensorRegistered=sensors.registerListener(ambientListener,lightSensor,1_000_000);}
             catch(RuntimeException ignored){sensorRegistered=false;}
         }
+        if(!sensorRegistered)room.unavailable();
     }
     @Override public int brightnessPercent(){
-        return store.settings.brightnessAuto?DeviceControls.adaptive(ui.palette().id,store.settings.nightBrightness,ambientLux):store.settings.manualBrightness;
+        return store.settings.brightnessAuto?DeviceControls.adaptive(ui.palette().id,store.settings.nightBrightness,room.lit(),room.lux()):store.settings.manualBrightness;
     }
-    @Override public boolean ambientBrightness(){return sensorRegistered&&Float.isFinite(ambientLux);}
+    @Override public boolean ambientBrightness(){return sensorRegistered&&Float.isFinite(room.lux());}
+    @Override public boolean roomLit(){return room.lit();}
     private AudioManager audio(){return (AudioManager)getSystemService(AUDIO_SERVICE);}
+    @Override public boolean soundFailed(){return sound!=null&&sound.failed();}
     @Override public int volumePercent(){
         try{AudioManager a=audio();return DeviceControls.percent(a.getStreamVolume(AudioManager.STREAM_MUSIC),a.getStreamMaxVolume(AudioManager.STREAM_MUSIC));}
         catch(RuntimeException e){return -1;}
@@ -355,6 +374,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
 
     @Override public void settingsChanged() {
         store.saveSettings();
+        sound.choose(store.settings.sound);
         applyMusicSource();
         if(weather!=null)weather.setTown(store.settings.homeTown);
         voice.refreshWake();
@@ -503,6 +523,38 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
                 else if(store.wakeEnabled()){store.setWakeEnabled(false);voice.refreshWake();requestRedraw();}
                 else enablePepe();
             }).setNegativeButton(es?"Cerrar":"Close",null).show();
+    }
+    @Override public String voicesStatus(){
+        boolean es=ui.i18n().spanish;
+        if(!store.settings.regionalVoices())return es?"Solo con 4 Live":"Only with 4 Live";
+        if(voice.voiceRefused())return es?"Gemini no las aceptó":"Gemini did not accept them";
+        String en=store.voiceName(false),sp=store.voiceName(true);
+        return en.isEmpty()&&sp.isEmpty()?(es?"Voz general":"General voice"):(en.isEmpty()?"–":en)+" · "+(sp.isEmpty()?"–":sp);
+    }
+    @Override public void chooseVoice(){
+        boolean es=ui.i18n().spanish;
+        if(store.geminiKey().isEmpty()){editGeminiKey();return;}
+        dialogs().setTitle(es?"Voces de Pepe":"Pepe's voices")
+            .setItems(new String[]{es?"Inglés británico":"British English",es?"Español de España":"Spanish from Spain"},(d,i)->pickVoice(i==1))
+            .setNegativeButton(es?"Cerrar":"Close",null).show();
+    }
+    private void pickVoice(boolean spanish){
+        boolean es=ui.i18n().spanish;
+        AlertDialog wait=dialogs().setMessage(es?"Buscando voces…":"Looking for voices…").setNegativeButton(es?"Cancelar":"Cancel",null).show();
+        voice.listVoices((language,found)->{
+            if(language!=spanish||!wait.isShowing()||isFinishing()||isDestroyed())return;
+            wait.dismiss();
+            if(found==null||found.isEmpty()){
+                dialogs().setMessage(found==null?(es?"Google no responde ahora mismo. Inténtalo más tarde.":"Google isn't answering right now. Try again later.")
+                    :(es?"Google no ofrece voces así con esta clave.":"Google offers no such voices with this key.")).setPositiveButton("OK",null).show();
+                return;
+            }
+            String[] names=new String[found.size()];int now=-1;
+            for(int i=0;i<names.length;i++){names[i]=found.get(i).name+(found.get(i).about.isEmpty()?"":" · "+found.get(i).about);if(found.get(i).id.equals(store.voice(spanish)))now=i;}
+            dialogs().setTitle(es?"Elige y pregúntale algo a Pepe":"Choose, then ask Pepe something")
+                .setSingleChoiceItems(names,now,(d,i)->{voice.useVoice(spanish,found.get(i));d.dismiss();})
+                .setNegativeButton(es?"Cerrar":"Close",null).show();
+        });
     }
     private void enablePepe(){
         if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
@@ -961,7 +1013,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
                 if (isDestroyed()) return;
                 StringBuilder left = new StringBuilder();
                 for (NamedTimer t : store.timers.all()) left.append(left.length() == 0 ? "" : ",").append(t.state).append(':').append(t.remainingSeconds(System.currentTimeMillis()) / 5 * 5);
-                String now = "screen=" + ui.screen() + " voice=" + voice.state() + " error=[" + voice.error() + "] follow=" + voice.followUp() + " ringing=" + store.timers.anyRinging()
+                String now = "screen=" + ui.screen() + " voice=" + voice.state() + " error=[" + voice.error() + "] follow=" + voice.followUp() + " ringing=" + store.timers.anyRinging() + " room=" + (room.lit() ? "lit" : "dark") + " bright=" + Math.round(100 * appliedBrightness)
                         + " timers=[" + left + "] wake=" + wake.status() + " radio=" + (radio.radio().station() == null ? "off" : radio.radio().playing() + "/" + radio.radio().problem()) + " recipe=" + ui.recipes().all().size() + " list=" + store.shopping.remainingCount() + " dialogs=" + open.stream().filter(AlertDialog::isShowing).count() + " music=" + (youtube == null ? "off" : youtube.youtube().alive() + "/" + youtube.youtube().problem());
                 if (!now.equals(traced)) android.util.Log.i("EchoRebornTrace", now);
                 traced = now;
@@ -1004,6 +1056,8 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
                 settingsChanged();
             } catch (IllegalArgumentException ignored) { }
         }
+        if (intent.getBooleanExtra("autoBrightness", false)) brightness("auto", -1);
+        if (intent.hasExtra("sound")) { store.settings.sound = intent.getIntExtra("sound", 0); settingsChanged(); }
         String video = intent.getStringExtra("youtube");
         String player = intent.getStringExtra("player");
         if (player != null) YouTubePlayerView.standIn(player);

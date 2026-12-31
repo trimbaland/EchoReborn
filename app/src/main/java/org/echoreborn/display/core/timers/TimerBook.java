@@ -1,5 +1,6 @@
 package org.echoreborn.display.core.timers;
 
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -16,6 +17,11 @@ public final class TimerBook {
 
     private final List<NamedTimer> timers = new ArrayList<>();
     private int nextId = 1;
+    /** Where the display is; null means wherever the device says. */
+    private ZoneId zone;
+
+    public void setZone(ZoneId z) { zone = z; }
+    private ZoneId zone() { return zone == null ? ZoneId.systemDefault() : zone; }
 
     public List<NamedTimer> all() {
         return Collections.unmodifiableList(timers);
@@ -50,8 +56,8 @@ public final class TimerBook {
     public NamedTimer start(String name, long durationMs, long now) {
         if (durationMs <= 0) throw new IllegalArgumentException("duration must be positive");
         durationMs = Math.min(durationMs, MAX_DURATION_MS);
-        if (timers.size() >= MAX_TIMERS) removeOldestFinished();
-        if (timers.size() >= MAX_TIMERS) throw new IllegalStateException(MAX_TIMERS + " timers are already set. Cancel one first.");
+        if (single() >= MAX_TIMERS) removeOldestFinished();
+        if (single() >= MAX_TIMERS) throw new IllegalStateException(MAX_TIMERS + " timers are already set. Cancel one first.");
         String clean = cleanName(name);
         NamedTimer t = new NamedTimer(nextId++, uniqueName(clean), durationMs, now);
         timers.add(t);
@@ -63,8 +69,11 @@ public final class TimerBook {
     public NamedTimer remind(String text, long at, long now) {
         if (at <= now) throw new IllegalArgumentException("That time has already passed.");
         if (at - now > MAX_AHEAD_MS) throw new IllegalArgumentException("Reminders can be at most two weeks ahead.");
-        if (timers.size() >= MAX_TIMERS) removeOldestFinished();
-        if (timers.size() >= MAX_TIMERS) throw new IllegalStateException(MAX_TIMERS + " timers and reminders are already set. Cancel one first.");
+        if (single() >= MAX_TIMERS) removeOldestFinished();
+        if (single() >= MAX_TIMERS) throw new IllegalStateException(MAX_TIMERS + " timers and reminders are already set. Cancel one first.");
+        return reminder(text, at, now);
+    }
+    private NamedTimer reminder(String text, long at, long now) {
         String clean = text == null ? "" : text.trim().replaceAll("\\s+", " ");
         if (clean.length() > 80) clean = clean.substring(0, 79).trim() + "…";
         if (clean.isEmpty()) clean = "Reminder";
@@ -73,6 +82,22 @@ public final class TimerBook {
         timers.add(t);
         return t;
     }
+
+    /** Rings on these days of the week, first at the given time or as soon after it as one of the days comes round. */
+    public NamedTimer remind(String text, long at, long now, int days, int weeks) {
+        Repeat repeat = Repeat.at(days, weeks, at, zone());
+        long first = repeat.first(at, zone());
+        while (first <= now) first = repeat.after(first, zone());
+        if (at - now > MAX_AHEAD_MS) throw new IllegalArgumentException("Reminders can start at most two weeks ahead.");
+        if (repeating() >= MAX_TIMERS) throw new IllegalStateException(MAX_TIMERS + " repeating reminders are already set. Cancel one first.");
+        NamedTimer t = reminder(text, first, now);
+        t.repeat = repeat;
+        return t;
+    }
+
+    /** Repeating reminders stay for good, so they have twelve places of their own and leave the timers theirs. */
+    private int single() { int n = 0; for (NamedTimer t : timers) if (t.repeat == null && t.series == 0) n++; return n; }
+    private int repeating() { int n = 0; for (NamedTimer t : timers) if (t.repeat != null) n++; return n; }
 
     private void removeOldestFinished() {
         for (int i = 0; i < timers.size(); i++) {
@@ -181,9 +206,43 @@ public final class TimerBook {
 
     public boolean cancel(int id) {
         for (int i = 0; i < timers.size(); i++) {
-            if (timers.get(i).id == id) { timers.remove(i); return true; }
+            if (timers.get(i).id != id) continue;
+            // A repeating reminder takes with it one that was put off for ten minutes.
+            timers.removeIf(t -> t.id == id || t.series == id);
+            return true;
         }
         return false;
+    }
+
+    private boolean moved;
+    /** Whether a repeating reminder has a new time since this was last asked, so it needs saving even if nothing rings. */
+    public boolean takeMoved() { boolean m = moved; moved = false; return m; }
+
+    /** A repeating reminder missed by longer than this, because the display was off, waits for its next turn. */
+    static final long LATE_MS = 12 * 3600_000L;
+    /** Rings one turn of a repeating reminder and sets the next, so that ignoring today's cannot silence tomorrow's. */
+    private NamedTimer turn(NamedTimer t, long now) {
+        moved = true;
+        long due = t.endAtMs, next = t.repeat.after(due, zone());
+        // Off for years only if the clock was wrong; then the first day that suits will do.
+        if (now - next > 366L * 24 * 3600_000) { next = t.repeat.first(now, zone()); due = 0; }
+        while (next <= now) { due = next; next = t.repeat.after(due, zone()); }
+        t.durationMs = next - now; t.endAtMs = next;
+        if (now - due > LATE_MS) return null;
+        // One left ringing since last time is replaced, not joined.
+        timers.removeIf(x -> x.series == t.id);
+        NamedTimer ring = new NamedTimer(nextId++, t.name, 0, now);
+        ring.reminder = true; ring.series = t.id; ring.endAtMs = due; ring.state = NamedTimer.State.DONE;
+        timers.add(ring);
+        return ring;
+    }
+    /** Turns that were counted off while the clock was wrongly far ahead are given back. */
+    private void bringBack(NamedTimer t, long now) {
+        long most = MAX_AHEAD_MS + (t.repeat.weeks * 7L + 1) * 24 * 3600_000;
+        if (t.endAtMs - now <= most) return;
+        moved = true;
+        if (t.endAtMs - now > 366L * 24 * 3600_000) { t.endAtMs = t.repeat.first(now, zone()); if (t.endAtMs <= now) t.endAtMs = t.repeat.after(t.endAtMs, zone()); return; }
+        for (long before; (before = t.repeat.before(t.endAtMs, zone())) > now; ) t.endAtMs = before;
     }
 
     /**
@@ -193,7 +252,12 @@ public final class TimerBook {
      */
     public List<NamedTimer> completeDue(long now) {
         List<NamedTimer> done = new ArrayList<>();
-        for (NamedTimer t : timers) {
+        for (NamedTimer t : new ArrayList<>(timers)) {
+            if (t.repeat != null) {
+                bringBack(t, now);
+                if (t.endAtMs <= now) { NamedTimer ring = turn(t, now); if (ring != null) done.add(ring); }
+                continue;
+            }
             if (t.state == NamedTimer.State.RUNNING && t.endAtMs <= now) {
                 t.state = NamedTimer.State.DONE;
                 t.acknowledged = false;
