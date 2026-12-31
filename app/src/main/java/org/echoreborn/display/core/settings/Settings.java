@@ -23,6 +23,8 @@ public final class Settings {
     public int assistantModel = 2;
     /** Fixed display location; town/region only, never GPS. */
     public String homeTown = "";
+    /** Optional postcode or street that walking times start from. Sent to OpenStreetMap only. */
+    public String homeStreet = "";
     /** 0 low, 1 balanced, 2 high. User can reduce false activations. */
     public int wakeSensitivity=2;
     /** Idle clock pixel shift and backlight dimming. */
@@ -63,7 +65,7 @@ public final class Settings {
     public String encode() {
         return Codec.join("v1", clock.name(), language.name(), themeOverride,
                 themeStarts[0], themeStarts[1], themeStarts[2], themeStarts[3],
-                nightBrightness, idleReturnSeconds, assistantModel, homeTown, wakeSensitivity, displayCare, blankNight, brightnessAuto, manualBrightness, musicSource, welcomed, sound, microphone);
+                nightBrightness, idleReturnSeconds, assistantModel, homeTown, wakeSensitivity, displayCare, blankNight, brightnessAuto, manualBrightness, musicSource, welcomed, sound, microphone, homeStreet);
     }
 
     public static Settings decode(String data) {
@@ -101,6 +103,7 @@ public final class Settings {
         s.welcomed=f.size()<19||"true".equals(f.get(18));
         if(f.size()>=20){int n=Codec.parseInt(f.get(19),0);if(n>=0&&n<org.echoreborn.display.core.audio.SoundShape.COUNT)s.sound=n;}
         if(f.size()>=21){int n=Codec.parseInt(f.get(20),0);if(n>=0&&n<org.echoreborn.display.core.audio.MicRoute.COUNT)s.microphone=n;}
+        if(f.size()>=22)s.homeStreet=org.echoreborn.display.core.weather.LocalInfo.cleanTown(f.get(21));
         return s;
     }
 

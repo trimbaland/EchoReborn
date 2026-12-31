@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.9 — local knowledge (unreleased)
+**New**
+- **Ask Pepe about places near home**, in English or Spanish: "what time does Tesco close?", "is there a pharmacy nearby?", "¿cuánto se tarda andando a la estación?". He gives the usual opening hours and the walking time. They come from OpenStreetMap, free and with no key. Volunteers write it, so some places have no hours and holiday hours can differ; he says so instead of guessing.
+- **Settings → General → Walks start from** takes a postcode or street. Without one, walks are measured from the middle of town. It is sent to OpenStreetMap only, never to Gemini.
+- **Web search for the rest**: cinema times, today's hours, events, trains. Google does not allow this with a free Gemini key, so it only works once billing is turned on for the key. Pepe says so if it is refused. At most 40 questions a day, to stay within the 5,000 searches a month Google includes.
+
+Place lookups were tried against the real services. Web search has only been tested with made-up answers, and neither has been tried on the Echo or with real Gemini yet.
+
 ## 0.8.8 — the video in a frame of its own (unreleased)
 **Changed**
 - **The lyrics lead on the music screen.** The line being sung is larger and has the whole height. The video is smaller and sits in one card with the song, its heart, the buttons and the volume. Find music moved to the top.

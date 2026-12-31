@@ -71,4 +71,13 @@ public class HouseholdToolsTest {
         assertEquals(Json.a("uk", "spain"), Json.path(news, "parameters", "properties", "edition", "enum"));
         assertTrue(AssistantPrompt.build(0, java.util.TimeZone.getTimeZone("UTC")).contains("get_news"));
     }
+
+    @Test public void localQuestionsHaveToolsThatRunOffTheMainThread() {
+        for (String name : new String[]{"find_places", "search_web"}) {
+            assertTrue(tools.isLookup(name));
+            assertTrue(tools.declarations().stream().anyMatch(d -> name.equals(Json.path(d, "name"))));
+            assertTrue(AssistantPrompt.build(0, java.util.TimeZone.getTimeZone("UTC")).contains(name));
+            assertEquals("nothing is set up", false, tools.lookup(name, Json.o("what", "Tesco", "question", "x"), 0).get("ok"));
+        }
+    }
 }

@@ -166,3 +166,9 @@ Background: [LineageOS for the Echo Show 5, 2026.10.4](https://github.com/jxlarr
 - U4: Ask Pepe a question in both languages, in the quiet and over music: he understands as well as before.
 - U5: The microphone button on top, off for a minute and on again: Pepe hears at once, and the log ends on the chosen input.
 - U6: If it ever sounds scratchy, before restarting anything save: `adb shell dumpsys audio`, `adb shell dumpsys media.audio_flinger`, `adb logcat -d`, and as root `adb shell tinymix`. Then try, in this order, and note what cures it: turn Pepe off in Settings; stop the music for ten seconds; restart the Echo.
+
+## V. 0.8.9 local knowledge (all open until done on the Echo)
+- V1: Set Walks start from. Ask in both languages when three shops you know close, and how long the walk to two places you know takes. Compare with the doors and your own walk. Note the seconds from the question to the answer (goal under 6).
+- V2: Ask about a shop whose hours are not on the map, and about today when it is a holiday: Pepe says what he does not know.
+- V3: "What's on at the cinema tonight?" With a free key he explains that Google needs billing; with billing on, compare two film times with the cinema's own page.
+- V4: Weather, timers and music still answer as before.

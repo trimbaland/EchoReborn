@@ -224,7 +224,7 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
                 AssistantPrompt.build(startedAt, TimeZone.getDefault(),store.settings.homeTown),
                 new LiveSession.Voices(voiceFor(false), voiceFor(true), store.settings.speechLocales()),
                 store.spokeSpanish(ui.i18n().spanish),
-                new HouseholdTools(ui.household(),localInfo,store.settings.homeTown),
+                new HouseholdTools(ui.household(),localInfo,store.settings.homeTown).local(store.settings.homeStreet,testServer.isEmpty()?store.geminiKey():""),
                 new LiveSession.AudioOut() {
                     @Override public void play(byte[] pcm) {
                         if(current!=activation || pcm.length==0)return;

@@ -272,15 +272,15 @@ public class YouTubeScreensTest {
         tap("Music"); tap("Spotify");
         assertEquals(1, ui.settings.musicSource); assertEquals(saves + 1, host.settingsSaves);
         assertEquals(1, Settings.decode(ui.settings.encode()).musicSource);
-        assertEquals("settings saved by older versions", 0, Settings.decode(ui.settings.encode().replaceAll("(\t[^\t]*){4}$", "")).musicSource);
+        assertEquals("settings saved by older versions", 0, Settings.decode(ui.settings.encode().replaceAll("(\t[^\t]*){5}$", "")).musicSource);
     }
     @Test public void soundIsAChoiceInSettings() {
         ui.show(AppUi.Screen.SETTINGS); draw(); int saves = host.settingsSaves;
         tap("Music"); tap("Clearer");
         assertEquals(2, ui.settings.sound); assertEquals(saves + 1, host.settingsSaves);
         assertEquals(2, Settings.decode(ui.settings.encode()).sound);
-        assertEquals("settings saved by older versions", 0, Settings.decode(ui.settings.encode().replaceAll("(\t[^\t]*){2}$", "")).sound);
-        assertEquals("a value from a newer version", 0, Settings.decode(ui.settings.encode().replaceAll("\t[^\t]*\t[^\t]*$", "\t9\t0")).sound);
+        assertEquals("settings saved by older versions", 0, Settings.decode(ui.settings.encode().replaceAll("(\t[^\t]*){3}$", "")).sound);
+        assertEquals("a value from a newer version", 0, Settings.decode(ui.settings.encode().replaceAll("(\t[^\t]*){3}$", "\t9\t0\t")).sound);
     }
     @Test public void musicMakesRoomWhenPepeIsHalfHeard() {
         ui.halfHeard(); draw(); assertFalse("nothing to turn down", music.commands.contains("volume 15"));

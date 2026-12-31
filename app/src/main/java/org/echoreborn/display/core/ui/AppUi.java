@@ -1727,7 +1727,7 @@ public final class AppUi {
 
     // ---- settings
 
-    private static final int[] SETTING_ROWS = {5, 4, 3, 8};
+    private static final int[] SETTING_ROWS = {6, 4, 3, 8};
     private void drawSettings(Painter p, Palette c) {
         I18n t = i18n(); boolean es = t.spanish;
         float right = header(p, c, t.settings, null, Screen.CONTROLS);
@@ -1766,6 +1766,14 @@ public final class AppUi {
                             settings.homeTown=org.echoreborn.display.core.weather.LocalInfo.cleanTown(text);host.settingsChanged();host.requestRedraw();
                         }));
                 p.text(Draw.fit(p,settings.homeTown.isEmpty()?t.notSet:settings.homeTown,21,Painter.Weight.REGULAR,0,left-PAD-240),
+                        left-20,cy+8,21,Painter.Weight.REGULAR,c.muted,Painter.RIGHT,0);
+            });
+            y = settingRow(p,c,y,rowH,top,t.spanish?"Paseos desde":"Walks start from",cy->{
+                float left=pillRight(p,c,r,cy,t.spanish?"Editar":"Edit",null,PillStyle.OUTLINE,c.accent,()->host.requestText(
+                        t.spanish?"Tu calle o código postal":"Your postcode or street",t.spanish?"Para que Pepe calcule cuánto se tarda andando":"So Pepe can work out walking times",settings.homeStreet,text->{
+                            settings.homeStreet=org.echoreborn.display.core.weather.LocalInfo.cleanTown(text);host.settingsChanged();host.requestRedraw();
+                        }));
+                p.text(Draw.fit(p,settings.homeStreet.isEmpty()?(t.spanish?"Centro · © OpenStreetMap":"Town centre · © OpenStreetMap"):settings.homeStreet,21,Painter.Weight.REGULAR,0,left-PAD-240),
                         left-20,cy+8,21,Painter.Weight.REGULAR,c.muted,Painter.RIGHT,0);
             });
             int idleSel = 1;
