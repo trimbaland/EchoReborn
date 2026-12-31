@@ -251,6 +251,9 @@ public class YouTubeScreensTest {
         host.phone = new AppUi.PhonePage("http://192.168.1.9:40000/#0123456789AB.link", "192.168.1.9:40000", "0123-4567-89AB", "");
         ui.show(AppUi.Screen.SETTINGS); draw(); assertFalse(p.has("linked")); tap("Link a phone"); assertEquals(AppUi.Screen.PHONE, ui.screen()); assertTrue(p.has("Tap “Link this phone”")); assertTrue(p.has("straight here"));
         ui.show(AppUi.Screen.SETTINGS); host.linked = 2; draw(); tap("2 linked"); assertEquals(1, host.managed);
+        ui.onDown(300, 440); for (int y = 420; y > -2000; y -= 40) ui.onMove(300, y); ui.onUp(300, -2000); draw();
+        for (BoxPainter.Box b : p.boxes) if (b.what.startsWith("Echo Reborn · data")) { assertTrue("the last line can be read", b.b <= 480 && b.b - b.t > 10); return; }
+        fail("the last line cannot be reached");
     }
     @Test public void aRecipeFromAnotherRoomDoesNotInterruptTheCook() {
         String recipe = "ECHO RECIPE 1\nTitle: %s\nLanguage: en\nServes: 3\nIngredients:\n- 1 lemon\nSteps:\n1. Boil.\n2. Toss.\n3. Serve.";
@@ -309,15 +312,15 @@ public class YouTubeScreensTest {
         tap("Music"); tap("Spotify");
         assertEquals(1, ui.settings.musicSource); assertEquals(saves + 1, host.settingsSaves);
         assertEquals(1, Settings.decode(ui.settings.encode()).musicSource);
-        assertEquals("settings saved by older versions", 0, Settings.decode(ui.settings.encode().replaceAll("(\t[^\t]*){4}$", "")).musicSource);
+        assertEquals("settings saved by older versions", 0, Settings.decode(ui.settings.encode().replaceAll("(\t[^\t]*){5}$", "")).musicSource);
     }
     @Test public void soundIsAChoiceInSettings() {
         ui.show(AppUi.Screen.SETTINGS); draw(); int saves = host.settingsSaves;
         tap("Music"); tap("Clearer");
         assertEquals(2, ui.settings.sound); assertEquals(saves + 1, host.settingsSaves);
         assertEquals(2, Settings.decode(ui.settings.encode()).sound);
-        assertEquals("settings saved by older versions", 0, Settings.decode(ui.settings.encode().replaceAll("(\t[^\t]*){2}$", "")).sound);
-        assertEquals("a value from a newer version", 0, Settings.decode(ui.settings.encode().replaceAll("\t[^\t]*\t[^\t]*$", "\t9\t0")).sound);
+        assertEquals("settings saved by older versions", 0, Settings.decode(ui.settings.encode().replaceAll("(\t[^\t]*){3}$", "")).sound);
+        assertEquals("a value from a newer version", 0, Settings.decode(ui.settings.encode().replaceAll("(\t[^\t]*){3}$", "\t9\t0\t")).sound);
     }
     @Test public void musicMakesRoomWhenPepeIsHalfHeard() {
         ui.halfHeard(); draw(); assertFalse("nothing to turn down", music.commands.contains("volume 15"));
