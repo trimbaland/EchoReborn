@@ -3,4 +3,5 @@
     <string name="channel_timers">Temporizadores de cocina</string>
     <string name="times_up">¡Tiempo!</string>
     <string name="stop">Parar</string>
+    <string name="share_label">Pantalla de la cocina</string>
 </resources>

@@ -62,6 +62,9 @@ public class YouTubeScreensTest {
         float[] player = new float[4]; int setups; List<String> found = new ArrayList<>();
         @Override public void placePlayer(float l, float t, float r, float b) { player = new float[]{l, t, r, b}; }
         @Override public void setupYouTube() { setups++; }
+        int linked, managed;
+        @Override public int linkedPhones() { return linked; }
+        @Override public void managePhones() { managed++; }
     }
     static final class Voice implements VoicePort {
         LiveSession.State state = LiveSession.State.OFF;
@@ -84,7 +87,9 @@ public class YouTubeScreensTest {
                 @Override public void pause() { commands.add("pause"); }
                 @Override public void volume(int v) { commands.add("volume " + v); }
                 @Override public void close() { commands.add("close"); }
-            }, url -> url.contains("/search?") ? Json.o("items", Json.a(Json.o("id", Json.o("videoId", "aaaaaaaaaaa")), Json.o("id", Json.o("videoId", "bbbbbbbbbbb")))) : Json.o("items", Json.a(video("aaaaaaaaaaa", "Evening Light"), video("bbbbbbbbbbb", "Morning Coffee"))),
+            }, url -> url.contains("type=playlist") ? Json.o("items", Json.a(Json.o("id", Json.o("playlistId", "PL0123456789"), "snippet", Json.o("title", "Chill House Mix"))))
+                    : url.contains("/playlistItems?") ? Json.o("items", Json.a(Json.o("contentDetails", Json.o("videoId", "aaaaaaaaaaa")), Json.o("contentDetails", Json.o("videoId", "bbbbbbbbbbb"))))
+                    : url.contains("/search?") ? Json.o("items", Json.a(Json.o("id", Json.o("videoId", "aaaaaaaaaaa")), Json.o("id", Json.o("videoId", "bbbbbbbbbbb")))) : Json.o("items", Json.a(video("aaaaaaaaaaa", "Evening Light"), video("bbbbbbbbbbb", "Morning Coffee"))),
                     Runnable::run, Runnable::run, () -> host.now, () -> { }, "", s -> { });
             session.setKeyed(true);
         }
@@ -95,6 +100,7 @@ public class YouTubeScreensTest {
         @Override public boolean available() { return session.keyed(); }
         @Override public String appName() { return "YouTube"; }
         @Override public boolean playSong(String t, String a) { return session.playSong(t, a); }
+        @Override public boolean playMusic(String q, boolean named) { return session.playMix(q, named); }
         @Override public void play() { session.play(); }
         @Override public void pause() { session.pause(); }
         @Override public void next() { session.next(); }
@@ -103,7 +109,11 @@ public class YouTubeScreensTest {
         @Override public String lastRequest() { return session.lastRequest(); }
         @Override public TrackState track() { return session.track(); }
         @Override public void setLyricsVisible(boolean v) { wanted = v; }
+        boolean timed = true; int sung = -1;
         @Override public Lrc lyrics() { return Lrc.parse(words); }
+        @Override public boolean lyricsTimed() { return timed; }
+        @Override public boolean canSyncLyrics() { return true; }
+        @Override public void syncLyrics(int line) { sung = line; timed = true; }
         String last() { return commands.isEmpty() ? "" : commands.get(commands.size() - 1); }
     }
 
@@ -182,11 +192,103 @@ public class YouTubeScreensTest {
         assertTrue(p.has("Hey Pepe, play")); host.nextText = "evening"; tap("Search");
         assertTrue(p.has("Results for “evening”")); tap("Evening Light");
         assertEquals("load aaaaaaaaaaa", music.last()); music.session.onState(1); music.session.onTime(3, 220); draw();
-        assertPlayerClear("music"); assertTrue(host.player[2] - host.player[0] == 480 && host.player[3] - host.player[1] == 270);
+        assertPlayerClear("music"); assertEquals("no black bars", 16 / 9.0, (host.player[2] - host.player[0]) / (host.player[3] - host.player[1]), .01);
         assertTrue(p.has("First line of")); assertTrue(p.has("Demo Artist")); assertTrue(music.wanted);
         tap("Find music"); assertPlayerClear("choosing the next song"); assertTrue(p.has("Results for"));
         assertTrue("back returns to the video", ui.onBack()); draw(); assertTrue(p.has("Find music"));
         ui.show(AppUi.Screen.HOME); assertFalse("lyrics are only fetched where they show", music.wanted);
+    }
+    @Test public void aVideoOfAnotherLengthIsLinedUpByTappingALine() {
+        music.words = "[00:01.00]Alpha\n[00:09.00]Bravo\n[00:12.00]\n[00:15.00]Charlie"; music.timed = false;
+        playSomething(); ui.show(AppUi.Screen.MUSIC); music.session.onTime(3, 220); draw();
+        assertTrue(p.has("Tap the line you hear now")); assertPlayerClear("choosing a line");
+        tap("Bravo"); assertEquals(1, music.sung);
+        assertFalse(p.has("Tap the line you hear now")); assertTrue(p.has("Out of time?")); assertPlayerClear("lined up");
+    }
+    @Test public void wordsOutOfTimeCanBeCorrectedOrLeftAlone() {
+        music.words = "[00:01.00]Alpha\n[00:09.00]Bravo\n[00:15.00]Charlie";
+        playSomething(); ui.show(AppUi.Screen.MUSIC); music.session.onTime(10, 220); draw();
+        assertFalse(p.has("Alpha")); tap("Charlie"); assertEquals("the first tap only opens the list", -1, music.sung);
+        assertTrue(p.has("Alpha")); host.now += 31_000; draw(); assertFalse("closes by itself", p.has("Tap the line"));
+        tap("Out of time? Tap the words"); tap("Alpha"); assertEquals(0, music.sung);
+    }
+    private Map<String, Object> ask(String tool, Object... args) { return new org.echoreborn.display.core.assistant.HouseholdTools(ui.household()).execute(tool, Json.o(args)); }
+    @Test public void askingForASongFillsTheScreenWithIt() {
+        assertEquals(true, ask("play_song", "title", "Evening Light", "artist", "Demo Artist").get("ok")); draw();
+        assertEquals(AppUi.Screen.MUSIC, ui.screen());
+        // An advert can last longer than the time after which the clock comes back.
+        host.now += 80_000; music.session.onState(3); draw(); assertEquals(AppUi.Screen.MUSIC, ui.screen()); assertTrue(ui.nextRedrawDelay() >= 1000);
+        music.session.onState(1); music.session.onTime(3, 220); draw();
+        assertTrue(p.has("First line of")); assertTrue(music.wanted); assertPlayerClear("music");
+        host.now += 30 * 60_000L; music.session.onTime(4, 220); draw(); assertEquals("music keeps the screen", AppUi.Screen.MUSIC, ui.screen());
+        tap("Clock"); assertEquals(AppUi.Screen.HOME, ui.screen()); assertPlayerClear("clock"); assertEquals("no black bars", 16 / 9.0, (host.player[2] - host.player[0]) / (host.player[3] - host.player[1]), .01); assertTrue(p.has("Evening Light")); assertFalse(p.has("First line of"));
+        music.session.next(); music.session.onState(1); draw(); assertEquals("the next song leaves the clock alone", AppUi.Screen.HOME, ui.screen());
+        tap("Show the lyrics"); assertEquals(AppUi.Screen.MUSIC, ui.screen()); assertTrue(p.has("First line of"));
+        tap("13:36"); assertEquals("the time is a way back too", AppUi.Screen.HOME, ui.screen());
+    }
+    @Test public void aPlaylistIsSavedAndPlayedByVoice() {
+        assertEquals(false, ask("play_saved_playlist", "name", "chill house").get("ok")); assertEquals("nothing playing", false, ask("save_playlist", "name", "chill house").get("ok"));
+        ask("play_song", "title", "Evening Light", "artist", "Demo Artist"); assertEquals("a song is not a playlist", false, ask("save_playlist", "name", "chill house").get("ok"));
+        ask("play_music", "query", "chill house", "kind", "mix"); assertEquals("Chill house", ask("save_playlist", "name", "Chill house").get("saved_as"));
+        music.session.release(); ui.show(AppUi.Screen.HOME); music.commands.clear();
+        assertEquals("Chill house", ask("play_saved_playlist", "name", "my chill house playlist").get("playlist")); assertEquals(AppUi.Screen.MUSIC, ui.screen()); assertTrue(music.last().startsWith("load "));
+        assertEquals("the saved one, not a new search", "Chill house", ask("play_music", "query", "chill house", "kind", "mix").get("playlist"));
+        Map<String, Object> no = ask("play_saved_playlist", "name", "guitarra"); assertEquals(false, no.get("ok")); assertEquals("offers the real names", Json.a("Chill house"), no.get("saved"));
+        music.session.savePlaylist("PLaaaaaaaaaa", "Deep house", false); assertEquals("asks which", 2, Json.arr(ask("play_saved_playlist", "name", "house").get("saved")).size());
+        assertEquals("never deletes on a guess", false, ask("remove_saved_playlist", "name", "deep").get("ok")); assertEquals(true, ask("remove_saved_playlist", "name", "deep house").get("ok"));
+        assertEquals(Json.a("Chill house"), ask("list_saved_playlists").get("playlists"));
+    }
+    @Test public void aPlaylistIsSavedPlayedRenamedAndDeletedByTouch() {
+        ask("play_music", "query", "chill house", "kind", "mix"); music.session.onState(1); draw();
+        host.nextText = "Sunday"; tap("Save playlist"); assertPlayerClear("saved"); assertEquals("Sunday", music.session.playlists().get(0).name);
+        host.now += 10_000; draw(); assertFalse("already saved", p.has("Save playlist"));
+        tap("Find music"); tap("Playlists"); assertPlayerClear("playlists"); music.commands.clear(); tap("Sunday"); assertTrue(music.last().startsWith("load ")); assertTrue("shows the song", p.has("Find music"));
+        music.session.release(); ui.show(AppUi.Screen.MUSIC); draw(); ui.tap(960 - 48 - 26, 252); draw(); host.nextText = "Monday"; tap("Rename"); assertEquals("Monday", music.session.playlists().get(0).name);
+        ui.tap(960 - 48 - 26, 252); draw(); tap("Delete"); assertTrue(music.session.playlists().isEmpty()); assertTrue(p.has("save this playlist as"));
+        tap("Add a link"); assertEquals(AppUi.Screen.PHONE, ui.screen()); assertTrue(p.has("Paste the link"));
+    }
+    @Test public void phonesAreLinkedFromSettings() {
+        host.phone = new AppUi.PhonePage("http://192.168.1.9:40000/#0123456789AB.link", "192.168.1.9:40000", "0123-4567-89AB", "");
+        ui.show(AppUi.Screen.SETTINGS); draw(); assertFalse(p.has("linked")); tap("Link a phone"); assertEquals(AppUi.Screen.PHONE, ui.screen()); assertTrue(p.has("Tap “Link this phone”")); assertTrue(p.has("straight here"));
+        ui.show(AppUi.Screen.SETTINGS); host.linked = 2; draw(); tap("2 linked"); assertEquals(1, host.managed);
+        ui.onDown(300, 440); for (int y = 420; y > -2000; y -= 40) ui.onMove(300, y); ui.onUp(300, -2000); draw();
+        for (BoxPainter.Box b : p.boxes) if (b.what.startsWith("Echo Reborn · data")) { assertTrue("the last line can be read", b.b <= 480 && b.b - b.t > 10); return; }
+        fail("the last line cannot be reached");
+    }
+    @Test public void aRecipeFromAnotherRoomDoesNotInterruptTheCook() {
+        String recipe = "ECHO RECIPE 1\nTitle: %s\nLanguage: en\nServes: 3\nIngredients:\n- 1 lemon\nSteps:\n1. Boil.\n2. Toss.\n3. Serve.";
+        assertTrue(ui.deliverRecipe(org.echoreborn.display.core.recipe.Recipe.parse(String.format(recipe, "Lemon pasta")))); assertEquals(AppUi.Screen.RECIPE, ui.screen()); ui.recipeAction("next");
+        assertFalse(ui.deliverRecipe(org.echoreborn.display.core.recipe.Recipe.parse(String.format(recipe, "Soup")))); draw(); assertTrue(p.has("Soup")); assertTrue("still on the pasta", p.has("Toss")); assertNotNull(ui.recipes().find("Soup"));
+    }
+    @Test public void theClockCanPauseTheSong() {
+        playSomething(); ui.show(AppUi.Screen.HOME); draw(); ui.tap(880, 318); assertEquals("pause", music.last()); draw(); ui.tap(880, 318); assertEquals("play", music.last());
+        assertEquals(AppUi.Screen.HOME, ui.screen());
+    }
+    @Test public void screensCanBeAskedForAloud() {
+        playSomething(); assertEquals(true, ask("show_screen", "screen", "music").get("ok")); draw(); assertTrue(p.has("First line of"));
+        assertEquals(true, ask("show_screen", "screen", "clock").get("ok")); assertEquals(AppUi.Screen.HOME, ui.screen());
+        assertEquals(false, ask("show_screen", "screen", "garden").get("ok"));
+        ask("control_music", "action", "pause"); ask("control_music", "action", "next"); assertEquals("only asking for music brings it up", AppUi.Screen.HOME, ui.screen());
+        ask("control_music", "action", "play"); assertEquals(AppUi.Screen.MUSIC, ui.screen());
+    }
+    @Test public void aRecipeKeepsTheScreenWhenMusicIsAskedFor() {
+        ui.importRecipe(org.echoreborn.display.core.recipe.Recipe.parse("ECHO RECIPE 1\nTitle: Lemon pasta\nLanguage: en\nServes: 3\nIngredients:\n- 1 lemon\nSteps:\n1. Boil.\n2. Toss."));
+        ask("play_song", "title", "Evening Light", "artist", "Demo Artist"); draw();
+        assertEquals(AppUi.Screen.RECIPE, ui.screen()); assertPlayerClear("beside the recipe");
+    }
+    @Test public void aTimerStaysInViewOverTheMusic() {
+        ui.timers.start("Pasta", 12 * 60_000L, host.now); playSomething(); ui.show(AppUi.Screen.MUSIC); draw();
+        assertTrue(p.has("Pasta")); assertTrue(ui.nextRedrawDelay() <= 1010); assertPlayerClear("music with a timer");
+        tap("Pasta"); assertEquals(AppUi.Screen.TIMERS, ui.screen());
+    }
+    @Test public void aSongThatCannotBeFoundSaysSoThenTheClockReturns() {
+        assertEquals(true, ask("play_song", "title", "Nothing like it", "artist", "Nobody").get("ok")); draw();
+        assertTrue(p.texts.toString(), p.has("Couldn't find that song")); host.now += 61_000; draw(); assertEquals(AppUi.Screen.HOME, ui.screen());
+    }
+    @Test public void wordsChangeOnTheirBeat() {
+        music.words = "[00:01.00]Alpha\n[00:09.00]Bravo";
+        playSomething(); ui.show(AppUi.Screen.MUSIC); music.session.onTime(8.8, 220); draw();
+        assertEquals(210, ui.nextRedrawDelay());
     }
     @Test public void aLongPauseFreesThePlayerAndTheSongCanCarryOn() {
         playSomething(); ui.show(AppUi.Screen.MUSIC); music.session.onTime(42, 220); music.pause(); draw(); assertPlayerClear("paused");
@@ -210,6 +312,22 @@ public class YouTubeScreensTest {
         tap("Music"); tap("Spotify");
         assertEquals(1, ui.settings.musicSource); assertEquals(saves + 1, host.settingsSaves);
         assertEquals(1, Settings.decode(ui.settings.encode()).musicSource);
-        assertEquals("settings saved by older versions", 0, Settings.decode(ui.settings.encode().replaceAll("(\t[^\t]*){2}$", "")).musicSource);
+        assertEquals("settings saved by older versions", 0, Settings.decode(ui.settings.encode().replaceAll("(\t[^\t]*){5}$", "")).musicSource);
+    }
+    @Test public void soundIsAChoiceInSettings() {
+        ui.show(AppUi.Screen.SETTINGS); draw(); int saves = host.settingsSaves;
+        tap("Music"); tap("Clearer");
+        assertEquals(2, ui.settings.sound); assertEquals(saves + 1, host.settingsSaves);
+        assertEquals(2, Settings.decode(ui.settings.encode()).sound);
+        assertEquals("settings saved by older versions", 0, Settings.decode(ui.settings.encode().replaceAll("(\t[^\t]*){3}$", "")).sound);
+        assertEquals("a value from a newer version", 0, Settings.decode(ui.settings.encode().replaceAll("(\t[^\t]*){3}$", "\t9\t0\t")).sound);
+    }
+    @Test public void musicMakesRoomWhenPepeIsHalfHeard() {
+        ui.halfHeard(); draw(); assertFalse("nothing to turn down", music.commands.contains("volume 15"));
+        playSomething(); draw(); ui.halfHeard(); draw();
+        assertEquals("volume 15", music.last()); assertTrue(ui.nextRedrawDelay() <= 4010);
+        host.now += 4_010; draw(); assertEquals("volume 100", music.last());
+        ui.halfHeard(); draw(); assertEquals("a song that sounds like it is not turned down again and again", "volume 100", music.last());
+        ui.wakeWord(); host.now += 100; ui.halfHeard(); draw(); assertEquals("volume 15", music.last());
     }
 }

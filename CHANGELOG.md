@@ -1,5 +1,107 @@
 # Changelog
 
+## 0.9.1 — a softer alarm (unreleased)
+**Changed**
+- **Timers and reminders ring with a few seconds of gentle flamenco guitar** instead of the shrill beeps. The notes are lower and die away by themselves. The first round plays at 40%, the second at 70% and the third, after about 14 seconds, at full strength, so that it still carries.
+- The tune is original and the app makes the guitar sound itself, so there is no recording to license. Each round has as much rest as tune, for "Hey Pepe" to be heard in. With synthetic voices it was heard slightly less often than over the old beeps at full strength, too small a difference to be sure of (see TESTING). The tune never set the wake word off.
+
+Not heard on the Echo's own speaker yet. See DAY-ONE-ACCEPTANCE R5 and R6.
+
+## 0.9.0 — your own playlists (unreleased)
+**New**
+- **Save a playlist and ask for it by name.** While a style or playlist plays, say "Hey Pepe, save this playlist as acoustic Spanish", or tap Save playlist. Then "play my acoustic Spanish playlist" or "pon mi lista de…" plays that one every time, shuffled, without using a daily search. Pepe matches names across both languages, and asks when two could fit.
+- **Add one found on a phone.** Music → Playlists → Add a link shows a code to scan; paste the link from YouTube's Share button and name it. It must be public or unlisted. Private playlists and the mixes YouTube makes for one account are refused with the reason.
+- **Share straight from YouTube on an Android phone.** Link the phone once: Settings → Share from your phone → Link a phone. After that, Share in YouTube → Kitchen display → Save, with nothing open on the Echo but the app and no code. The name is suggested from the playlist's title. A single song can be shared too: play it now, or add it to favourites. Recipes and shopping can be shared the same way; a recipe somebody is cooking from is not replaced. Needs Echo Reborn on the phone too. Up to eight phones, each unlinked separately; a linked phone can never send keys or logins.
+- **Music → Playlists** lists them, to play, rename or delete. Up to 50.
+- From a long playlist, each play picks 50 songs out of the first 200. Songs added on YouTube later are included.
+
+Only the household's name for a playlist and its YouTube id are stored. If YouTube removes a playlist, the display says so. Checked with unit tests and drawn previews; not on the Echo yet.
+## 0.8.9 — local knowledge (unreleased)
+**New**
+- **Ask Pepe about places near home or in another town**, in English or Spanish: "what time does Tesco close?", "is there a pharmacy nearby?", "¿cuánto se tarda andando a la estación?". He gives the usual opening hours and the walking time. They come from OpenStreetMap, free and with no key. Volunteers write it, so some places have no hours and holiday hours can differ; he says so instead of guessing.
+- **Settings → General → Walks start from** takes a postcode or street. Without one, walks are measured from the middle of town. It is sent to OpenStreetMap only, never to Gemini.
+- **Web search for the rest**: cinema times, today's hours, events, trains. Google does not allow this with a free Gemini key, so it only works once billing is turned on for the key. Pepe says so if it is refused. At most 40 questions a day, to stay within the 5,000 searches a month Google includes.
+
+Place lookups were tried against the real services. Web search has only been tested with made-up answers, and neither has been tried on the Echo or with real Gemini yet.
+
+## 0.8.8 — the video in a frame of its own (unreleased)
+**Changed**
+- **The lyrics lead on the music screen.** The line being sung is larger and has the whole height. The video is smaller and sits in one card with the song, its heart, the buttons and the volume. Find music moved to the top.
+- **On the clock, the video and its bar are one card.**
+- On both screens the video now has YouTube's own 16:9 shape, so there are no black bars at the sides on the clock. The frame goes around it, never over it, as YouTube requires. Beside a recipe and the other screens it is still a square.
+
+Checked with unit tests and drawn previews; not on the Echo yet.
+
+## 0.8.7 — music that is not spoiled by listening (unreleased)
+**Fixed**
+- **Thin, quiet or scratchy music while Pepe listens.** The app opened the microphone as if for a phone call. On this Echo's Android, that is reported to move everything playing onto the audio driver's call path: quieter, without bass and warbling, for as long as the microphone is open, which with the wake word on is always. The microphone now opens the way voice assistants do. If that input delivers only silence, another is tried by itself. **Settings → Pepe → Set up → Microphone input** has Standard, Plain and Call (the old way).
+- **A new song could start at the turned-down volume.** YouTube's player can remember its last volume, including the 15% used while Pepe talks. Every video is now told its volume when it starts.
+
+**New**
+- **"Hey Pepe" over music.** When it is half heard, the music goes quiet for four seconds so that saying it again works. If nobody does, the next time waits longer. Very loud music can still drown it out.
+
+The cause comes from another project's findings on the same model, not from measurements on this Echo. See DAY-ONE-ACCEPTANCE section U.
+
+## 0.8.6 — music takes over the screen (unreleased)
+**Changed**
+- **Asking Pepe for music brings it up**, video on the left and the words, larger than before, on the right. It stays until somebody leaves it, adverts included. If the song cannot be found, the screen says so and the clock comes back after a minute. Later songs leave the screen alone. While cooking from a recipe, the recipe stays and the player sits beside it.
+- **One tap back to the clock**: the Clock button at the top left, or the time itself at the top right. A running timer shows between them. "Hey Pepe, show me the clock" and "show the lyrics" work too.
+- **On the clock, a bar under the video** shows the song, opens the lyrics and pauses. The video itself stays because YouTube only lets its player run while it can be seen.
+
+Checked with unit tests and drawn previews; not on the Echo yet.
+
+## 0.8.5 — news headlines (unreleased)
+**New**
+- **Ask Pepe for the news**, in English or Spanish: "what's in the news?", "dime las noticias". He gives the four most important stories, a sentence each. English gets the UK's front pages (BBC News and Sky News), Spanish gets Spain's (El País and El Mundo). Either country can be asked for in either language, such as "what's the news in Spain?". Ask for more on a story and he uses the newsroom's own summary.
+- The feeds are free and need no key or account. They are read only when somebody asks, and kept for five minutes. If one newsroom cannot be reached the other is used; if neither can, he says so instead of guessing.
+
+Changed: a spoken answer can now be up to 87 seconds long before it is cut off (was 43), because headlines take longer to say.
+
+## 0.8.4 — night follows the lights in the room (unreleased)
+**Changed**
+- **Night is readable with the lights on.** Until now night began at 22:00 whatever the room was like: dark brown letters on black, and a backlight cut in half again after five minutes. The light sensor now decides. With the lights on, night has bright letters and at least 45% brightness (30% once idle). With them off, it goes down to the Night brightness chosen in Settings. Lights on counts at once, lights off after about four seconds.
+- The dark version has lighter letters than before too, and no longer halves an already low brightness.
+- A black night screen (Settings → Night screen → Blank) comes back when the lights are on.
+- If there is no light sensor, or it has never shown any light, night stays readable instead of going dark.
+- Devices → Other options → Check this Echo shows what the sensor reads.
+
+Fixed: Android reports light only when it changes, and the app moved less than half way to each new reading, so switching the lights off or on could leave the brightness stuck in between.
+
+Checked with unit tests and an emulator with a simulated sensor. The levels that count as on (8 lux) and off (3 lux) are estimates until read on the Echo.
+
+## 0.8.3 — a voice for each language (unreleased)
+**Changed**
+- **Pepe is a well-spoken British man in English and a man from Spain in Spanish**, whatever language the display is in. One Gemini connection has one voice and accent, so Spanish asked of an English-language display was spoken by a voice set up for English. He now reconnects with the other voice before a word is heard, and repeats the question to it; nothing is carried out twice.
+- The voices come from Google's catalogue of British and Spanish men, instead of Charon. They are chosen once and kept. **Settings → Pepe → Voices** offers up to twelve of each.
+- The Gemini model is now 4 Live, which these voices need. Displays on 3.8 Live move to it once; it can be changed back. If Google refuses a voice, accent or the model, Pepe carries on with a plainer one.
+
+Checked against a stand-in for Gemini. The voices themselves have not been heard yet.
+
+## 0.8.2 — easier to read, and set-up that gets out of the way (unreleased)
+**Changed**
+- **Easier to read from across the kitchen.** A timer on its own fills the space beside the clock, and timers there have a bar showing how far along they are (not while a video is beside them). The five buttons, Pepe's answers, recipe steps, the line being sung and the forecast are larger. Today's high and low are on the clock.
+- **Volume and brightness slide**, or go straight to where they are tapped.
+- The Kitchen screen shows five things to buy instead of four, and buttons show more clearly when they are pressed.
+- **Set-up gets out of the way.** After sending the YouTube key, Tapo or Smart Life from a phone, the code on the screen makes way for Music or Devices by itself. It used to stay for up to ten minutes.
+
+Fixed: the hours on the forecast now follow the 12 or 24 hour setting.
+
+Checked with unit tests and drawn previews; not on the Echo yet.
+
+## 0.8.1 — a choice of sound (unreleased)
+**New**
+- **Settings → Music → Sound: Original, Fuller or Clearer.** Fuller adds warmth and a little sparkle; Clearer thins the muddy middle and brings voices forward. Both take out the deepest notes, which this speaker cannot play, raise things less when the volume is high, and hold the loudest moments just short of crackling. They work through Android's own audio effects on everything the display plays, alarms and Pepe included, so YouTube's player itself is untouched. Original, the default, adds nothing. If the device refuses, the setting says so.
+
+The curves come from the speaker's size and published reviews, not from measuring or hearing an Echo.
+
+## 0.8.0 — reminders that repeat, and favourites (unreleased)
+**New**
+- **Reminders that repeat.** "Every Tuesday at 8, put the bins out", "wake me at 7 on weekdays", every other week up to every four, by voice; every day, Monday to Friday, weekends or one day a week from Timers → New → At a time. They keep their time when the clocks change. Ignoring one never silences the next, and one missed by more than 12 hours, with the display off, waits for its next turn. They have twelve places of their own.
+- **Favourites.** A heart beside the song that is playing and on every row of search results and recent songs. "Play my favourites" shuffles them, "add this to my favourites" keeps the song that is playing. Up to 200. Their details are checked with YouTube weekly, as its terms require; this uses no searches.
+- "Next day" when setting a reminder by touch, instead of tapping "+1 h" twenty-four times.
+
+Not possible yet: monthly reminders, or favourites with Spotify as the music source.
+
 ## 0.7.0 — everyday use (unreleased)
 **New**
 - **Live radio.** Free, no key or account, sound only. "Play Radio 2", "pon Los 40", or Music → Live radio, with buttons for the twelve best-known Spanish stations and six British ones. Stations played are remembered and work without the directory. A dropped station is retried for 15 minutes; alarms silence it and Pepe turns it down. A song replaces the radio and the other way round, so only one uses memory.
@@ -11,7 +113,10 @@
 - **Shopping list to go.** A code puts the list into WhatsApp or plain text on a phone.
 - Lights off (never plugs), when each long timer will be ready, and an idea of what to say each time Pepe listens.
 
+- **Lyrics in time with the video.** A music video longer or shorter than the album version now gets timed words too: tap the line you hear and the rest follow. It is remembered for that video, and the same tap corrects any song that runs early or late. Guests, remasters, "The" and duplicate entries no longer stop a match, lines change as they are sung rather than up to half a second later, and a second video of the same song no longer keeps the first one's timing.
+
 **Changed**
+- Pepe asks Gemini for British speech (`en-GB`), or Castilian (`es-ES`) when the display is in Spanish, instead of falling back to American; the accent now leads the instructions. Gemini 4 Live can be chosen in Settings. Not yet heard with a real key.
 - Settings are in four tabs.
 - The test hooks behind the emulator checks no longer work on a real device. Until now another app on the same device could have used them to change settings, clear the lists, or listen through Pepe by posing as Gemini.
 - The one-recipe-only, unencrypted phone page of earlier versions is gone.

@@ -40,7 +40,7 @@ public final class YouTubeSession {
     /** Fetches and parses one API address with the household's key. */
     public interface Api { Object get(String url) throws Exception; }
 
-    public enum Problem { NONE, NO_KEY, SEARCHING, NOT_FOUND, LIMIT, OFFLINE, KEY, BLOCKED, STUCK, TAP_PLAY }
+    public enum Problem { NONE, NO_KEY, SEARCHING, NOT_FOUND, LIMIT, OFFLINE, KEY, BLOCKED, STUCK, TAP_PLAY, NO_LIST }
 
     static final long PAUSED_KEEP_MS = 10 * 60_000, STUCK_MS = 25_000, ADVERT_MS = 90_000, END_MS = 3_000;
     private static final int RECENT = 24;
@@ -82,7 +82,201 @@ public final class YouTubeSession {
 
     // ------------------------------------------------------------ what the interface shows
 
-    public void setKeyed(boolean value) { keyed = value; if (value && (problem == Problem.NO_KEY || problem == Problem.KEY)) problem = Problem.NONE; changed.run(); }
+    public void setKeyed(boolean value) { keyed = value; if (value && (problem == Problem.NO_KEY || problem == Problem.KEY)) problem = Problem.NONE; changed.run(); if (value) checkFavourites(); }
+    // ------------------------------------------------------------ favourites
+
+    private static final int FAVOURITES = 200;
+    /** Google's details may be kept for 30 days, so they are asked for again well before that. */
+    private static final long CHECK_AGAIN_MS = 7L * 24 * 3600_000;
+    private static final class Favourite {
+        final String id; YouTube.Song song; long at;
+        Favourite(String id, YouTube.Song song, long at) { this.id = id; this.song = song; this.at = at; }
+    }
+    /** Newest first. The song is null while its details are too old to show or YouTube no longer has it here. */
+    private final List<Favourite> favourites = new ArrayList<>();
+    private Consumer<String> saveFavourites = x -> { };
+    private boolean checking;
+
+    /** Loads what was kept before. Call once, before the key is set. */
+    public void restoreFavourites(String saved, Consumer<String> save) {
+        saveFavourites = save; favourites.clear();
+        for (Object[] f : YouTube.decodeFavourites(saved, clock.getAsLong())) favourites.add(new Favourite((String) f[0], (YouTube.Song) f[1], (Long) f[2]));
+    }
+    private void keepFavourites() {
+        List<Object[]> out = new ArrayList<>();
+        for (Favourite f : favourites) out.add(new Object[]{f.id, f.song, f.at});
+        saveFavourites.accept(YouTube.encodeFavourites(out));
+    }
+    public List<YouTube.Song> favourites() { List<YouTube.Song> out = new ArrayList<>(); for (Favourite f : favourites) if (f.song != null) out.add(f.song); return out; }
+    /** Including any that cannot be shown at the moment. */
+    public int favouriteCount() { return favourites.size(); }
+    private Favourite favourite(String id) { for (Favourite f : favourites) if (f.id.equals(id)) return f; return null; }
+    public boolean isFavourite(YouTube.Song s) { return s != null && favourite(s.id) != null; }
+    /** The song in the player, or null when there is none worth keeping. */
+    public YouTube.Song favouritable() { YouTube.Song s = alive() ? current() : null; return s == null || s.id.equals(testing) ? null : s; }
+    /** False only when there is no room for another. */
+    public boolean setFavourite(YouTube.Song s, boolean on) {
+        Favourite f = favourite(s.id);
+        if (on == (f != null)) return true;
+        if (on && favourites.size() >= FAVOURITES) return false;
+        // A song from the recent list may have been looked up weeks ago, so each new one is due to be checked next time.
+        if (on) favourites.add(0, new Favourite(s.id, s, clock.getAsLong() - CHECK_AGAIN_MS - 1));
+        else favourites.remove(f);
+        keepFavourites(); changed.run();
+        return true;
+    }
+    /** Asks YouTube again about favourites last checked over a week ago. Uses no searches. */
+    public void checkFavourites() { checkFavourites(() -> { }); }
+    private void checkFavourites(Runnable then) {
+        final List<String> old = new ArrayList<>();
+        for (Favourite f : favourites) if (clock.getAsLong() - f.at > CHECK_AGAIN_MS || f.at > clock.getAsLong() + 86_400_000L) old.add(f.id);
+        if (old.isEmpty() || !keyed || checking || disposed) { then.run(); return; }
+        checking = true;
+        io.execute(() -> {
+            final Map<String, YouTube.Song> found = new HashMap<>(); final Set<String> asked = new HashSet<>();
+            try {
+                for (int i = 0; i < old.size(); i += 50) {
+                    List<String> some = old.subList(i, Math.min(old.size(), i + 50));
+                    for (YouTube.Song s : details(some)) found.put(s.id, s);
+                    asked.addAll(some);
+                }
+            } catch (Exception e) { /* what was learned so far still counts; the rest is asked about next time */ }
+            main.execute(() -> {
+                checking = false;
+                if (disposed) return;
+                for (Favourite f : favourites) if (asked.contains(f.id)) { f.song = found.get(f.id); f.at = clock.getAsLong(); }
+                if (!asked.isEmpty()) keepFavourites();
+                then.run(); changed.run();
+            });
+        });
+    }
+    /** All of them, in a new order each time. False if there is nothing to play. */
+    public boolean playFavourites() {
+        if (disposed || favourites.isEmpty()) return false;
+        List<YouTube.Song> songs = favourites();
+        if (!songs.isEmpty()) { Collections.shuffle(songs); ++work; begin(songs, 0, Collections.emptyList(), ""); checkFavourites(); return true; }
+        // Every one is waiting to be looked up again, after a month switched off.
+        if (!ready()) return false;
+        final int job = start();
+        checkFavourites(() -> finish(job, () -> { if (favourites().isEmpty()) fail(Problem.OFFLINE); else playFavourites(); }));
+        return true;
+    }
+    /** This one, then the rest in the order shown. */
+    public void playFavourite(YouTube.Song s) {
+        List<YouTube.Song> songs = favourites();
+        for (int i = 0; i < songs.size(); i++) if (!disposed && songs.get(i).id.equals(s.id)) { ++work; begin(songs, i, Collections.emptyList(), ""); return; }
+    }
+    /** "my favourites", "our favourite songs", "mis canciones favoritas"; not a song called Favourite. */
+    public static boolean meansFavourites(String words) {
+        return LyricsMatcher.normalized(words).matches("(?:(?:play|pon|ponme|put on) )?(?:(?:my|our|the|mis|nuestras|nuestros|las|los) )?(?:favou?rites|favou?rite (?:songs|music|tunes)|favorit[ao]s|(?:canciones|temas|musica) favorit[ao]s?)(?: (?:songs|playlist|canciones))?");
+    }
+
+    // ------------------------------------------------------------ saved playlists
+
+    /** A YouTube playlist under the name the household gave it. */
+    public static final class Playlist {
+        public final String id, name;
+        Playlist(String id, String name) { this.id = id; this.name = name; }
+    }
+    public enum Kept { SAVED, NAME_TAKEN, BAD_NAME, FULL }
+    private static final int PLAYLISTS = 50, NAME_LENGTH = 40, LIST_PAGES = 4;
+    /** Newest first. */
+    private final List<Playlist> playlists = new ArrayList<>();
+    private Consumer<String> savePlaylists = x -> { };
+    /** The YouTube playlist the queue came from, or "". */
+    private String listId = "";
+
+    public void restorePlaylists(String saved, Consumer<String> save) { savePlaylists = save; playlists.clear(); playlists.addAll(YouTube.decodePlaylists(saved)); }
+    public List<Playlist> playlists() { return new ArrayList<>(playlists); }
+    /** The playlist now in the player, whether or not it is saved, or "" for single songs and favourites. */
+    public String playingList() { return current() == null ? "" : listId; }
+    /** The saved playlist with this id, or null. */
+    public Playlist saved(String id) { for (Playlist p : playlists) if (p.id.equals(id)) return p; return null; }
+    /** Saves a playlist, or gives a saved one another name. A name in use passes to this one only if replace is set. */
+    public Kept savePlaylist(String id, String name, boolean replace) {
+        String tidy = name == null ? "" : name.replaceAll("[\\p{Cntrl}\\s]+", " ").trim();
+        if (tidy.length() > NAME_LENGTH) tidy = tidy.substring(0, NAME_LENGTH).trim();
+        if (!YouTube.playlistId(id) || nameKey(tidy).isEmpty() || meansFavourites(tidy)) return Kept.BAD_NAME;
+        Playlist holder = named(tidy), old = saved(id);
+        if (holder != null && holder != old && !replace) return Kept.NAME_TAKEN;
+        if (old == null && (holder == null || holder == old) && playlists.size() >= PLAYLISTS) return Kept.FULL;
+        Playlist now = new Playlist(id, tidy);
+        if (old != null) playlists.set(playlists.indexOf(old), now); else playlists.add(0, now);
+        if (holder != null && holder != old) playlists.remove(holder);
+        savePlaylists.accept(YouTube.encodePlaylists(playlists)); changed.run();
+        return Kept.SAVED;
+    }
+    public void removePlaylist(Playlist p) { if (playlists.remove(p)) { savePlaylists.accept(YouTube.encodePlaylists(playlists)); changed.run(); } }
+
+    private static final Set<String> NAME_NOISE = new HashSet<>(Arrays.asList("my", "our", "the", "a", "playlist", "playlists", "list", "mix", "music", "songs",
+            "mi", "mis", "nuestra", "la", "el", "de", "del", "una", "lista", "listas", "musica", "canciones"));
+    /** The words that tell one name from another; "my Chill House playlist" and "la lista de chill house" are the same. */
+    private static Set<String> nameKey(String name) {
+        Set<String> all = new HashSet<>(Arrays.asList(LyricsMatcher.normalized(name).split(" "))), key = new HashSet<>(all);
+        all.remove(""); key.remove(""); key.removeAll(NAME_NOISE);
+        return key.isEmpty() ? all : key;
+    }
+    /** The saved playlist of exactly this name, give or take "my", "playlist" and accents, or null. */
+    public Playlist named(String words) {
+        Set<String> key = nameKey(words);
+        if (!key.isEmpty()) for (Playlist p : playlists) if (nameKey(p.name).equals(key)) return p;
+        return null;
+    }
+    /** The one of that name, or every one it might be: "chill" finds "Chill house". */
+    public List<Playlist> matching(String words) {
+        Playlist exact = named(words);
+        if (exact != null) return Collections.singletonList(exact);
+        List<Playlist> out = new ArrayList<>(); Set<String> key = nameKey(words);
+        if (!key.isEmpty()) for (Playlist p : playlists) { Set<String> k = nameKey(p.name); if (k.containsAll(key) || key.containsAll(k)) out.add(p); }
+        return out;
+    }
+    /** Up to fifty of its songs, in a new order each time. Uses no searches. */
+    public boolean playPlaylist(Playlist p) {
+        if (p == null || !ready()) return false;
+        lastRequest = p.name;
+        final int job = start();
+        io.execute(() -> {
+            try {
+                List<String> ids = listed(p.id, LIST_PAGES);
+                Collections.shuffle(ids);
+                List<YouTube.Song> songs = new ArrayList<>();
+                // One lookup is nearly always enough; more only when most of them cannot be played here.
+                for (int i = 0; i < ids.size() && songs.size() < 5; i += 50) songs.addAll(longEnough(details(ids.subList(i, Math.min(ids.size(), i + 50)))));
+                finish(job, () -> { if (songs.isEmpty()) fail(Problem.NO_LIST); else beginList(songs, p.id); });
+            } catch (Exception e) { finish(job, () -> fail(explain(e))); }
+        });
+        return true;
+    }
+    private List<String> listed(String id, int pages) throws Exception {
+        Set<String> ids = new java.util.LinkedHashSet<>(); String page = "";
+        for (int i = 0; i < pages; i++) {
+            Object reply = api.get(YouTube.playlistItems(id, page));
+            ids.addAll(YouTube.videoIds(reply)); page = YouTube.nextPage(reply);
+            if (page.isEmpty()) break;
+        }
+        return new ArrayList<>(ids);
+    }
+    private static List<YouTube.Song> longEnough(List<YouTube.Song> songs) { songs.removeIf(s -> s.durationMs < 45_000); return songs; }
+    /** A short name to offer for a playlist, from YouTube's title, or "". Waits for the answer: not for the main thread. */
+    public String suggestName(String id) {
+        try {
+            List<Object> items = org.echoreborn.display.core.util.Json.arr(org.echoreborn.display.core.util.Json.path(api.get(YouTube.playlistDetails(id)), "items"));
+            return items == null || items.isEmpty() ? "" : YouTube.shortName(org.echoreborn.display.core.util.Json.str(org.echoreborn.display.core.util.Json.path(items.get(0), "snippet", "title")));
+        } catch (Exception e) { return ""; }
+    }
+    /** A song looked up by its id, or null and why not. */
+    public static final class Found { public final YouTube.Song song; public final Problem problem; Found(YouTube.Song song, Problem problem) { this.song = song; this.problem = problem; } }
+    /** Waits for the answer: not for the main thread. Uses no searches. */
+    public Found lookUp(String id) {
+        try { List<YouTube.Song> s = details(Collections.singletonList(id)); return s.isEmpty() ? new Found(null, Problem.BLOCKED) : new Found(s.get(0), Problem.NONE); }
+        catch (Exception e) { return new Found(null, explain(e)); }
+    }
+    /** Asks YouTube whether this playlist can be played here. NONE if so. Waits for the answer: not for the main thread. */
+    public Problem checkPlaylist(String id) {
+        try { return longEnough(details(listed(id, 1))).isEmpty() ? Problem.NO_LIST : Problem.NONE; }
+        catch (Exception e) { return explain(e); }
+    }
+
     public void setRegion(String country) { region = country == null ? "" : country; }
     public boolean keyed() { return keyed; }
     public YouTube.Song current() { return index >= 0 && index < queue.size() ? queue.get(index) : null; }
@@ -126,18 +320,18 @@ public final class YouTubeSession {
         io.execute(() -> {
             try {
                 List<YouTube.Song> songs = new ArrayList<>();
+                String from = "";
                 int tries = 0;
                 for (String id : YouTube.playlists(cached(YouTube.searchPlaylists(query, region)), query, named)) {
                     if (++tries > 3) break;
-                    List<YouTube.Song> list = details(YouTube.videoIds(api.get(YouTube.playlistItems(id))));
-                    list.removeIf(s -> s.durationMs < 45_000);
-                    if (list.size() > songs.size()) songs = list;
+                    List<YouTube.Song> list = longEnough(details(listed(id, 1)));
+                    if (list.size() > songs.size()) { songs = list; from = id; }
                     if (songs.size() >= 5) break;
                 }
                 if (songs.isEmpty() && !named) songs = details(YouTube.videoIds(cached(YouTube.searchSongs(query, region))));
                 if (!named) Collections.shuffle(songs);
-                final List<YouTube.Song> ready = songs;
-                finish(job, () -> { if (ready.isEmpty()) fail(Problem.NOT_FOUND); else begin(ready, 0, Collections.emptyList(), ""); });
+                final List<YouTube.Song> ready = songs; final String list = from;
+                finish(job, () -> { if (ready.isEmpty()) fail(Problem.NOT_FOUND); else beginList(ready, list); });
             } catch (Exception e) { finish(job, () -> fail(explain(e))); }
         });
         return true;
@@ -183,14 +377,17 @@ public final class YouTubeSession {
     private static Problem explain(Exception e) {
         if (!(e instanceof ApiException)) return Problem.OFFLINE;
         String r = ((ApiException) e).reason.toLowerCase(java.util.Locale.ROOT);
+        // Deleted, private, or a mix YouTube made for one account.
+        if (((ApiException) e).code == 404 || r.contains("playlist")) return Problem.NO_LIST;
         if (r.contains("quota") || r.contains("ratelimit") || r.contains("rate_limit") || ((ApiException) e).code == 429) return Problem.LIMIT;
         return ((ApiException) e).code >= 500 ? Problem.OFFLINE : Problem.KEY;
     }
 
     // ------------------------------------------------------------ playback
 
+    private void beginList(List<YouTube.Song> songs, String id) { begin(songs, 0, Collections.emptyList(), ""); listId = id; changed.run(); }
     private void begin(List<YouTube.Song> songs, int from, List<YouTube.Song> fallbacks, String artist) {
-        queue = new ArrayList<>(songs); spare = new ArrayList<>(fallbacks); more = artist; failures = 0; extending = false;
+        queue = new ArrayList<>(songs); spare = new ArrayList<>(fallbacks); more = artist; failures = 0; extending = false; listId = "";
         load(from, 0);
     }
     private void load(int i, double at) {

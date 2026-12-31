@@ -105,8 +105,8 @@ public final class PhoneLink implements AutoCloseable {
         t.setDaemon(true); t.start();
     }
     private static void pause() { try { Thread.sleep(200); } catch (InterruptedException e) { Thread.currentThread().interrupt(); } }
-    private static boolean home(InetAddress a) { return a.isSiteLocalAddress() || a.isLoopbackAddress(); }
-    private static void shut(Socket s) { try { s.close(); } catch (IOException ignored) { } }
+    static boolean home(InetAddress a) { return a.isSiteLocalAddress() || a.isLoopbackAddress(); }
+    static void shut(Socket s) { try { s.close(); } catch (IOException ignored) { } }
 
     @Override public void close() {
         if (!closed.compareAndSet(false, true)) return;
@@ -133,12 +133,12 @@ public final class PhoneLink implements AutoCloseable {
 
     private void handle(Socket socket) throws IOException {
         InputStream in = socket.getInputStream(); OutputStream out = socket.getOutputStream();
-        String request = line(in, 2048);
+        String request = line(in, 2048, closed);
         if (request == null) return;
         String[] parts = request.split(" ");
         if (parts.length != 3) return;
         int length = -1, headers = 0; String header;
-        while ((header = line(in, 8192)) != null && !header.isEmpty()) {
+        while ((header = line(in, 8192, closed)) != null && !header.isEmpty()) {
             if (++headers > 60) return;
             int colon = header.indexOf(':');
             if (colon < 1) continue;
@@ -175,13 +175,13 @@ public final class PhoneLink implements AutoCloseable {
         answer(out, ok, said == null ? (spanish ? "No ha funcionado. Inténtalo otra vez." : "That didn't work. Try again.") : said);
     }
     private static void answer(OutputStream out, boolean ok, String message) throws IOException { reply(out, 200, "application/json; charset=utf-8", Json.write(Json.o("ok", ok, "message", message)), ""); }
-    private static void reply(OutputStream out, int status, String type, String body, String more) throws IOException {
+    static void reply(OutputStream out, int status, String type, String body, String more) throws IOException {
         byte[] data = body.getBytes(StandardCharsets.UTF_8);
         out.write(("HTTP/1.1 " + status + (status == 200 ? " OK" : " Error") + "\r\nContent-Type: " + type + "\r\nContent-Length: " + data.length
                 + "\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n" + more + "Connection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
         out.write(data); out.flush();
     }
-    private String line(InputStream in, int limit) throws IOException {
+    static String line(InputStream in, int limit, AtomicBoolean closed) throws IOException {
         ByteArrayOutputStream b = new ByteArrayOutputStream();
         for (int i = 0; i < limit; i++) {
             if (closed.get()) throw new IOException("Closed");
@@ -212,7 +212,7 @@ public final class PhoneLink implements AutoCloseable {
             return new String(text, StandardCharsets.UTF_8);
         } catch (RuntimeException e) { return null; }
     }
-    private static void stream(byte[] key, byte[] nonce, byte[] data) {
+    static void stream(byte[] key, byte[] nonce, byte[] data) {
         for (int i = 0; i * 32 < data.length; i++) {
             byte[] s = hmac(key, nonce, new byte[]{(byte) (i >>> 24), (byte) (i >>> 16), (byte) (i >>> 8), (byte) i});
             for (int j = 0; j < 32 && i * 32 + j < data.length; j++) data[i * 32 + j] ^= s[j];
@@ -226,7 +226,7 @@ public final class PhoneLink implements AutoCloseable {
         return Json.write(Json.o("n", e.encodeToString(nonce), "c", e.encodeToString(data), "t", e.encodeToString(hmac(hmac(key, "verify".getBytes(StandardCharsets.UTF_8)), nonce, data))));
     }
     private static byte[] sha(byte[] b) { try { return MessageDigest.getInstance("SHA-256").digest(b); } catch (GeneralSecurityException e) { throw new AssertionError(e); } }
-    private static byte[] hmac(byte[] key, byte[]... parts) {
+    static byte[] hmac(byte[] key, byte[]... parts) {
         try { Mac m = Mac.getInstance("HmacSHA256"); m.init(new SecretKeySpec(key, "HmacSHA256")); for (byte[] p : parts) m.update(p); return m.doFinal(); }
         catch (GeneralSecurityException e) { throw new AssertionError(e); }
     }

@@ -24,39 +24,22 @@ then [AGENTS.md](../AGENTS.md), then the part of
 Android only updates an app signed with the same key. Get this wrong and the owner
 must remove the app and lose its settings.
 
-- The notes say ChatGPT's builds used a permanent private key from 0.3.6 on (CHANGELOG
-  0.3.7, DAY-ONE I4). **It is not in the repository and Claude never had it.**
-- On 24 December Claude made a **new** key without noticing that. The owner has the
-  file. Its fingerprint is `HOUSEHOLD_CERTIFICATE` in `.github/workflows/android.yml`.
-  On 24 December it was not yet in GitHub, and nothing has been published with it.
-
-**If the original key can be found, use it** and drop Claude's:
-
-1. Compare it with an app already delivered: `apksigner verify --print-certs old.apk`.
-2. Convert it. The build expects PKCS12, with alias and password both `echo-reborn`:
-
-   ```bash
-   # from a keystore
-   keytool -importkeystore -srckeystore OLD -srcalias ALIAS -destkeystore household.p12 \
-     -deststoretype PKCS12 -destalias echo-reborn -deststorepass echo-reborn
-   # from a key and certificate in PEM
-   openssl pkcs12 -export -inkey key.pem -in cert.pem -name echo-reborn \
-     -out household.p12 -passout pass:echo-reborn
-   keytool -list -v -keystore household.p12 -storepass echo-reborn | grep SHA256
-   base64 -w0 household.p12    # the value of the secret
-   ```
-
-3. Put the new fingerprint in `HOUSEHOLD_CERTIFICATE`, lower case without colons.
-4. The owner adds the base64 line as the repository secret `ECHO_SIGNING_KEY`.
-
-**If it is lost**, use Claude's: the owner adds it as `ECHO_SIGNING_KEY`, removes the old
-app once, and enters the settings again from a phone.
+- **The original key was found on 29 December 2026.** ChatGPT, which made it, reports that
+  it matches the 0.3.6 and 0.4.2 apps. Its fingerprint is `HOUSEHOLD_CERTIFICATE` in
+  `.github/workflows/android.yml`. The owner keeps the file. Use no other.
+- Claude made a second key on 24 December. Nothing was published with it. Do not use it.
+- The owner adds two repository secrets: `ECHO_SIGNING_KEY`, the output of
+  `base64 -w0` on the `.p12` file, and `ECHO_SIGNING_PASSWORD`. The alias must be
+  `echo-reborn`. The build stops if the key does not match the fingerprint.
+- To check an app already delivered: `apksigner verify --print-certs old.apk`.
+- Update with `adb install -r new.apk`. If the signatures differ Android refuses and
+  leaves the installed app alone. Never uninstall to get past that: it erases the settings.
 
 Settings, timers and shopping saved by 0.4.4's code were read back correctly by 0.7's on
-a desktop. A real update over 0.4.4 has not been tried. Do it on an emulator first.
+a desktop. `tools/android/update_check.py` installs 0.7 over 0.4.4 on an Android 11
+emulator, in pull requests and hand-started runs.
 
-The password is public because the key file is the secret. Never commit the file or its
-base64 text, and never print either in a log.
+Never commit the key file, its base64 text or its password, and never print them in a log.
 
 ## 2. Get 0.7.0 onto the Echo and find out what is true
 
@@ -83,8 +66,8 @@ machines, so the player was proven with a stand-in video. If it struggles on the
 
 ## 3. Then, in rough order of value
 
-1. **Pair once** (DAY-ONE A1 to A6): Share on a phone reaches the display with nothing open
-   on it. Not started. Today each transfer needs a code scanned from the screen.
+1. **Pair once** (DAY-ONE A1 to A6): built in 0.9.0 (`HomeDoor`, `DisplayClient`, `ShareActivity`), not yet tried with real phones.
+   Share on a linked phone reaches the display with no code. Not built: queueing while the display is off.
 2. **Radio connections on Android 15.** Thirty quick station changes leave two open. Not
    seen on Android 11.
 3. **COPE takes 40 seconds the first time**, because dead addresses come first in the directory.

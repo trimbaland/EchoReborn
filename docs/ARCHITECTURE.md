@@ -24,6 +24,7 @@ app/src/main/java/org/echoreborn/display/
 │   ├── music/                 MusicPort; YouTube and YouTubeSession; Radio; WithRadio joins them; lyrics
 │   ├── home/                  LightPort; CombinedDevices; Tapo, Smart Life, Home Assistant
 │   ├── recipe/                RecipeText (pasted recipes), StepTimes, RecipeBook, CookSession
+│   ├── news/                  Headlines
 │   ├── weather/               LocalInfo, WeatherSnapshot, RainOutlook, CountryClock
 │   ├── setup/                 PhoneLink (the page for phones), Qr
 │   ├── timers/ shopping/ settings/ theme/
@@ -71,8 +72,9 @@ tools/setup/                   Drives the phone page in a real browser
   timer complete, which handles simultaneous completions and timers that ended
   while the device was off.
 - While anything is ringing, `TimerRingService` runs in the foreground, plays
-  the system alarm sound on the alarm stream (it stops after 5 minutes so an
-  empty house is not rung at forever) and posts a full-screen notification.
+  the app's own tune (`core/audio/Chime`) on the alarm stream, or the system alarm
+  sound if that fails (it stops after 5 minutes so an empty house is not rung at
+  forever), and posts a full-screen notification.
   The on-screen alert stays until Stop or +1 min.
 - The UI also completes due timers on every frame, in case an alarm is late.
 
@@ -93,9 +95,12 @@ speaker ◀─24 kHz PCM── LiveSession ◀─ audio, transcripts, tool calls
 ## Theme and brightness
 
 `ThemeSchedule.phaseAt(minuteOfDay, starts)` picks the palette; starts are
-configurable in 30-minute steps. In the night palette, the activity sets
-`WindowManager.LayoutParams.screenBrightness` to the chosen night level, so
-the backlight dims, not just the colours. The window background is
+configurable in 30-minute steps. `RoomLight` turns the light sensor's readings
+into lights on or off. Night uses `Palette.NIGHT_LIT` and a readable backlight
+with the lights on, and `Palette.NIGHT` with the chosen night level when they are
+off. `DeviceControls` holds the brightness rules; the activity applies them
+through `WindowManager.LayoutParams.screenBrightness`. A sensor that is missing
+or has never shown light counts as lights on. The window background is
 near-black, so launching never flashes a bright screen.
 
 ## Why targetSdk 30
