@@ -25,6 +25,10 @@ left. Radio needs no setup.
 - The microphone only streams while a conversation is open. It closes after
   20 seconds of silence, after 9 minutes, when you tap the mic again, or when
   the app leaves the screen.
+- Pepe has a British voice for English and one from Spain for Spanish, taken from
+  Google's catalogue with your key. Change either in **Settings → Pepe → Voices**.
+  They need the **4 Live** model. Changing language takes about a second longer,
+  because he reconnects with the other voice.
 - If replies fail, try **Settings → Gemini model → 2.5 Flash audio**. Live
   models change often.
 - The key is stored in the app's private storage on the device and excluded

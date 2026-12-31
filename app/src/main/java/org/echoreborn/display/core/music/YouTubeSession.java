@@ -82,7 +82,95 @@ public final class YouTubeSession {
 
     // ------------------------------------------------------------ what the interface shows
 
-    public void setKeyed(boolean value) { keyed = value; if (value && (problem == Problem.NO_KEY || problem == Problem.KEY)) problem = Problem.NONE; changed.run(); }
+    public void setKeyed(boolean value) { keyed = value; if (value && (problem == Problem.NO_KEY || problem == Problem.KEY)) problem = Problem.NONE; changed.run(); if (value) checkFavourites(); }
+    // ------------------------------------------------------------ favourites
+
+    private static final int FAVOURITES = 200;
+    /** Google's details may be kept for 30 days, so they are asked for again well before that. */
+    private static final long CHECK_AGAIN_MS = 7L * 24 * 3600_000;
+    private static final class Favourite {
+        final String id; YouTube.Song song; long at;
+        Favourite(String id, YouTube.Song song, long at) { this.id = id; this.song = song; this.at = at; }
+    }
+    /** Newest first. The song is null while its details are too old to show or YouTube no longer has it here. */
+    private final List<Favourite> favourites = new ArrayList<>();
+    private Consumer<String> saveFavourites = x -> { };
+    private boolean checking;
+
+    /** Loads what was kept before. Call once, before the key is set. */
+    public void restoreFavourites(String saved, Consumer<String> save) {
+        saveFavourites = save; favourites.clear();
+        for (Object[] f : YouTube.decodeFavourites(saved, clock.getAsLong())) favourites.add(new Favourite((String) f[0], (YouTube.Song) f[1], (Long) f[2]));
+    }
+    private void keepFavourites() {
+        List<Object[]> out = new ArrayList<>();
+        for (Favourite f : favourites) out.add(new Object[]{f.id, f.song, f.at});
+        saveFavourites.accept(YouTube.encodeFavourites(out));
+    }
+    public List<YouTube.Song> favourites() { List<YouTube.Song> out = new ArrayList<>(); for (Favourite f : favourites) if (f.song != null) out.add(f.song); return out; }
+    /** Including any that cannot be shown at the moment. */
+    public int favouriteCount() { return favourites.size(); }
+    private Favourite favourite(String id) { for (Favourite f : favourites) if (f.id.equals(id)) return f; return null; }
+    public boolean isFavourite(YouTube.Song s) { return s != null && favourite(s.id) != null; }
+    /** The song in the player, or null when there is none worth keeping. */
+    public YouTube.Song favouritable() { YouTube.Song s = alive() ? current() : null; return s == null || s.id.equals(testing) ? null : s; }
+    /** False only when there is no room for another. */
+    public boolean setFavourite(YouTube.Song s, boolean on) {
+        Favourite f = favourite(s.id);
+        if (on == (f != null)) return true;
+        if (on && favourites.size() >= FAVOURITES) return false;
+        // A song from the recent list may have been looked up weeks ago, so each new one is due to be checked next time.
+        if (on) favourites.add(0, new Favourite(s.id, s, clock.getAsLong() - CHECK_AGAIN_MS - 1));
+        else favourites.remove(f);
+        keepFavourites(); changed.run();
+        return true;
+    }
+    /** Asks YouTube again about favourites last checked over a week ago. Uses no searches. */
+    public void checkFavourites() { checkFavourites(() -> { }); }
+    private void checkFavourites(Runnable then) {
+        final List<String> old = new ArrayList<>();
+        for (Favourite f : favourites) if (clock.getAsLong() - f.at > CHECK_AGAIN_MS || f.at > clock.getAsLong() + 86_400_000L) old.add(f.id);
+        if (old.isEmpty() || !keyed || checking || disposed) { then.run(); return; }
+        checking = true;
+        io.execute(() -> {
+            final Map<String, YouTube.Song> found = new HashMap<>(); final Set<String> asked = new HashSet<>();
+            try {
+                for (int i = 0; i < old.size(); i += 50) {
+                    List<String> some = old.subList(i, Math.min(old.size(), i + 50));
+                    for (YouTube.Song s : details(some)) found.put(s.id, s);
+                    asked.addAll(some);
+                }
+            } catch (Exception e) { /* what was learned so far still counts; the rest is asked about next time */ }
+            main.execute(() -> {
+                checking = false;
+                if (disposed) return;
+                for (Favourite f : favourites) if (asked.contains(f.id)) { f.song = found.get(f.id); f.at = clock.getAsLong(); }
+                if (!asked.isEmpty()) keepFavourites();
+                then.run(); changed.run();
+            });
+        });
+    }
+    /** All of them, in a new order each time. False if there is nothing to play. */
+    public boolean playFavourites() {
+        if (disposed || favourites.isEmpty()) return false;
+        List<YouTube.Song> songs = favourites();
+        if (!songs.isEmpty()) { Collections.shuffle(songs); ++work; begin(songs, 0, Collections.emptyList(), ""); checkFavourites(); return true; }
+        // Every one is waiting to be looked up again, after a month switched off.
+        if (!ready()) return false;
+        final int job = start();
+        checkFavourites(() -> finish(job, () -> { if (favourites().isEmpty()) fail(Problem.OFFLINE); else playFavourites(); }));
+        return true;
+    }
+    /** This one, then the rest in the order shown. */
+    public void playFavourite(YouTube.Song s) {
+        List<YouTube.Song> songs = favourites();
+        for (int i = 0; i < songs.size(); i++) if (!disposed && songs.get(i).id.equals(s.id)) { ++work; begin(songs, i, Collections.emptyList(), ""); return; }
+    }
+    /** "my favourites", "our favourite songs", "mis canciones favoritas"; not a song called Favourite. */
+    public static boolean meansFavourites(String words) {
+        return LyricsMatcher.normalized(words).matches("(?:(?:play|pon|ponme|put on) )?(?:(?:my|our|the|mis|nuestras|nuestros|las|los) )?(?:favou?rites|favou?rite (?:songs|music|tunes)|favorit[ao]s|(?:canciones|temas|musica) favorit[ao]s?)(?: (?:songs|playlist|canciones))?");
+    }
+
     public void setRegion(String country) { region = country == null ? "" : country; }
     public boolean keyed() { return keyed; }
     public YouTube.Song current() { return index >= 0 && index < queue.size() ? queue.get(index) : null; }

@@ -46,6 +46,8 @@ final class YouTubePlayerView implements YouTubeSession.Player {
     private String pending;
     private boolean heldBeforeReady;
     private int volume = 100;
+    /** The player remembers its last volume by itself, even a turned-down one from a player since closed, so each video is told. */
+    private boolean volumeTold;
     private int left, top, width, height;
     private View fullscreen;
     private WebChromeClient.CustomViewCallback leaveFullscreen;
@@ -72,7 +74,7 @@ final class YouTubePlayerView implements YouTubeSession.Player {
     // ------------------------------------------------------------ YouTubeSession.Player
 
     @Override public void load(String videoId, double from) {
-        heldBeforeReady = false;
+        heldBeforeReady = false; volumeTold = false;
         String call = "go('" + videoId + "'," + String.format(Locale.ROOT, "%.1f", Math.max(0, from)) + ")";
         if (web == null) { pending = call; create(); }
         else if (ready) run(call); else pending = call;
@@ -180,9 +182,9 @@ final class YouTubePlayerView implements YouTubeSession.Player {
         Bridge(WebView owner) { this.owner = owner; }
         private void post(Runnable r) { main.post(() -> { if (web == owner && session != null) r.run(); }); }
         @JavascriptInterface public void ready() { post(() -> { Log.i(TAG, "ready"); ready = true; if (pending != null) { String p = pending; pending = null; run(p); if (heldBeforeReady) run("sound(false)"); } }); }
-        @JavascriptInterface public void started() { post(() -> { Log.i(TAG, "started"); if (volume != 100) volume(volume); }); }
+        @JavascriptInterface public void started() { post(() -> { Log.i(TAG, "started"); volume(volume); }); }
         @JavascriptInterface public void size(int w, int h) { Log.i(TAG, "size " + w + "x" + h); }
-        @JavascriptInterface public void state(int s) { post(() -> { Log.i(TAG, "state " + s); session.onState(s); }); }
+        @JavascriptInterface public void state(int s) { post(() -> { Log.i(TAG, "state " + s); if (s == 1 && !volumeTold) { volumeTold = true; volume(volume); } session.onState(s); }); }
         @JavascriptInterface public void time(double at, double length) { post(() -> session.onTime(at, length)); }
         @JavascriptInterface public void error(int code) { post(() -> { Log.w(TAG, "error " + code + " with " + engine(context)); session.onError(code); }); }
         @JavascriptInterface public void blocked() { post(() -> { Log.w(TAG, "autoplay blocked"); session.onAutoplayBlocked(); }); }

@@ -8,9 +8,6 @@ import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioRecord;
 import android.media.AudioTrack;
-import android.media.MediaRecorder;
-import android.media.audiofx.AcousticEchoCanceler;
-import android.media.audiofx.NoiseSuppressor;
 import android.os.Handler;
 import android.os.Looper;
 
@@ -74,14 +71,13 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
     private String testServer = "";
     void useTestServer(String url) { if (url.matches("ws://127\\.0\\.0\\.1:\\d+/?")) testServer = url; }
     private final java.util.concurrent.atomic.AtomicLong pendingBytes = new java.util.concurrent.atomic.AtomicLong();
-    private static final long MAX_REPLY_BYTES=2L*1024*1024; // 43.7 s PCM, bounded burst buffer
+    private static final long MAX_REPLY_BYTES=4L*1024*1024; // 87 s PCM, bounded burst buffer; headlines run longer than other answers
     private long drainedAt;
     private boolean waitingForMicPermission;
     private WebSocketClient socket;
     private Thread recorderThread, playerThread;
     private volatile boolean recording;
     private volatile AudioRecord activeRecorder;
-    private volatile boolean echoCancelled;
     private volatile AudioTrack track;
     private final LinkedBlockingQueue<byte[]> playQueue = new LinkedBlockingQueue<>(2048);
     private AudioFocusRequest focus;
@@ -117,8 +113,8 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
             boolean idle = !follow && !s.turnComplete() && !s.awaitingTool() && !playback &&
                     s.state() == LiveSession.State.LISTENING && now - s.lastActivity() > IDLE_END_MS;
             if(s.awaitingTool()&&now-s.lastActivity()>30_000){lastError="Connected service took too long";stop();return;}
-            if(s.state()==LiveSession.State.CONNECTING&&now-startedAt>12_000)lastError="Couldn't reach Gemini";
-            if (followExpired || idle || (s.state()==LiveSession.State.CONNECTING && now-startedAt > 12_000) || now - startedAt > MAX_SESSION_MS) {
+            if(s.state()==LiveSession.State.CONNECTING&&now-connectingSince>12_000)lastError="Couldn't reach Gemini";
+            if (followExpired || idle || (s.state()==LiveSession.State.CONNECTING && now-connectingSince > 12_000) || now - startedAt > MAX_SESSION_MS) {
                 stop(); return;
             }
             main.postDelayed(this, s.turnComplete() || s.waitingForFollowUp() || s.dismissPending() ? 150 : 300);
@@ -141,6 +137,7 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
         if(!value){ if(wake!=null)wake.disarm();stop(); }else if(resumeAfterPermission){resumeAfterPermission=false;ui.talk();}else refreshWake();
     }
     void refreshWake() {
+        if(foreground)chooseVoices();
         if(wake==null)return;
         // Over a ringing alarm the wake word means "stop", which needs no assistant.
         boolean enabled=foreground&&(configured()||store.timers.anyRinging())&&store.wakeEnabled()
@@ -159,6 +156,11 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
         catch(IllegalStateException e){return writing||pendingBytes.get()>0;}
     }
 
+    /** What Gemini turned out to accept, so each conversation need not find out again. */
+    private int plainness;
+    private long connectingSince;
+    private boolean readingVoices;
+    private long voicesTried = -1;
     private long seenHead = -1, seenHeadAt;
     /**
      * Android only starts a stream once its buffer is full, so a very short
@@ -220,6 +222,8 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
         final int current=activation;
         LiveSession s = new LiveSession(store.settings.assistantModelId(),
                 AssistantPrompt.build(startedAt, TimeZone.getDefault(),store.settings.homeTown),
+                new LiveSession.Voices(voiceFor(false), voiceFor(true), store.settings.speechLocales()),
+                store.spokeSpanish(ui.i18n().spanish),
                 new HouseholdTools(ui.household(),localInfo,store.settings.homeTown),
                 new LiveSession.AudioOut() {
                     @Override public void play(byte[] pcm) {
@@ -249,17 +253,14 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
             refreshWake();redraw.run();
             return;
         }
-        WebSocketClient ws = new WebSocketClient(uri, new WebSocketClient.Listener() {
-            @Override public void onOpen() { s.onOpen(); }
-            @Override public void onMessage(String text) { s.onMessage(text, System.currentTimeMillis()); }
-            @Override public void onClosed(int code, String reason) { s.onClosed(code, reason); }
-            @Override public void onError(Exception e) { s.onError(e); }
+        if (store.settings.speechLocales()) s.canReconnect(plainness, () -> {
+            if (session != s) return;
+            WebSocketClient next = connection(uri, s);
+            s.resume(transport(next), System.currentTimeMillis());
+            next.connectAsync();
         });
-        socket = ws;
-        s.begin(new LiveSession.Transport() {
-            @Override public void send(String json) throws Exception { ws.sendText(json); }
-            @Override public void close() { ws.close(1000, "bye"); }
-        }, startedAt);
+        WebSocketClient ws = connection(uri, s);
+        s.begin(transport(ws), startedAt);
 
         try {
             requestFocus();
@@ -270,6 +271,76 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
         main.removeCallbacks(watchdog);
         main.postDelayed(watchdog, 500);
     }
+
+    private WebSocketClient connection(URI uri, LiveSession s) {
+        final int n = s.connection();
+        connectingSince = System.currentTimeMillis();
+        WebSocketClient ws = new WebSocketClient(uri, new WebSocketClient.Listener() {
+            @Override public void onOpen() { if (s.connection() == n) s.onOpen(); }
+            @Override public void onMessage(String text) { if (s.connection() == n) s.onMessage(text, System.currentTimeMillis()); }
+            @Override public void onClosed(int code, String reason) { if (s.connection() == n) s.onClosed(code, reason); }
+            @Override public void onError(Exception e) { if (s.connection() == n) s.onError(e); }
+        });
+        socket = ws;
+        return ws;
+    }
+    private static LiveSession.Transport transport(WebSocketClient ws) {
+        return new LiveSession.Transport() {
+            @Override public void send(String json) throws Exception { ws.sendText(json); }
+            @Override public void close() { ws.close(1000, "bye"); }
+        };
+    }
+
+    // ------------------------------------------------------------ voices
+
+    private String voiceFor(boolean spanish) {
+        String chosen = store.settings.regionalVoices() ? store.voice(spanish) : "";
+        return chosen.isEmpty() ? org.echoreborn.display.core.assistant.VoiceLibrary.GENERAL : chosen;
+    }
+    /** Chooses a British and a Spanish voice, once, when there is a key to ask with. Tried at most every ten minutes. */
+    private void chooseVoices() {
+        if (readingVoices || store.geminiKey().isEmpty() || !testServer.isEmpty() || !store.settings.regionalVoices()
+                || !store.voice(false).isEmpty() && !store.voice(true).isEmpty()) return;
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (voicesTried >= 0 && now - voicesTried < 600_000) return;
+        voicesTried = now; readingVoices = true;
+        listVoices((spanish, voices) -> {
+            readingVoices = !spanish; // English is answered first
+            if (voices != null && !voices.isEmpty() && store.voice(spanish).isEmpty()) useVoice(spanish, voices.get(0));
+        });
+    }
+    interface VoicesFound { /** On the main thread, for English then Spanish; null when Google could not be asked. */ void found(boolean spanish, java.util.List<org.echoreborn.display.core.assistant.VoiceLibrary.Voice> voices); }
+    void listVoices(VoicesFound then) {
+        final String key = store.geminiKey();
+        Thread t = new Thread(() -> {
+            for (boolean spanish : new boolean[]{false, true}) {
+                java.util.List<org.echoreborn.display.core.assistant.VoiceLibrary.Voice> voices = readVoices(key, spanish);
+                main.post(() -> then.found(spanish, voices));
+            }
+        }, "voice-list");
+        t.setDaemon(true); t.start();
+    }
+    private static java.util.List<org.echoreborn.display.core.assistant.VoiceLibrary.Voice> readVoices(String key, boolean spanish) {
+        java.net.HttpURLConnection c = null;
+        try {
+            c = (java.net.HttpURLConnection) new java.net.URL(org.echoreborn.display.core.assistant.VoiceLibrary.LIST + org.echoreborn.display.core.assistant.VoiceLibrary.locale(spanish)).openConnection();
+            c.setConnectTimeout(8000); c.setReadTimeout(12000); c.setRequestProperty("x-goog-api-key", key);
+            int code = c.getResponseCode();
+            if (code != 200) { android.util.Log.w("EchoRebornVoice", "voice list: " + code); return null; }
+            try (java.io.InputStream in = c.getInputStream()) {
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream(); byte[] b = new byte[8192]; int n;
+                while ((n = in.read(b)) > 0) { out.write(b, 0, n); if (out.size() > 2_000_000) return null; }
+                return org.echoreborn.display.core.assistant.VoiceLibrary.parse(out.toString("UTF-8"), spanish);
+            }
+        } catch (java.io.IOException e) { return null; }
+        finally { if (c != null) c.disconnect(); }
+    }
+    void useVoice(boolean spanish, org.echoreborn.display.core.assistant.VoiceLibrary.Voice v) {
+        plainness = 0; store.saveVoice(spanish, v.id, v.name);
+        android.util.Log.i("EchoRebornVoice", (spanish ? "Spanish" : "English") + " voice: " + v.id);
+        redraw.run();
+    }
+    boolean voiceRefused() { return plainness > 0; }
 
     @Override public void stop() {
         ++activation;pending=false;startWhenReleased=false;
@@ -321,6 +392,8 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
 
     @Override public void onSessionChanged(LiveSession s) {
         if (s != session) return;
+        plainness = Math.max(plainness, s.plainness());
+        if (s.turnComplete()) store.saveSpokeSpanish(s.heardSpanish());
         if (s.state() == LiveSession.State.ERROR || s.state() == LiveSession.State.OFF) {
             // Release the microphone straight away on failure or server close.
             stop();
@@ -337,37 +410,27 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
         recorderThread.start();
     }
 
-    private void record(LiveSession s) {
-        int min = AudioRecord.getMinBufferSize(IN_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
-        AudioRecord rec;
-        try {
-            rec = new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, IN_RATE,
-                    AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, Math.max(min, CHUNK_BYTES * 4));
-        } catch (RuntimeException e) {
+    /** Opens the microphone again on another input when the first turns out to give nothing. */
+    private void record(LiveSession s) { while (recordOnce(s)) { } }
+    private boolean recordOnce(LiveSession s) {
+        Microphone mic;
+        try { mic = new Microphone(IN_RATE, CHUNK_BYTES * 4); }
+        catch (RuntimeException e) {
             main.post(() -> { if(session==s){lastError = "Microphone unavailable"; stop();} });
-            return;
+            return false;
         }
-        if (rec.getState() != AudioRecord.STATE_INITIALIZED) {
-            rec.release();
-            main.post(() -> { if(session==s){lastError = "Microphone unavailable"; stop();} });
-            return;
-        }
+        AudioRecord rec = mic.record;
         activeRecorder=rec;
-        AcousticEchoCanceler aec = null;
-        NoiseSuppressor ns = null;
-        try{if(AcousticEchoCanceler.isAvailable()){aec=AcousticEchoCanceler.create(rec.getAudioSessionId());if(aec!=null)aec.setEnabled(true);}}catch(RuntimeException ignored){}
-        try{if(NoiseSuppressor.isAvailable()){ns=NoiseSuppressor.create(rec.getAudioSessionId());if(ns!=null)ns.setEnabled(true);}}catch(RuntimeException ignored){}
-        echoCancelled = aec != null && aec.getEnabled();
         byte[] buf = new byte[CHUNK_BYTES];
         try {
-            if(!recording||session!=s)return;
-            rec.startRecording();
+            if(!recording||session!=s)return false;
+            mic.start();
             while (recording && session==s) {
                 int n = rec.read(buf, 0, buf.length);
                 if(n<0){if(recording&&session==s)main.post(()->{if(session==s){lastError="Microphone read failed";stop();}});break;}
                 if(n==0)continue;
-                // Half-duplex fallback: without echo cancellation, don't let Gemini hear itself.
-                // The device microphone can hear its own speaker even with AEC enabled.
+                if(mic.another(silent(buf,n)))return true;
+                // The microphone hears its own speaker, so Gemini must not hear itself.
                 // Do not send any mic frames from reply onset until playback/turn ends.
                 if (!s.acceptsMicrophone() || playbackPending()) continue;
                 if(s.waitingForFollowUp()){
@@ -378,13 +441,12 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
             }
         } catch(RuntimeException e){main.post(()->{if(session==s){lastError="Microphone unavailable";stop();}});}
         finally {
-            try { rec.stop(); } catch (IllegalStateException ignored) { }
             if(activeRecorder==rec)activeRecorder=null;
-            try{if(aec!=null)aec.release();}catch(RuntimeException ignored){}
-            try{if(ns!=null)ns.release();}catch(RuntimeException ignored){}
-            rec.release();
+            mic.close();
         }
+        return false;
     }
+    private static boolean silent(byte[] b,int n){for(int i=0;i<n;i++)if(b[i]!=0)return false;return true;}
 
     private void stopRecording() {
         recording = false;

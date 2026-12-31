@@ -20,7 +20,7 @@ public final class Settings {
     /** Return to the clock after this many seconds of inactivity. */
     public int idleReturnSeconds = 60;
     /** Index into {@link #ASSISTANT_MODELS}. */
-    public int assistantModel = 0;
+    public int assistantModel = 2;
     /** Fixed display location; town/region only, never GPS. */
     public String homeTown = "";
     /** 0 low, 1 balanced, 2 high. User can reduce false activations. */
@@ -33,20 +33,29 @@ public final class Settings {
     public int manualBrightness=60;
     /** 0 YouTube (free, no account), 1 Spotify. */
     public int musicSource=0;
+    /** One of the {@link org.echoreborn.display.core.audio.SoundShape} choices. */
+    public int sound=0;
+    /** One of the {@link org.echoreborn.display.core.audio.MicRoute} choices. */
+    public int microphone=0;
     /** The first-time checklist has been seen. */
     public boolean welcomed=false;
 
     /**
-     * Gemini Live models offered in Settings. The first is what Google's current
-     * WebSocket examples use; the second is the older native-audio model, kept
-     * as a fallback because Live models change often.
+     * Gemini Live models offered in Settings, saved by position: add new ones at
+     * the end. 4 Live is the default because only it has voices from Britain and
+     * Spain; the others are fallbacks, as Live models change often.
      */
-    public static final String[] ASSISTANT_MODELS = {"gemini-3.8-live", "gemini-2.5-flash-native-audio-latest"};
-    public static final String[] ASSISTANT_MODEL_LABELS = {"3.8 Live", "2.5 Flash audio"};
+    public static final String[] ASSISTANT_MODELS = {"gemini-3.8-live", "gemini-2.5-flash-native-audio-latest", "gemini-4-live"};
+    public static final String[] ASSISTANT_MODEL_LABELS = {"3.8 Live", "2.5 Flash audio", "4 Live"};
 
     public String assistantModelId() {
         return ASSISTANT_MODELS[Math.max(0, Math.min(ASSISTANT_MODELS.length - 1, assistantModel))];
     }
+
+    /** Whether Gemini can be told the accent. Left out, its voices lean to American whatever the prompt says. */
+    public boolean speechLocales() { return !assistantModelId().startsWith("gemini-2.5"); }
+    /** Whether Google's catalogue of regional voices can be used, beyond the thirty general ones. */
+    public boolean regionalVoices() { return assistantModelId().equals("gemini-4-live"); }
 
     public static final int[] IDLE_CHOICES = {30, 60, 120, 300};
     public static final float[] NIGHT_BRIGHTNESS_CHOICES = {0.02f, 0.04f, 0.10f};
@@ -54,7 +63,7 @@ public final class Settings {
     public String encode() {
         return Codec.join("v1", clock.name(), language.name(), themeOverride,
                 themeStarts[0], themeStarts[1], themeStarts[2], themeStarts[3],
-                nightBrightness, idleReturnSeconds, assistantModel, homeTown, wakeSensitivity, displayCare, blankNight, brightnessAuto, manualBrightness, musicSource, welcomed);
+                nightBrightness, idleReturnSeconds, assistantModel, homeTown, wakeSensitivity, displayCare, blankNight, brightnessAuto, manualBrightness, musicSource, welcomed, sound, microphone);
     }
 
     public static Settings decode(String data) {
@@ -90,6 +99,8 @@ public final class Settings {
         if(f.size()>=18) s.musicSource="1".equals(f.get(17))?1:0;
         // Anyone updating from a version without the checklist has already found their way round.
         s.welcomed=f.size()<19||"true".equals(f.get(18));
+        if(f.size()>=20){int n=Codec.parseInt(f.get(19),0);if(n>=0&&n<org.echoreborn.display.core.audio.SoundShape.COUNT)s.sound=n;}
+        if(f.size()>=21){int n=Codec.parseInt(f.get(20),0);if(n>=0&&n<org.echoreborn.display.core.audio.MicRoute.COUNT)s.microphone=n;}
         return s;
     }
 
