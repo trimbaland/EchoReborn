@@ -37,24 +37,29 @@ Echo's microphone or from the household has been used. Treat the figures as a
 comparison between models, not a promise about the kitchen. Field check:
 **Settings → Pepe → Set up → Test microphone and Pepe**.
 
-### Loud music (0.8.7)
+### Loud music (0.9.2)
 
-`train/loud_music.py`: 48 computer voices at one loudness, with generated music at
-the microphone getting louder. "Half heard" is a score of 0.2, at which the app turns
-its own music down for four seconds so that a second try is heard.
+`train/loud_music.py`: 74 wake phrases from voices no version was trained on, at one
+loudness (peak 5000), with generated songs, usually with a singer, getting louder at
+the microphone. "Half heard" is a score of 0.2, at which the app turns its own music
+down for four seconds so that a second try is heard.
 
-| Music level (RMS) at the microphone | Wakes, Balanced | Wakes, High | At least half heard |
-|---|---|---|---|
-| 450 (the "music playing" row above) | 79% | 83% | 87% |
-| 1000 | 47% | 56% | 75% |
-| 2000 | 16% | 22% | 27% |
-| 3500 | 2% | 2% | 4% |
+| Music level (RMS) | Wakes at Balanced | Half heard | Balanced, retrained | Half heard, retrained |
+|---|---|---|---|---|
+| 60 | 93% | 95% | 95% | 100% |
+| 450 | 59% | 82% | 60% | 85% |
+| 1000 | 25% | 43% | 32% | 62% |
+| 2000 | 4% | 14% | 4% | 25% |
+| 3500 | 1% | 2% | 1% | 12% |
 
-So the detector alone cannot hear through very loud music: that needs the music taken
-out of the microphone signal, or a lower volume. Music without words was never half
-heard; non-stop sentences chosen to resemble the wake words, over music, were up to
-97 times an hour, which is why each unanswered dip makes the next one wait longer
-(at most 15 in an hour).
+Retraining (31 December 2026: `loud=.35` in `Aug.finish`, 53 hours, the same size of
+head, better of two seeds) gained at most 7 points at Balanced, little more than
+chance with 74 phrases, and noticed three times as many things that were not there
+in talk over loud music (18 against 5). It was **not** shipped. The voice is simply
+buried: halving the music does far more than teaching the detector, so the app
+limits how loud its own music gets while it listens (`DeviceControls.roomStep`).
+Beyond that, the music has to be taken out of the microphone's signal, which depends
+on what this Echo's two microphones give an app: DAY-ONE-ACCEPTANCE X1 measures it.
 
 ## Data
 

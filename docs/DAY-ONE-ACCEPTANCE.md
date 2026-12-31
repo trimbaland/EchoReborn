@@ -180,3 +180,10 @@ Background: [LineageOS for the Echo Show 5, 2026.10.4](https://github.com/jxlarr
 - W4: Ask to save while a single song plays, and while the radio plays: Pepe explains, and nothing is saved.
 - W5: Note how long a saved playlist of 200 songs takes to start.
 - W6: Install the arm64 build on an Android phone, link it once from Settings, then share a playlist from the YouTube app. Time it from Share to Saved. Share single songs from YouTube and YouTube Music: Play now and Add to favourites. Then do A6: two phones, restart the Echo, give it another address in the router, unlink one phone and check that only the other still works.
+
+## X. 0.9.2 hearing over music (all open until done on the Echo)
+- X1: Play a song at the usual volume. Settings → Pepe → Set up → Measure hearing over music, and nobody talks for 20 seconds. Keep the numbers shown (also `adb logcat -d -s EchoRebornMic`). Repeat one step from the loudest. How to read them: "ch0" is how loud the music is at the microphone, out of 32767; "cut off" above 1% means it is overloaded, so quieter music or another input is needed; "removes" is how much of the music a second microphone, or the speaker's own signal if x4 offers it, could take away. 10 dB or more there would justify building a canceller. "same" means Android gives one microphone twice.
+- X2: "Hey Pepe" ten times each at 40%, 60%, 80% and 100% volume, in an ordinary voice from the usual distance, with Settings → Music → Loud music on Pepe can hear me. Count first and second tries.
+- X3: An evening of songs with singing, in both languages: count wakes nobody asked for, and dips in the music that nobody caused.
+- X5: Above 70% the music stays as loud as at 70%, using the buttons on top, the screen and Pepe; No limit brings it back at once. Alarms are as loud as before.
+- X4: Ten tries in the quiet and ten with the tap running: no worse than before.

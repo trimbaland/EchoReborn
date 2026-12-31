@@ -334,6 +334,21 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         try{AudioManager a=audio();return DeviceControls.percent(a.getStreamVolume(AudioManager.STREAM_MUSIC),a.getStreamMaxVolume(AudioManager.STREAM_MUSIC));}
         catch(RuntimeException e){return -1;}
     }
+    @Override public int musicRoom(){
+        if(!store.wakeEnabled()||voice==null||!voice.configured()||android.os.Build.VERSION.SDK_INT<28)return 100;
+        try{
+            AudioManager a=audio();int s=AudioManager.STREAM_MUSIC,now=a.getStreamVolume(s),room=DeviceControls.roomStep(a.getStreamMaxVolume(s));
+            if(now<=room)return 100;
+            int speaker=android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER;
+            return DeviceControls.roomLevel(a.getStreamVolumeDb(s,room,speaker),a.getStreamVolumeDb(s,now,speaker));
+        }catch(RuntimeException e){return 100;}
+    }
+    /** The buttons on top change the volume without the app being told; what the music plays at follows. */
+    @Override public boolean dispatchKeyEvent(android.view.KeyEvent e){
+        int k=e.getKeyCode();
+        if((k==android.view.KeyEvent.KEYCODE_VOLUME_UP||k==android.view.KeyEvent.KEYCODE_VOLUME_DOWN)&&view!=null)view.postDelayed(this::requestRedraw,150);
+        return super.dispatchKeyEvent(e);
+    }
     @Override public Map<String,Object> volume(String action,int percent){
         try{
             AudioManager a=audio();int stream=AudioManager.STREAM_MUSIC,max=a.getStreamMaxVolume(stream),current=a.getStreamVolume(stream);
@@ -534,7 +549,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
             }).setNegativeButton(es?"Cerrar":"Close",null).show();
     }
     private static String[] microphones(boolean es){return es?new String[]{"Normal","Sencilla","Llamada"}:new String[]{"Standard","Plain","Call"};}
-    /** Numbers for working out how to hear the wake word over music on this device; see docs/DAY-ONE-ACCEPTANCE.md, V. */
+    /** Numbers for working out how to hear the wake word over music on this device; see docs/DAY-ONE-ACCEPTANCE.md, X. */
     private void measureHearing(){
         boolean es=ui.i18n().spanish;
         if(!voice.canEnrolWake()||checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED)return;

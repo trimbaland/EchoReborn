@@ -93,6 +93,8 @@ public final class AppUi {
         /** The chosen sound could not be applied here. */
         default boolean soundFailed(){return false;}
         default int volumePercent(){return -1;}
+        /** How loud our own music may play, out of 100 under the device volume, for the wake word to be heard over it. */
+        default int musicRoom(){return 100;}
         default int brightnessPercent(){return 60;}
         default boolean ambientBrightness(){return false;}
         /** The lights are on in the room, or nothing can say. Only night looks at this. */
@@ -176,9 +178,9 @@ public final class AppUi {
     private long lastPlayingAt=-1;
     /** Width kept free on the right of other screens while a video is loaded; the player itself is 200 square. */
     static final float DOCK=224;
-    private boolean browse, docked, hadVideo, ducked;
+    private boolean browse, docked, hadVideo;
     private final HalfHeard halfHeard = new HalfHeard();
-    private boolean radioMode, radioHeld;
+    private boolean radioMode;
     private int settingsTab;
     private RecipeBook book = new RecipeBook();
     private Recipe deleting;
@@ -484,12 +486,13 @@ public final class AppUi {
         if (!timers.completeDue(now).isEmpty() | timers.takeMoved()) host.timersChanged();
         if (music.track().playing) lastPlayingAt = now;
         ringingSince = timers.anyRinging() ? (ringingSince < 0 ? now : ringingSince) : -1;
-        boolean quiet = voiceActive() || halfHeard.quiet(now);
+        int level = settings.roomForPepe ? host.musicRoom() : 100;
+        if (voiceActive() || halfHeard.quiet(now)) level = Math.min(level, 15);
         Radio radio = music.radio();
         if (radio != null) {
             radio.tick();
             radio.hold("alarm", timers.anyRinging());
-            if (quiet != radioHeld) { radioHeld = !radioHeld; radio.duck(radioHeld); }
+            radio.level(level);
         }
         if (screen == Screen.PHONE && phoneOpened && host.phone() == null) show(Screen.HOME);
         if (screen == Screen.PHONE && !overlayVisible) {
@@ -504,7 +507,7 @@ public final class AppUi {
             if (radio != null && radio.active() && yt.wanted()) { radio.stop(); radioMode = false; }
             if (yt.problem() == YouTubeSession.Problem.SEARCHING) radioMode = false;
             yt.hold("alarm", timers.anyRinging());
-            if (quiet != ducked) { ducked = !ducked; yt.duck(ducked); }
+            yt.level(level);
             // A song asked for from the list opens beside its lyrics; later songs leave the screen alone.
             if (yt.alive() != hadVideo) { hadVideo = yt.alive(); browse = !hadVideo; }
         }
@@ -1837,6 +1840,11 @@ public final class AppUi {
                 float l = pillRight(p, c, r, cy, set ? t.changeKey : t.setKey, null, PillStyle.OUTLINE, set ? c.hairline : c.accent, host::setupYouTube);
                 p.text(set ? (t.spanish ? "Lista" : "Ready") : t.notSet, l - 20, cy + 8, 22, Painter.Weight.REGULAR, c.muted, Painter.RIGHT, 0.02f);
             });
+            y = settingRow(p, c, y, rowH, top, es ? "Música alta" : "Loud music", (cy) -> segmented(p, c, r, cy,
+                    es ? new String[]{"Que Pepe me oiga", "Sin límite"} : new String[]{"Pepe can hear me", "No limit"}, settings.roomForPepe ? 0 : 1, i -> {
+                        settings.roomForPepe = i == 0;
+                        host.settingsChanged();
+                    }));
             boolean refused = settings.sound != 0 && host.soundFailed();
             y = settingRow(p, c, y, rowH, top, refused ? (es ? "Sonido: no disponible" : "Sound: unavailable") : es ? "Sonido" : "Sound", (cy) -> segmented(p, c, r, cy,
                     es ? new String[]{"Original", "Con cuerpo", "Más claro"} : new String[]{"Original", "Fuller", "Clearer"}, settings.sound, i -> {

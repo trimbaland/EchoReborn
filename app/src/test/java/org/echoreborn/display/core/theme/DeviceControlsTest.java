@@ -42,4 +42,11 @@ public class DeviceControlsTest {
         Settings r=Settings.decode(s.encode());
         assertFalse(r.brightnessAuto);assertEquals(24,r.manualBrightness);
     }
+
+    @Test public void loudMusicLeavesRoomForTheWakeWord() {
+        assertEquals(10, DeviceControls.roomStep(15)); assertEquals(1, DeviceControls.roomStep(1));
+        assertEquals("at the room step", 100, DeviceControls.roomLevel(-12, -12)); assertEquals("quieter", 100, DeviceControls.roomLevel(-12, -30));
+        assertEquals(50, DeviceControls.roomLevel(-12, -6), 1); assertEquals("never below what a dip would be", 15, DeviceControls.roomLevel(-60, 0));
+        assertEquals("a device that cannot say", 100, DeviceControls.roomLevel(Float.NaN, 0));
+    }
 }

@@ -52,6 +52,8 @@ public class AppUiTest {
     }
 
     static class FakeHost implements AppUi.Host {
+        int room = 100;
+        @Override public int musicRoom() { return room; }
         long now;
         int timerSaves, shoppingSaves, settingsSaves;
         String nextText;

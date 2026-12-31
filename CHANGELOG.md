@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.2 — hearing "Hey Pepe" over music (unreleased)
+**Changed**
+- **Music leaves room for Pepe.** Above about 70% volume (10 steps of 15), the app's own music stops getting louder while the wake word is listening. **Settings → Music → Loud music** turns the limit off. Alarms and Pepe's voice are not limited, nor is Spotify, which plays in its own app.
+
+**New**
+- **Settings → Pepe → Set up → Measure hearing over music** listens to a song for 20 seconds and shows, in numbers, what the microphones hear. It tells whether the music could be taken out of what Pepe hears. Nothing recorded is kept.
+
+In simulation, "Hey Pepe" was heard 25% of the time over loud songs and 59% with the music at a little under half that strength. Retraining the wake word on loud music was tried and barely helped, so it is unchanged. Not measured on the Echo.
+
 ## 0.9.1 — a softer alarm (unreleased)
 **Changed**
 - **Timers and reminders ring with a few seconds of gentle flamenco guitar** instead of the shrill beeps. The notes are lower and die away by themselves. The first round plays at 40%, the second at 70% and the third, after about 14 seconds, at full strength, so that it still carries.

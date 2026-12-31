@@ -90,14 +90,14 @@ public class ThemeTest {
     @Test public void whereWalksStartIsKept() {
         Settings s = new Settings(); assertEquals("", Settings.decode(s.encode()).homeStreet);
         s.homeStreet = "AB1 2CD"; assertEquals("AB1 2CD", Settings.decode(s.encode()).homeStreet);
-        assertEquals("saved by an older version", "", Settings.decode(s.encode().replaceAll("\t[^\t]*$", "")).homeStreet);
+        assertEquals("saved by an older version", "", Settings.decode(s.encode().replaceAll("(\t[^\t]*){2}$", "")).homeStreet);
     }
 
     @Test public void theMicrophoneInputIsKept() {
         Settings s = new Settings(); s.microphone = 2; s.sound = 1;
         Settings c = Settings.decode(s.encode()); assertEquals(2, c.microphone); assertEquals(1, c.sound);
-        c = Settings.decode(s.encode().replaceAll("(\t[^\t]*){2}$", "")); assertEquals("saved by an older version", 0, c.microphone); assertEquals(1, c.sound);
-        assertEquals("a value from a newer version", 0, Settings.decode(s.encode().replaceAll("(\t[^\t]*){2}$", "\t9\t")).microphone);
+        c = Settings.decode(s.encode().replaceAll("(\t[^\t]*){3}$", "")); assertEquals("saved by an older version", 0, c.microphone); assertEquals(1, c.sound);
+        assertEquals("a value from a newer version", 0, Settings.decode(s.encode().replaceAll("(\t[^\t]*){3}$", "\t9\t\ttrue")).microphone);
     }
 
     @Test public void displayCareSettingsAreBackwardCompatible(){

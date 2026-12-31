@@ -39,6 +39,8 @@ public final class Settings {
     public int sound=0;
     /** One of the {@link org.echoreborn.display.core.audio.MicRoute} choices. */
     public int microphone=0;
+    /** Music stops getting louder where the wake word would no longer be heard over it. */
+    public boolean roomForPepe=true;
     /** The first-time checklist has been seen. */
     public boolean welcomed=false;
 
@@ -65,7 +67,7 @@ public final class Settings {
     public String encode() {
         return Codec.join("v1", clock.name(), language.name(), themeOverride,
                 themeStarts[0], themeStarts[1], themeStarts[2], themeStarts[3],
-                nightBrightness, idleReturnSeconds, assistantModel, homeTown, wakeSensitivity, displayCare, blankNight, brightnessAuto, manualBrightness, musicSource, welcomed, sound, microphone, homeStreet);
+                nightBrightness, idleReturnSeconds, assistantModel, homeTown, wakeSensitivity, displayCare, blankNight, brightnessAuto, manualBrightness, musicSource, welcomed, sound, microphone, homeStreet, roomForPepe);
     }
 
     public static Settings decode(String data) {
@@ -104,6 +106,7 @@ public final class Settings {
         if(f.size()>=20){int n=Codec.parseInt(f.get(19),0);if(n>=0&&n<org.echoreborn.display.core.audio.SoundShape.COUNT)s.sound=n;}
         if(f.size()>=21){int n=Codec.parseInt(f.get(20),0);if(n>=0&&n<org.echoreborn.display.core.audio.MicRoute.COUNT)s.microphone=n;}
         if(f.size()>=22)s.homeStreet=org.echoreborn.display.core.weather.LocalInfo.cleanTown(f.get(21));
+        if(f.size()>=23)s.roomForPepe=!"false".equals(f.get(22));
         return s;
     }
 

@@ -52,7 +52,7 @@ class Aug:
         if s.babble and s.r.random()<.7:
             b=s.babble[s.r.integers(len(s.babble))].astype(np.float32)/30000; b=resample_poly(b,100,int(s.r.uniform(.75,1.3)*100)); v=v+np.resize(np.concatenate((b,np.zeros(int(s.r.uniform(.2,2)*16000)))),n)*s.r.uniform(.3,1)
         return v/(np.max(np.abs(v))+1e-6)
-    def finish(s,x,peak=None,snr=None,clean=.12,loud=.35):
+    def finish(s,x,peak=None,snr=None,clean=.12,loud=0):
         r=s.r
         if r.random()<loud: # the display's own music, louder at the microphone than whoever is calling
             x=s.room(x); peak=peak or float(np.exp(r.uniform(np.log(800),np.log(12000)))); x=x/(np.max(np.abs(x))+1e-6)*peak

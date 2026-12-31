@@ -312,15 +312,24 @@ public class YouTubeScreensTest {
         tap("Music"); tap("Spotify");
         assertEquals(1, ui.settings.musicSource); assertEquals(saves + 1, host.settingsSaves);
         assertEquals(1, Settings.decode(ui.settings.encode()).musicSource);
-        assertEquals("settings saved by older versions", 0, Settings.decode(ui.settings.encode().replaceAll("(\t[^\t]*){5}$", "")).musicSource);
+        assertEquals("settings saved by older versions", 0, Settings.decode(ui.settings.encode().replaceAll("(\t[^\t]*){6}$", "")).musicSource);
     }
     @Test public void soundIsAChoiceInSettings() {
         ui.show(AppUi.Screen.SETTINGS); draw(); int saves = host.settingsSaves;
         tap("Music"); tap("Clearer");
         assertEquals(2, ui.settings.sound); assertEquals(saves + 1, host.settingsSaves);
         assertEquals(2, Settings.decode(ui.settings.encode()).sound);
-        assertEquals("settings saved by older versions", 0, Settings.decode(ui.settings.encode().replaceAll("(\t[^\t]*){3}$", "")).sound);
-        assertEquals("a value from a newer version", 0, Settings.decode(ui.settings.encode().replaceAll("(\t[^\t]*){3}$", "\t9\t0\t")).sound);
+        assertEquals("settings saved by older versions", 0, Settings.decode(ui.settings.encode().replaceAll("(\t[^\t]*){4}$", "")).sound);
+        assertEquals("a value from a newer version", 0, Settings.decode(ui.settings.encode().replaceAll("(\t[^\t]*){4}$", "\t9\t0\t\ttrue")).sound);
+    }
+    @Test public void loudMusicStopsWherePepeWouldGoDeaf() {
+        playSomething(); draw(); host.room = 40; draw(); assertEquals("volume 40", music.last());
+        int before = music.commands.size(); draw(); assertEquals("told once", before, music.commands.size());
+        voice.state = LiveSession.State.LISTENING; draw(); assertEquals("volume 15", music.last());
+        voice.state = LiveSession.State.OFF; draw(); assertEquals("back to the limit, not to full", "volume 40", music.last());
+        ui.show(AppUi.Screen.SETTINGS); draw(); tap("Music"); tap("No limit"); draw(); assertEquals("volume 100", music.last());
+        assertFalse(Settings.decode(ui.settings.encode()).roomForPepe);
+        assertTrue("settings saved by older versions", Settings.decode(ui.settings.encode().replaceAll("\t[^\t]*$", "")).roomForPepe);
     }
     @Test public void musicMakesRoomWhenPepeIsHalfHeard() {
         ui.halfHeard(); draw(); assertFalse("nothing to turn down", music.commands.contains("volume 15"));

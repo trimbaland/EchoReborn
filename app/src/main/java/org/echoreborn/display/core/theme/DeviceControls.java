@@ -15,6 +15,16 @@ public final class DeviceControls {
             default:return current;
         }
     }
+    /**
+     * The loudest step at which the wake word still has a chance over music from
+     * the same speaker. Another project found 10 of 15 right for this Echo.
+     */
+    public static int roomStep(int max){return Math.max(1,max*7/10);}
+    /** What to play at, out of 100, to sound like the room step instead: the difference between two levels in decibels. */
+    public static int roomLevel(float roomDb,float nowDb){
+        if(!Float.isFinite(roomDb)||!Float.isFinite(nowDb)||nowDb<=roomDb)return 100;
+        return clamp((int)Math.round(100*Math.pow(10,(roomDb-nowDb)/20)),15,100);
+    }
     /** Least brightness for a readable night screen with the lights on, in use and once idle. */
     public static final int LIT_NIGHT=45, LIT_NIGHT_IDLE=30;
     /** @param lit the lights are on, or nothing can say; @param lux NaN when there is no reading to trust */

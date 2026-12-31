@@ -63,7 +63,8 @@ public final class YouTubeSession {
     private final Set<String> holds = new HashSet<>();
     private int index = -1, failures, work;
     private String more = "", resultsFor = "", lastRequest = "";
-    private boolean want, playing, keyed, extending, ducked, disposed;
+    private boolean want, playing, keyed, extending, disposed;
+    private int level = 100;
     /** The player has said something since the last load, so a long wait is more likely adverts than a hang. */
     private boolean heard;
     /** When the player, rather than this app, last said it had paused. */
@@ -395,7 +396,7 @@ public final class YouTubeSession {
         index = i; want = true; playing = false; closed = false; heard = false; playerPausedAt = -1; position = at; positionAt = loadedAt = clock.getAsLong(); durationMs = 0; resumeAt = at;
         if (problem != Problem.SEARCHING) problem = Problem.NONE;
         // The player starts once the interface has given it a visible place.
-        if (holds.isEmpty()) { player.load(queue.get(i).id, at); if (ducked) player.volume(15); }
+        if (holds.isEmpty()) { player.load(queue.get(i).id, at); if (level != 100) player.volume(level); }
         changed.run();
     }
     public void play() {
@@ -458,8 +459,8 @@ public final class YouTubeSession {
         changed.run();
     }
     private boolean positionMoved() { return position > resumeAt + 0.5; }
-    /** Quieter while Pepe listens and speaks. */
-    public void duck(boolean on) { ducked = on; if (!closed) player.volume(on ? 15 : 100); }
+    /** How loud to play, out of 100, under the device's own volume: less while Pepe listens and speaks. */
+    public void level(int percent) { if (percent == level) return; level = percent; if (!closed) player.volume(level); }
 
     /** Called with every frame: lets go of the player's memory after a long pause and notices when it hangs. */
     public void tick() {

@@ -71,7 +71,8 @@ public final class Radio {
     private String resultsFor = "";
     private Station station;
     private Problem problem = Problem.NONE;
-    private boolean heard, on, sounding, ducked, disposed;
+    private boolean heard, on, sounding, disposed;
+    private int level = 100;
     private int number, work, attempts;
     private long openedAt = -1, retryAt = -1, lostAt = -1;
     private volatile String host = "";
@@ -155,7 +156,8 @@ public final class Radio {
         if (value) shut(); else { attempts = 0; lostAt = -1; connect(); }
         changed.run();
     }
-    public void duck(boolean value) { ducked = value; if (sounding) player.volume(ducked ? 15 : 100); }
+    /** Like {@link YouTubeSession#level}. */
+    public void level(int percent) { if (percent == level) return; level = percent; if (sounding) player.volume(level); }
     public void dispose() { disposed = true; ++work; on = false; shut(); }
 
     private void begin(Station s) {
@@ -180,7 +182,7 @@ public final class Radio {
     public void onPlaying(int n) {
         if (n != number || !on) return;
         sounding = heard = true; attempts = 0; openedAt = lostAt = -1; problem = Problem.NONE;
-        player.volume(ducked ? 15 : 100);
+        player.volume(level);
         changed.run();
     }
     /** It failed, or the stream ended. Live radio has no end, so either way it is tried again. */
