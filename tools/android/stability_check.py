@@ -461,7 +461,9 @@ def radio():
     mark(); start(on + ".mp3"); a, _ = wait("radio=true/NONE", 30); time.sleep(3)
     for _ in range(12):  # this side only learns that a listener has gone when it next writes to it
         if Broadcast.listeners > 1: time.sleep(2)
-    check("changing station thirty times leaves one stream open", a and Broadcast.listeners <= 1 and len(sounding()) == 1, f"{Broadcast.listeners} listening, {len(sounding())} sounding"); start("--ez reset true --es screen HOME")
+    # Host and device can disagree: adb, between them, may keep a connection the player has closed. Say what the device itself holds (01 is open; 1FBE is 8126).
+    held = [l.split() for l in sh("cat /proc/net/tcp /proc/net/tcp6").splitlines() if re.search(r":1FBE 0", l) and len(l.split()) > 7]; held = [f"{'open' if l[3] == '01' else 'state ' + l[3]} by {l[7]}" for l in held if l[2].endswith(":1FBE")]
+    check("changing station thirty times leaves one stream open", a and Broadcast.listeners <= 1 and len(sounding()) == 1, f"{Broadcast.listeners} listening, {len(sounding())} sounding; on the device: {held}"); start("--ez reset true --es screen HOME")
     # Real broadcasters and the real station directory. Reported, not required: a build must not fail because a station is off the air.
     heard = []
     for name in ("Cadena SER", "LOS40", "COPE", "Onda Cero", "CADENA 100", "Cadena Dial", "Rock FM", "Kiss FM", "Radio Nacional", "Europa FM", "Radio 3", "Radio Clásica", "BBC Radio 2", "BBC Radio 4", "BBC Radio 6 Music", "Classic FM", "Heart", "Smooth Radio"):
