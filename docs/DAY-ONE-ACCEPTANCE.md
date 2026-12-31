@@ -144,7 +144,7 @@ A successful Gradle build and unit tests mean compile/logic evidence only. No th
 - R3: Set up from your phone, from both household phones. The camera reads the code at arm's length in daylight and at night. Both list codes too, with a long list.
 - R4: Paste three recipes from sites you use. Nothing missing or in the wrong place. Ask Pepe for two, one in each language, and check them before cooking.
 - R5: Let a timer ring with wet hands. "Hey Pepe" stops it from across the kitchen, ten tries; note how many needed repeating. It must never stop by itself.
-- R6: The chime is pleasant close by, starts gently, and by its fourth round (15 seconds) is loud enough from the next room.
+- R6: The chime is pleasant close by, starts gently, and by its third round (14 seconds) is loud enough from the next room.
 - R7: "Rain in about…" against the window for a week, in the UK and in Spain. The quarter-hour forecast is finer in the UK than in south-east Spain.
 - R8: A reminder for tomorrow survives a night and a power cut.
 
