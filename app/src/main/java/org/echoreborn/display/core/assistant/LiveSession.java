@@ -104,7 +104,7 @@ public final class LiveSession {
     private volatile boolean commandDone, keepOpen, spoke, closing;
     private static final java.util.Set<String> COMMANDS=new java.util.HashSet<>(java.util.Arrays.asList(
             "set_timer","cancel_timer","pause_timer","resume_timer","add_time_to_timer","set_device",
-            "set_volume","set_brightness","control_music","play_song","play_music","play_radio","play_favourites","favourite_song","show_weather","set_reminder","show_recipe","open_saved_recipe","list_to_phone"));
+            "set_volume","set_brightness","control_music","play_song","play_music","play_radio","play_favourites","favourite_song","show_weather","show_screen","set_reminder","show_recipe","open_saved_recipe","list_to_phone"));
     private final ExecutorService lookupWorker=java.util.concurrent.Executors.newSingleThreadExecutor(r->{
         Thread t=new Thread(r,"live-lookup");t.setDaemon(true);return t;
     });

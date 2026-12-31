@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.6 — music takes over the screen (unreleased)
+**Changed**
+- **Asking Pepe for music brings it up**, video on the left and the words, larger than before, on the right. It stays until somebody leaves it, adverts included. If the song cannot be found, the screen says so and the clock comes back after a minute. Later songs leave the screen alone. While cooking from a recipe, the recipe stays and the player sits beside it.
+- **One tap back to the clock**: the Clock button at the top left, or the time itself at the top right. A running timer shows between them. "Hey Pepe, show me the clock" and "show the lyrics" work too.
+- **On the clock, a bar under the video** shows the song, opens the lyrics and pauses. The video itself stays because YouTube only lets its player run while it can be seen.
+
+Checked with unit tests and drawn previews; not on the Echo yet.
+
 ## 0.8.5 — news headlines (unreleased)
 **New**
 - **Ask Pepe for the news**, in English or Spanish: "what's in the news?", "dime las noticias". He gives the four most important stories, a sentence each. English gets the UK's front pages (BBC News and Sky News), Spanish gets Spain's (El País and El Mundo). Either country can be asked for in either language, such as "what's the news in Spain?". Ask for more on a story and he uses the newsroom's own summary.

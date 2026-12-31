@@ -329,7 +329,7 @@ def songs(minutes):
         print(f"INFO  {kind}: available {available()} MB, app {numbers()['pss_mb']} MB", flush=True)
     sound_choice("video")
     mark(); start("--es screen HOME"); time.sleep(3); a = picture("home-video"); start("--es screen RECIPE"); time.sleep(3); b = picture("docked-video")
-    check("and carries on beside the clock and a recipe", colours(a, (600, 104, 912, 306)) > 200 and colours(b, (744, 104, 946, 306)) > 200 and frames()["frames"] > 30, f"{colours(a, (600, 104, 912, 306))} and {colours(b, (744, 104, 946, 306))} colours")
+    check("and carries on beside the clock and a recipe", colours(a, (600, 84, 912, 286)) > 200 and colours(b, (744, 104, 946, 306)) > 200 and frames()["frames"] > 30, f"{colours(a, (600, 84, 912, 286))} and {colours(b, (744, 104, 946, 306))} colours")
     mark(); start("--ei ringIn 3"); rang, _ = wait("ringing=true", 10); time.sleep(3); hushed = frames(); tap(338, 363); time.sleep(4); back = frames()
     check("a timer pauses the song and it carries on afterwards", rang and "paused true" in hushed["last"] and "paused false" in back["last"], f"{hushed['last'][-60:]} -> {back['last'][-60:]}")
     Gemini.now.play = "long"; adb("reverse", "tcp:8765", "tcp:8765"); mark(); start("--es live ws://127.0.0.1:8765/"); wait("voice=LISTENING", 10); time.sleep(2.2); low = frames(); wait("voice=OFF", 25); time.sleep(3); high = frames()

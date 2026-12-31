@@ -196,6 +196,7 @@ public final class RenderPreviews {
         u.settings.clock=Settings.Clock.H12;long noon=h.now;h.now=at(22,48);u.settings.themeOverride=1;video("21-youtube-home-12h-day",u,h);h.now=noon;u.settings.themeOverride=-1;u.settings.clock=Settings.Clock.SYSTEM;
         u.timers.start("Pasta",12*60_000L,h.now-90_000L);u.timers.start("Garlic bread",20*60_000L,h.now-90_000L);
         video("21-youtube-home-timers-day",u,h);
+        u.show(AppUi.Screen.MUSIC);video("21-youtube-playing-timer-day",u,h);u.show(AppUi.Screen.HOME);
         u.settings.clock=Settings.Clock.H12;video("21-youtube-home-timers-12h-day",u,h);u.settings.clock=Settings.Clock.SYSTEM;
         h.phone=new AppUi.PhonePage("http://192.168.1.50:40123/#7K3MQ2XA9RTB","192.168.1.50:40123","7K3M-Q2XA-9RTB","");u.recipes().add(tortilla());u.timers.remind("Take the chicken out",h.now+3600_000L,h.now);for(String s:new String[]{"Milk","Bananas"})u.shopping.add(s,h.now);
         for(AppUi.Screen s:new AppUi.Screen[]{AppUi.Screen.PHONE,AppUi.Screen.RECIPES,AppUi.Screen.TIMERS,AppUi.Screen.NEW_TIMER,AppUi.Screen.KITCHEN,AppUi.Screen.SHOPPING,AppUi.Screen.LIGHTS,AppUi.Screen.WEATHER,AppUi.Screen.SETTINGS,AppUi.Screen.CONTROLS}){

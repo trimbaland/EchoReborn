@@ -206,6 +206,45 @@ public class YouTubeScreensTest {
         assertTrue(p.has("Alpha")); host.now += 31_000; draw(); assertFalse("closes by itself", p.has("Tap the line"));
         tap("Out of time? Tap the words"); tap("Alpha"); assertEquals(0, music.sung);
     }
+    private Map<String, Object> ask(String tool, Object... args) { return new org.echoreborn.display.core.assistant.HouseholdTools(ui.household()).execute(tool, Json.o(args)); }
+    @Test public void askingForASongFillsTheScreenWithIt() {
+        assertEquals(true, ask("play_song", "title", "Evening Light", "artist", "Demo Artist").get("ok")); draw();
+        assertEquals(AppUi.Screen.MUSIC, ui.screen());
+        // An advert can last longer than the time after which the clock comes back.
+        host.now += 80_000; music.session.onState(3); draw(); assertEquals(AppUi.Screen.MUSIC, ui.screen()); assertTrue(ui.nextRedrawDelay() >= 1000);
+        music.session.onState(1); music.session.onTime(3, 220); draw();
+        assertTrue(p.has("First line of")); assertTrue(music.wanted); assertPlayerClear("music");
+        host.now += 30 * 60_000L; music.session.onTime(4, 220); draw(); assertEquals("music keeps the screen", AppUi.Screen.MUSIC, ui.screen());
+        tap("Clock"); assertEquals(AppUi.Screen.HOME, ui.screen()); assertPlayerClear("clock"); assertTrue(p.has("Evening Light")); assertFalse(p.has("First line of"));
+        music.session.next(); music.session.onState(1); draw(); assertEquals("the next song leaves the clock alone", AppUi.Screen.HOME, ui.screen());
+        tap("Show the lyrics"); assertEquals(AppUi.Screen.MUSIC, ui.screen()); assertTrue(p.has("First line of"));
+        tap("13:36"); assertEquals("the time is a way back too", AppUi.Screen.HOME, ui.screen());
+    }
+    @Test public void theClockCanPauseTheSong() {
+        playSomething(); ui.show(AppUi.Screen.HOME); draw(); ui.tap(880, 318); assertEquals("pause", music.last()); draw(); ui.tap(880, 318); assertEquals("play", music.last());
+        assertEquals(AppUi.Screen.HOME, ui.screen());
+    }
+    @Test public void screensCanBeAskedForAloud() {
+        playSomething(); assertEquals(true, ask("show_screen", "screen", "music").get("ok")); draw(); assertTrue(p.has("First line of"));
+        assertEquals(true, ask("show_screen", "screen", "clock").get("ok")); assertEquals(AppUi.Screen.HOME, ui.screen());
+        assertEquals(false, ask("show_screen", "screen", "garden").get("ok"));
+        ask("control_music", "action", "pause"); ask("control_music", "action", "next"); assertEquals("only asking for music brings it up", AppUi.Screen.HOME, ui.screen());
+        ask("control_music", "action", "play"); assertEquals(AppUi.Screen.MUSIC, ui.screen());
+    }
+    @Test public void aRecipeKeepsTheScreenWhenMusicIsAskedFor() {
+        ui.importRecipe(org.echoreborn.display.core.recipe.Recipe.parse("ECHO RECIPE 1\nTitle: Lemon pasta\nLanguage: en\nServes: 3\nIngredients:\n- 1 lemon\nSteps:\n1. Boil.\n2. Toss."));
+        ask("play_song", "title", "Evening Light", "artist", "Demo Artist"); draw();
+        assertEquals(AppUi.Screen.RECIPE, ui.screen()); assertPlayerClear("beside the recipe");
+    }
+    @Test public void aTimerStaysInViewOverTheMusic() {
+        ui.timers.start("Pasta", 12 * 60_000L, host.now); playSomething(); ui.show(AppUi.Screen.MUSIC); draw();
+        assertTrue(p.has("Pasta")); assertTrue(ui.nextRedrawDelay() <= 1010); assertPlayerClear("music with a timer");
+        tap("Pasta"); assertEquals(AppUi.Screen.TIMERS, ui.screen());
+    }
+    @Test public void aSongThatCannotBeFoundSaysSoThenTheClockReturns() {
+        assertEquals(true, ask("play_song", "title", "Nothing like it", "artist", "Nobody").get("ok")); draw();
+        assertTrue(p.texts.toString(), p.has("Couldn't find that song")); host.now += 61_000; draw(); assertEquals(AppUi.Screen.HOME, ui.screen());
+    }
     @Test public void wordsChangeOnTheirBeat() {
         music.words = "[00:01.00]Alpha\n[00:09.00]Bravo";
         playSomething(); ui.show(AppUi.Screen.MUSIC); music.session.onTime(8.8, 220); draw();

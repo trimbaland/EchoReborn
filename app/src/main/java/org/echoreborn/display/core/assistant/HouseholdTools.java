@@ -30,6 +30,10 @@ public final class HouseholdTools {
         void timersChanged();
         void shoppingChanged();
         default Map<String,Object> showWeather(){return Json.o("ok",false,"error","Weather screen unavailable");}
+        /** A song or mix was asked for and accepted: the music comes up. */
+        default void musicAsked(){}
+        /** "clock" or "music". */
+        default Map<String,Object> showScreen(String name){return Json.o("ok",false,"error","Unavailable");}
         default Map<String,Object> listToPhone(){return Json.o("ok",false,"error","Unavailable");}
         default java.time.ZoneId zone(){return java.time.ZoneId.systemDefault();}
         default Map<String,Object> showRecipe(org.echoreborn.display.core.recipe.Recipe recipe,boolean replace){return Json.o("ok",false,"error","Recipe screen unavailable");}
@@ -99,6 +103,8 @@ public final class HouseholdTools {
             fn("list_devices","List the connected lights and smart plugs with their real on/off state. Use for questions such as 'what lights are on?' or before switching a whole room.", null),
             fn(END_CONVERSATION,"End the conversation and close the assistant without speaking. Call when the person says goodbye, thanks you with nothing further to ask, tells you to stop talking or go away, or when what you hear is not meant for you.", null),
             fn("show_weather", "Open the local weather forecast screen when the user explicitly asks to see weather on the display; use get_weather for spoken facts.", null),
+            fn("show_screen", "Change what the display shows: clock is the main screen with the time, music is the song that is playing with its lyrics. For 'go back to the main screen', 'show me the clock', 'show the lyrics', 'vuelve al reloj', 'enséñame la letra'. The music carries on either way.",
+                Json.o("screen", Json.o("type", "STRING", "enum", Json.a("clock", "music"))), "screen"),
             fn("set_timer", "Start a countdown timer. Timers ring on the display even if the app is closed.",
                 Json.o("name", str("Short name, e.g. 'pasta', 'oven', 'arroz'. Empty for an unnamed timer."),
                        "duration_seconds", Json.o("type", "INTEGER", "description", "Total length in seconds.")),
@@ -164,6 +170,7 @@ public final class HouseholdTools {
         try {
             switch (name) {
                 case "show_weather": return h.showWeather();
+                case "show_screen": return h.showScreen(s(args,"screen"));
                 case "set_timer": return setTimer(args);
                 case "set_reminder": return setReminder(args);
                 case "show_recipe": return showRecipe(args);
@@ -348,7 +355,9 @@ public final class HouseholdTools {
         org.echoreborn.display.core.music.YouTubeSession y = h.music().youtube();
         if (y == null) return error("Favourites need YouTube as the music source in Settings.");
         if (y.favouriteCount() == 0) return error("No favourites are saved yet. While a song plays, tap its heart or ask to add it.");
-        return y.playFavourites() ? Json.o("ok", true, "songs", y.favouriteCount(), "note", "Starting shuffled. Playback is not confirmed.") : error("The favourites can't be played right now. Check Music on the display.");
+        boolean ok = y.playFavourites();
+        if (ok) h.musicAsked();
+        return ok ? Json.o("ok", true, "songs", y.favouriteCount(), "note", "Starting shuffled. Playback is not confirmed.") : error("The favourites can't be played right now. Check Music on the display.");
     }
 
     private Map<String, Object> playSong(Map<String, Object> a) {
@@ -358,6 +367,7 @@ public final class HouseholdTools {
         String title = s(a, "title");
         if (title.isEmpty()) return error("title is required");
         boolean ok = m.playSong(title, s(a, "artist"));
+        if (ok) h.musicAsked();
         return ok ? Json.o("ok", true, "requested", m.lastRequest(),
                         "note", "The request was queued. Playback is not confirmed.")
                   : error(m.appName()+" cannot take song requests right now. Check Music on the display.");
@@ -370,6 +380,7 @@ public final class HouseholdTools {
         if(m.youtube()!=null&&org.echoreborn.display.core.music.YouTubeSession.meansFavourites(q))return playFavourites();
         if(!m.available())return error(m.setupHint());
         if(!m.playMusic(q,kind.equals("playlist")))return error(m.appName()+" cannot handle this search right now. Check Music on the display.");
+        h.musicAsked();
         return Json.o("ok",true,"requested",q,"note","Playlist request queued. Actual playback not yet confirmed.");
     }
     private Map<String,Object> deviceControl(Map<String,Object> a,boolean volume){
@@ -386,7 +397,7 @@ public final class HouseholdTools {
         if (!m.available() && !m.canControl()) return error("No music is set up yet, but play_radio works.");
         if (!m.canControl()) return error("Nothing is playing. Ask for a song first.");
         switch (s(a, "action")) {
-            case "play": if(!m.canToggle(false)) return error("Music cannot resume now."); m.play(); break;
+            case "play": if(!m.canToggle(false)) return error("Music cannot resume now."); m.play(); if(m.radio()==null||!m.radio().active()) h.musicAsked(); break;
             case "pause": if(!m.canToggle(true)) return error("Music cannot pause now."); m.pause(); break;
             case "next": if(!m.canSkip(true)) return error("Skipping forward is not available now."); m.next(); break;
             case "previous": if(!m.canSkip(false)) return error("Skipping back is not available now."); m.previous(); break;
