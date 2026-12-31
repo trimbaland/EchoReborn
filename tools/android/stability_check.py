@@ -321,15 +321,15 @@ def songs(minutes):
     for kind in ("vp9", "h264"):
         mark(); start(f"--es screen MUSIC --es player http://127.0.0.1:8124/stand_in_player.js --es youtube clip_{kind}{'_' * (6 - len(kind))}"); on, took = wait("state 1", 30, "EchoRebornYouTube"); time.sleep(8)
         a = picture(f"music-{kind}"); time.sleep(1.2); b = picture("again"); f = frames(); sound = [l for l in sh("dumpsys audio").splitlines() if "state:started" in l and "USAGE_MEDIA" in l]
-        box = (40, 96, 520, 366); moving = a and b and a.crop(box).tobytes() != b.crop(box).tobytes()
-        corners = [colours(a, c) for c in ((44, 100, 84, 140), (476, 100, 516, 140), (44, 322, 84, 362), (476, 322, 516, 362))]; later = [colours(b, c) for c in ((44, 100, 84, 140), (476, 100, 516, 140), (44, 322, 84, 362), (476, 322, 516, 362))]
+        box = (48, 104, 432, 320); moving = a and b and a.crop(box).tobytes() != b.crop(box).tobytes()
+        corners = [colours(a, c) for c in ((52, 108, 92, 148), (388, 108, 428, 148), (52, 276, 92, 316), (388, 276, 428, 316))]; later = [colours(b, c) for c in ((52, 108, 92, 148), (388, 108, 428, 148), (52, 276, 92, 316), (388, 276, 428, 316))]
         check(f"{kind}: the picture fills its frame", all(max(n, m) > 3 for n, m in zip(corners, later)), f"colours in the corners {corners} and {later}")
         check(f"{kind}: the clip plays, is seen and moves", on and colours(a, box) > 200 and moving, f"starts in {took:.1f} s, {colours(a, box)} colours, {f}")
         check(f"{kind}: its sound is playing", sound and "muted false" in f["last"], (sound or ["none"])[0].strip()[:120])
         print(f"INFO  {kind}: available {available()} MB, app {numbers()['pss_mb']} MB", flush=True)
     sound_choice("video")
     mark(); start("--es screen HOME"); time.sleep(3); a = picture("home-video"); start("--es screen RECIPE"); time.sleep(3); b = picture("docked-video")
-    check("and carries on beside the clock and a recipe", colours(a, (600, 84, 912, 286)) > 200 and colours(b, (744, 104, 946, 306)) > 200 and frames()["frames"] > 30, f"{colours(a, (600, 84, 912, 286))} and {colours(b, (744, 104, 946, 306))} colours")
+    check("and carries on beside the clock and a recipe", colours(a, (548, 86, 904, 286)) > 200 and colours(b, (744, 104, 946, 306)) > 200 and frames()["frames"] > 30, f"{colours(a, (548, 86, 904, 286))} and {colours(b, (744, 104, 946, 306))} colours")
     mark(); start("--ei ringIn 3"); rang, _ = wait("ringing=true", 10); time.sleep(3); hushed = frames(); tap(338, 363); time.sleep(4); back = frames()
     check("a timer pauses the song and it carries on afterwards", rang and "paused true" in hushed["last"] and "paused false" in back["last"], f"{hushed['last'][-60:]} -> {back['last'][-60:]}")
     Gemini.now.play = "long"; adb("reverse", "tcp:8765", "tcp:8765"); mark(); start("--es live ws://127.0.0.1:8765/"); wait("voice=LISTENING", 10); time.sleep(2.2); low = frames(); wait("voice=OFF", 25); time.sleep(3); high = frames()

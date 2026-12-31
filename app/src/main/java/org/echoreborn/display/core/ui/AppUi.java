@@ -933,7 +933,7 @@ public final class AppUi {
         p.text(dateText(now), PAD + 4, below ? 96 : 108, 27, Painter.Weight.REGULAR, c.accent, Painter.LEFT, 0.02f);
         String[] tp = timeParts(now);
         float maxClockW = W * (docked ? 0.72f : 0.53f);
-        if (video && !docked) maxClockW = W - 2 * PAD - 336 - (tp[1].isEmpty() ? 0 : p.measure(tp[1], 34, Painter.Weight.REGULAR, 0.02f) + 12);
+        if (video && !docked) maxClockW = W - 2 * PAD - 388 - (tp[1].isEmpty() ? 0 : p.measure(tp[1], 34, Painter.Weight.REGULAR, 0.02f) + 12);
         float size = Draw.shrinkToFit(p, tp[0], below ? 158 : 212, Painter.Weight.LIGHT, -0.01f, maxClockW, 100);
         float clockBaseline = below ? 232 : 296;
         p.text(tp[0], PAD - size * 0.04f, clockBaseline, size, Painter.Weight.LIGHT, c.text, Painter.LEFT, -0.01f);
@@ -1041,15 +1041,23 @@ public final class AppUi {
         }
     }
 
+    /** A card with the video set into it, painted only around the video: nothing may be drawn where the player is. */
+    private void frame(Painter p, Palette c, float l, float t, float r, float b, float vl, float vt, float vr, float vb) {
+        for (float[] side : new float[][]{{l, t, r, vt}, {l, vt, vl, vb}, {vr, vt, r, vb}, {l, vb, r, b}}) {
+            p.save(); p.clip(side[0], side[1], side[2], side[3]); p.fillRoundRect(l, t, r, b, 20, c.surface); p.restore();
+        }
+    }
     /** At least 200 pixels each way, as YouTube requires, with a bar underneath that opens the words. */
     private void drawHomeVideo(Painter p, Palette c) {
         TrackState track = music.track();
-        float r = W - PAD + 8, l = r - 312, t = 84, b = 286, top = 292, bottom = 344;
+        // The video keeps its own 16:9 shape, so YouTube adds no black bars; the card goes around it, never over it.
+        float edge = 8, right = W - PAD + 8, r = right - edge, l = r - 356, t = 86, b = t + 200, top = b, bottom = 343;
+        frame(p, c, l - edge, t - edge, right, bottom, l, t, r, b);
         host.placePlayer(l + hitOffsetX, t + hitOffsetY, r + hitOffsetX, b + hitOffsetY);
         p.fillRect(l, t, r, b, 0xff000000);
-        p.fillRoundRect(l, top, r, bottom, 14, isPressed(l, top, r - 60, bottom) ? c.hairline : c.surface);
-        p.text(Draw.fit(p, track.title, 20, Painter.Weight.REGULAR, 0, r - l - 80), l + 14, top + 22, 20, Painter.Weight.REGULAR, c.text, Painter.LEFT, 0);
-        p.text(i18n().spanish ? "Ver la letra" : "Show the lyrics", l + 14, top + 43, 18, Painter.Weight.MEDIUM, c.accent, Painter.LEFT, 0);
+        if (isPressed(l, top, r - 60, bottom)) p.fillRoundRect(l, top + 3, r - 60, bottom - 3, 12, c.hairline);
+        p.text(Draw.fit(p, track.title, 21, Painter.Weight.REGULAR, 0, r - l - 76), l + 6, top + 25, 21, Painter.Weight.REGULAR, c.text, Painter.LEFT, 0);
+        p.text(i18n().spanish ? "Ver la letra" : "Show the lyrics", l + 6, top + 47, 18, Painter.Weight.MEDIUM, c.accent, Painter.LEFT, 0);
         hitPlain(l, top, r - 60, bottom, this::openSong);
         boolean on = music.youtube().wanted();
         Icons.draw(p, on ? Icons.Icon.PAUSE : Icons.Icon.PLAY, r - 32, (top + bottom) / 2, 26, 2.2f, c.text);
@@ -1057,7 +1065,7 @@ public final class AppUi {
     }
     private void drawTimersBelow(Painter p, Palette c, List<NamedTimer> active, long now) {
         // Room beside the video, less on narrower screens, keeping a place for "+2".
-        float x = PAD + 4, room = (docked ? W : W - PAD - 304) - x - 20;
+        float x = PAD + 4, room = (docked ? W : W - PAD - 364) - x - 20;
         float step = Math.min(224, (room - (active.size() > 2 ? 34 : 0)) / Math.min(2, active.size()));
         int shown = Math.min(2, active.size());
         for (int i = 0; i < shown; i++, x += step) {
@@ -2321,8 +2329,8 @@ public final class AppUi {
         }
         if (browse || !y.alive()) drawFindMusic(p, c, y); else drawVideo(p, c, y);
     }
-    /** The way back to the clock, the song, the next timer and the time, in one row above the video. */
-    private void musicTop(Painter p, Palette c, TrackState track) {
+    /** The way back to the clock, other music, the next timer and the time, in one row along the top. */
+    private void musicTop(Painter p, Palette c) {
         long now = host.now();
         String clock = i18n().spanish ? "Reloj" : "Clock";
         float l = 40, r = l + p.measure(clock, 22, Painter.Weight.MEDIUM, 0.02f) + 78;
@@ -2340,42 +2348,46 @@ public final class AppUi {
             hitPlain(x - 8, 8, edge, 88, () -> show(Screen.TIMERS));
             edge = x - 24; break;
         }
-        float x = r + 26, w = edge - x;
-        if (w < 80) return;
-        p.text(Draw.fit(p, track.title, 27, Painter.Weight.REGULAR, 0, w), x, track.artist.isEmpty() ? 58 : 44, 27, Painter.Weight.REGULAR, c.text, Painter.LEFT, 0);
-        p.text(Draw.fit(p, track.artist, 20, Painter.Weight.REGULAR, 0, w), x, 73, 20, Painter.Weight.REGULAR, c.accent, Painter.LEFT, 0);
+        String find = i18n().spanish ? "Buscar música" : "Find music";
+        float x = r + 14, w = p.measure(find, 22, Painter.Weight.MEDIUM, 0.02f) + 48;
+        if (x + w <= edge) pill(p, c, x, 20, x + w, 76, find, null, PillStyle.OUTLINE, c.hairline, () -> { browse = true; scroll[Screen.MUSIC.ordinal()] = 0; host.requestRedraw(); });
     }
     private void drawVideo(Painter p, Palette c, YouTubeSession y) {
         boolean es = i18n().spanish;
         TrackState track = music.track();
-        musicTop(p, c, track);
-        float l = 40, top = 96, r = l + 480, b = top + 270, x = r + 32, right = W - PAD + 8, w = right - x;
+        musicTop(p, c);
+        // One card holds the video, in its own 16:9 shape so YouTube adds no black bars, and everything about the song. The words get the rest.
+        float cl = 40, ct = 96, cr = cl + 400, cb = 452;
+        float l = cl + 8, top = ct + 8, r = cr - 8, b = top + 216, x = cr + 36, right = W - PAD + 8, w = right - x;
+        frame(p, c, cl, ct, cr, cb, l, top, r, b);
         host.placePlayer(l, top, r, b);
         p.fillRect(l, top, r, b, 0xff000000);
         String playing = (y.current() == null ? "" : y.current().id) + track.title + track.artist;
         if (!lyricsTrack.equals(playing)) { lyricsTrack = playing; choosingLine = false; scroll[Screen.MUSIC.ordinal()] = 0; }
         maxScroll[Screen.MUSIC.ordinal()] = 0;
         String problem = problemText(y.problem());
-        float words = top + 6;
+        float words = ct + 6;
         if (!problem.isEmpty()) {
             boolean searching = y.problem() == YouTubeSession.Problem.SEARCHING;
             float after = paragraph(p, problem, x, words + 24, w, 23, 4, searching ? c.muted : c.terracotta);
             String device = searching ? "" : music.deviceProblem(es);
             if (!device.isEmpty()) paragraph(p, device, x, after + 8, w, 20, 4, c.muted);
         }
-        else drawWords(p, c, track, x, words, w, b);
+        else drawWords(p, c, track, x, words, w, cb - 24);
 
         boolean on = y.wanted();
-        iconButton(p, c, l + 30, 420, Icons.Icon.SKIP_PREV, 23, c.text, true, music::previous);
-        iconButton(p, c, l + 112, 420, on ? Icons.Icon.PAUSE : Icons.Icon.PLAY, 26, c.text, true, on ? music::pause : music::play);
-        iconButton(p, c, l + 194, 420, Icons.Icon.SKIP_NEXT, 23, c.text, true, music::next);
-        // Between the player's buttons and "Find music" where there is room, so the words keep their place.
-        if (y.favouritable() != null && right - 220 - 46 - 30 > l + 486) heart(p, c, y, y.favouritable(), right - 220 - 46, 420, true);
+        YouTube.Song keep = y.favouritable();
+        float name = r - l - 12 - (keep == null ? 0 : 58);
+        p.text(Draw.fit(p, track.title, 25, Painter.Weight.REGULAR, 0, name), l + 6, 353, 25, Painter.Weight.REGULAR, c.text, Painter.LEFT, 0);
+        p.text(Draw.fit(p, track.artist, 19, Painter.Weight.REGULAR, 0, name), l + 6, 379, 19, Painter.Weight.REGULAR, c.accent, Painter.LEFT, 0);
+        if (keep != null) heart(p, c, y, keep, r - 28, 354, false);
+        iconButton(p, c, l + 30, 418, Icons.Icon.SKIP_PREV, 23, c.text, false, music::previous);
+        iconButton(p, c, l + 98, 418, on ? Icons.Icon.PAUSE : Icons.Icon.PLAY, 28, c.text, false, on ? music::pause : music::play);
+        iconButton(p, c, l + 166, 418, Icons.Icon.SKIP_NEXT, 23, c.text, false, music::next);
         int volume = host.volumePercent();
-        iconButton(p, c, l + 316, 420, Icons.Icon.MINUS, 22, c.muted, true, () -> music.adjustVolume(false));
-        p.text(volume < 0 ? "—" : volume + "%", l + 383, 429, 23, Painter.Weight.REGULAR, c.muted, Painter.CENTER, 0);
-        iconButton(p, c, l + 450, 420, Icons.Icon.PLUS, 22, c.muted, true, () -> music.adjustVolume(true));
-        pill(p, c, right - 220, 390, right, 450, es ? "Buscar música" : "Find music", null, PillStyle.OUTLINE, c.accent, () -> { browse = true; scroll[Screen.MUSIC.ordinal()] = 0; host.requestRedraw(); });
+        iconButton(p, c, r - 146, 418, Icons.Icon.MINUS, 22, c.muted, false, () -> music.adjustVolume(false));
+        p.text(volume < 0 ? "—" : volume + "%", r - 87, 426, 22, Painter.Weight.REGULAR, c.muted, Painter.CENTER, 0);
+        iconButton(p, c, r - 28, 418, Icons.Icon.PLUS, 22, c.muted, false, () -> music.adjustVolume(true));
     }
     private float paragraph(Painter p, String text, float x, float y, float w, float size, int most, int color) {
         List<String> lines = recipeWrap(p, text, size, w);
@@ -2401,9 +2413,9 @@ public final class AppUi {
             int i = lrc.current(track.positionMs);
             float y = top + 24;
             String line = lrc.textAt(i);
-            if (i >= 0) y = paragraph(p, line.isEmpty() ? "♪" : line, x, y + 10, w, 38, 4, c.text) + 4;
+            if (i >= 0) y = paragraph(p, line.isEmpty() ? "♪" : line, x, y + 14, w, 44, 4, c.text) + 6;
             for (int k = Math.max(0, i + 1); k < lrc.lines.size() && y < bottom; k++)
-                if (!lrc.textAt(k).isEmpty()) y = paragraph(p, lrc.textAt(k), x, y, w, 25, 2, c.muted) + 7;
+                if (!lrc.textAt(k).isEmpty()) y = paragraph(p, lrc.textAt(k), x, y, w, 28, 2, c.muted) + 9;
         } else if (!music.plainLyrics().isEmpty()) {
             int si = Screen.MUSIC.ordinal();
             List<String> lines = new ArrayList<>();

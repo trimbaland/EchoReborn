@@ -186,7 +186,7 @@ public class YouTubeScreensTest {
         assertTrue(p.has("Hey Pepe, play")); host.nextText = "evening"; tap("Search");
         assertTrue(p.has("Results for “evening”")); tap("Evening Light");
         assertEquals("load aaaaaaaaaaa", music.last()); music.session.onState(1); music.session.onTime(3, 220); draw();
-        assertPlayerClear("music"); assertTrue(host.player[2] - host.player[0] == 480 && host.player[3] - host.player[1] == 270);
+        assertPlayerClear("music"); assertEquals("no black bars", 16 / 9.0, (host.player[2] - host.player[0]) / (host.player[3] - host.player[1]), .01);
         assertTrue(p.has("First line of")); assertTrue(p.has("Demo Artist")); assertTrue(music.wanted);
         tap("Find music"); assertPlayerClear("choosing the next song"); assertTrue(p.has("Results for"));
         assertTrue("back returns to the video", ui.onBack()); draw(); assertTrue(p.has("Find music"));
@@ -215,7 +215,7 @@ public class YouTubeScreensTest {
         music.session.onState(1); music.session.onTime(3, 220); draw();
         assertTrue(p.has("First line of")); assertTrue(music.wanted); assertPlayerClear("music");
         host.now += 30 * 60_000L; music.session.onTime(4, 220); draw(); assertEquals("music keeps the screen", AppUi.Screen.MUSIC, ui.screen());
-        tap("Clock"); assertEquals(AppUi.Screen.HOME, ui.screen()); assertPlayerClear("clock"); assertTrue(p.has("Evening Light")); assertFalse(p.has("First line of"));
+        tap("Clock"); assertEquals(AppUi.Screen.HOME, ui.screen()); assertPlayerClear("clock"); assertEquals("no black bars", 16 / 9.0, (host.player[2] - host.player[0]) / (host.player[3] - host.player[1]), .01); assertTrue(p.has("Evening Light")); assertFalse(p.has("First line of"));
         music.session.next(); music.session.onState(1); draw(); assertEquals("the next song leaves the clock alone", AppUi.Screen.HOME, ui.screen());
         tap("Show the lyrics"); assertEquals(AppUi.Screen.MUSIC, ui.screen()); assertTrue(p.has("First line of"));
         tap("13:36"); assertEquals("the time is a way back too", AppUi.Screen.HOME, ui.screen());

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.8 — the video in a frame of its own (unreleased)
+**Changed**
+- **The lyrics lead on the music screen.** The line being sung is larger and has the whole height. The video is smaller and sits in one card with the song, its heart, the buttons and the volume. Find music moved to the top.
+- **On the clock, the video and its bar are one card.**
+- On both screens the video now has YouTube's own 16:9 shape, so there are no black bars at the sides on the clock. The frame goes around it, never over it, as YouTube requires. Beside a recipe and the other screens it is still a square.
+
+Checked with unit tests and drawn previews; not on the Echo yet.
+
 ## 0.8.7 — music that is not spoiled by listening (unreleased)
 **Fixed**
 - **Thin, quiet or scratchy music while Pepe listens.** The app opened the microphone as if for a phone call. On this Echo's Android, that is reported to move everything playing onto the audio driver's call path: quieter, without bass and warbling, for as long as the microphone is open, which with the wake word on is always. The microphone now opens the way voice assistants do. If that input delivers only silence, another is tried by itself. **Settings → Pepe → Set up → Microphone input** has Standard, Plain and Call (the old way).
