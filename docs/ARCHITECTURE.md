@@ -72,8 +72,9 @@ tools/setup/                   Drives the phone page in a real browser
   timer complete, which handles simultaneous completions and timers that ended
   while the device was off.
 - While anything is ringing, `TimerRingService` runs in the foreground, plays
-  the system alarm sound on the alarm stream (it stops after 5 minutes so an
-  empty house is not rung at forever) and posts a full-screen notification.
+  the app's own tune (`core/audio/Chime`) on the alarm stream, or the system alarm
+  sound if that fails (it stops after 5 minutes so an empty house is not rung at
+  forever), and posts a full-screen notification.
   The on-screen alert stays until Stop or +1 min.
 - The UI also completes due timers on every frame, in case an alarm is late.
 

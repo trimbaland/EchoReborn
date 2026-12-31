@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.1 — a softer alarm (unreleased)
+**Changed**
+- **Timers and reminders ring with a short music-box tune** instead of the shrill beeps. The notes are lower and die away by themselves. The first round plays at 40% and each one after is louder, reaching full strength on the fourth, after about 15 seconds, so that it still carries.
+- The tune is made by the app from sine waves, so there is no recording to license. With synthetic voices, "Hey Pepe" is heard over it about as often as over the old one, and it never set the wake word off.
+
+Not heard on the Echo's own speaker yet. See DAY-ONE-ACCEPTANCE R5 and R6.
+
 ## 0.9.0 — your own playlists (unreleased)
 **New**
 - **Save a playlist and ask for it by name.** While a style or playlist plays, say "Hey Pepe, save this playlist as acoustic Spanish", or tap Save playlist. Then "play my acoustic Spanish playlist" or "pon mi lista de…" plays that one every time, shuffled, without using a daily search. Pepe matches names across both languages, and asks when two could fit.
