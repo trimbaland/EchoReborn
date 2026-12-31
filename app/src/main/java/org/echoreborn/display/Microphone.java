@@ -57,4 +57,36 @@ final class Microphone {
         try { if (echo != null) echo.release(); } catch (RuntimeException ignored) { }
         try { record.release(); } catch (RuntimeException ignored) { }
     }
+
+    /**
+     * Listens to the music for a few seconds on each input and says, in numbers
+     * only, what the microphones hear. Nothing recorded is kept. Off the main
+     * thread, with the microphone free.
+     */
+    static String check() {
+        StringBuilder report = new StringBuilder();
+        for (int[] way : new int[][]{{MicRoute.STANDARD, 1}, {MicRoute.STANDARD, 2}, {MicRoute.PLAIN, 2}, {MicRoute.PLAIN, 4}}) {
+            String name = NAMES[way[0]] + " x" + way[1], line;
+            try { line = listen(name, SOURCES[way[0]], way[1]); }
+            catch (RuntimeException e) { line = name + ": not available"; }
+            Log.i("EchoRebornMic", "check " + line);
+            report.append(line).append('\n');
+        }
+        return report.toString().trim();
+    }
+    private static String listen(String name, int source, int channels) {
+        int rate = 16000; short[] all = new short[rate * 4 * channels];
+        // Beyond two there is no layout with a name: the channels are asked for by number.
+        AudioFormat.Builder f = new AudioFormat.Builder().setSampleRate(rate).setEncoding(AudioFormat.ENCODING_PCM_16BIT);
+        if (channels > 2) f.setChannelIndexMask((1 << channels) - 1); else f.setChannelMask(channels == 2 ? AudioFormat.CHANNEL_IN_STEREO : AudioFormat.CHANNEL_IN_MONO);
+        AudioRecord r = new AudioRecord.Builder().setAudioSource(source).setAudioFormat(f.build()).setBufferSizeInBytes(rate * channels).build();
+        try {
+            r.startRecording();
+            int at = 0, skip = rate / 2 * channels; // the first moments are still settling
+            while (skip > 0) { int n = r.read(all, 0, Math.min(skip, all.length)); if (n <= 0) throw new IllegalStateException(); skip -= n; }
+            while (at < all.length) { int n = r.read(all, at, all.length - at); if (n <= 0) throw new IllegalStateException(); at += n; }
+            r.stop();
+        } finally { r.release(); }
+        return org.echoreborn.display.core.audio.HearingCheck.describe(name, all, all.length, channels);
+    }
 }

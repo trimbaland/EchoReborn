@@ -525,14 +525,35 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         dialogs().setTitle("Pepe")
             .setItems(new String[]{es?"Probar micrófono y Pepe":"Test microphone and Pepe",
                 store.wakeEnabled()?(es?"Desactivar":"Turn off"):(es?"Activar":"Enable"),
-                (es?"Entrada del micrófono: ":"Microphone input: ")+microphones(es)[store.settings.microphone]},(d,i)->{
+                (es?"Entrada del micrófono: ":"Microphone input: ")+microphones(es)[store.settings.microphone],es?"Medir qué oye con música":"Measure hearing over music"},(d,i)->{
                 if(i==0)testWake();
                 else if(i==2)chooseMicrophone();
+                else if(i==3)measureHearing();
                 else if(store.wakeEnabled()){store.setWakeEnabled(false);voice.refreshWake();requestRedraw();}
                 else enablePepe();
             }).setNegativeButton(es?"Cerrar":"Close",null).show();
     }
     private static String[] microphones(boolean es){return es?new String[]{"Normal","Sencilla","Llamada"}:new String[]{"Standard","Plain","Call"};}
+    /** Numbers for working out how to hear the wake word over music on this device; see docs/DAY-ONE-ACCEPTANCE.md, V. */
+    private void measureHearing(){
+        boolean es=ui.i18n().spanish;
+        if(!voice.canEnrolWake()||checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED)return;
+        boolean playing=youtube!=null&&youtube.track().playing||music!=null&&music.track().playing||radio.radio().playing();
+        if(!playing){dialogs().setMessage(es?"Pon primero una canción, al volumen de siempre.":"Play a song first, as loud as you usually have it.").setPositiveButton("OK",null).show();return;}
+        AlertDialog wait=dialogs().setMessage(es?"Escuchando la música unos 20 segundos. No habléis, por favor.":"Listening to the music for about 20 seconds. Please don't talk.").setCancelable(false).show();
+        wake.pauseThen(()->{
+            Thread t=new Thread(()->{
+                String numbers="volume "+volumePercent()+"%, sound "+store.settings.sound+"\n"+Microphone.check();
+                android.util.Log.i("EchoRebornMic","check done, "+numbers.substring(0,numbers.indexOf('\n')));
+                view.post(()->{
+                    voice.refreshWake();
+                    if(isFinishing()||isDestroyed())return;
+                    wait.dismiss();dialogs().setTitle(es?"Qué oye Pepe":"What Pepe hears").setMessage(numbers).setPositiveButton("OK",null).show();
+                });
+            },"hearing-check");
+            t.setDaemon(true);t.start();
+        });
+    }
     /** Only for when music sounds wrong or Pepe is deaf; see core.audio.MicRoute. */
     private void chooseMicrophone(){
         boolean es=ui.i18n().spanish;

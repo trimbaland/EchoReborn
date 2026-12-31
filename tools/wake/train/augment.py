@@ -47,8 +47,18 @@ class Aug:
             x=fftconvolve(x,h.astype(np.float32))[:n]
         X=np.fft.rfft(x); f=np.fft.rfftfreq(n,1/16000); g=np.interp(np.log2(np.maximum(f,40)),np.linspace(np.log2(40),13,7),r.uniform(-7,7,7)); hp=r.uniform(40,260); lp=r.uniform(3400,9000); g=10**(g/20)/np.sqrt(1+(hp/np.maximum(f,1))**4)/np.sqrt(1+(f/lp)**8)
         return np.fft.irfft(X*g,n).astype(np.float32)
-    def finish(s,x,peak=None,snr=None,clean=.12):
-        r=s.r; x=s.room(x); peak=peak or float(np.exp(r.uniform(np.log(500),np.log(22000)))); x=x/(np.max(np.abs(x))+1e-6)*peak
+    def sung(s,n): # a song, usually with somebody else's voice as its singer
+        v=np.array(s.music[s.r.integers(len(s.music))]); v=np.resize(np.roll(v,-s.r.integers(len(v))),n)
+        if s.babble and s.r.random()<.7:
+            b=s.babble[s.r.integers(len(s.babble))].astype(np.float32)/30000; b=resample_poly(b,100,int(s.r.uniform(.75,1.3)*100)); v=v+np.resize(np.concatenate((b,np.zeros(int(s.r.uniform(.2,2)*16000)))),n)*s.r.uniform(.3,1)
+        return v/(np.max(np.abs(v))+1e-6)
+    def finish(s,x,peak=None,snr=None,clean=.12,loud=.35):
+        r=s.r
+        if r.random()<loud: # the display's own music, louder at the microphone than whoever is calling
+            x=s.room(x); peak=peak or float(np.exp(r.uniform(np.log(800),np.log(12000)))); x=x/(np.max(np.abs(x))+1e-6)*peak
+            on=np.abs(x)>peak*.05; v=s.room(s.sung(len(x))); v*=np.sqrt(np.mean(x[on]**2)+1e-6)/10**(r.uniform(-12,6)/20)/(np.sqrt(np.mean(v**2))+1e-6)
+            return np.clip(x+v+r.normal(0,r.uniform(4,40),len(x)),-32768,32767).astype(np.float32)
+        x=s.room(x); peak=peak or float(np.exp(r.uniform(np.log(500),np.log(22000)))); x=x/(np.max(np.abs(x))+1e-6)*peak
         rms=np.sqrt(np.mean(x[np.abs(x)>peak*.05]**2)+1e-6) if np.any(np.abs(x)>peak*.05) else peak*.1
         if r.random()>clean:
             v=s.noise(len(x)); snr=r.uniform(0,30) if snr is None else snr; v*=rms/10**(snr/20)/(np.sqrt(np.mean(v**2))+1e-6); x=x+v
