@@ -544,13 +544,17 @@ def offline():
 
 def room_light():
     """Night colours and brightness follow the light in the room. Android's sensor speaks once per change."""
-    def light(lux): adb("emu", "sensor", "set", "light", str(lux))
+    said = []
+    def light(lux): said.append(f"{time.strftime('%H:%M:%S')} set {lux}: {adb('emu', 'sensor', 'set', 'light', str(lux)).strip()}")
     def seen(pattern, seconds):
         found, took = wait(pattern, seconds); return found and int(re.search(r"bright=(\d+)", found).group(1)), took
     light(200); mark(); start("--ez reset true --ez autoBrightness true --ei theme 3 --es screen HOME"); bright, _ = seen(r"room=lit bright=(4[5-9]|[5-9]\d)", 15); shot("night-lights-on")
     light(0); dark, took = seen(r"room=dark bright=\d\b", 20); time.sleep(1); shot("night-lights-off")
     light(200); again, back = seen(r"room=lit bright=(4[5-9]|[5-9]\d)", 15)
     check("night follows the lights in the room", bright and dark and again and dark <= 10, f"{bright}% lit, {dark}% dark after {took:.0f} s, {again}% again after {back:.0f} s")
+    if not (bright and dark and again):  # whether the emulator, Android or the app lost the change
+        events = sh("dumpsys sensorservice").splitlines(); first = next((n for n, l in enumerate(events) if re.search(r"light.*last \d+ events", l, re.I)), None)
+        print("\n".join(["INFO  light " + l.strip() for l in said + (events[first:first + 12] if first is not None else ["no light events listed"])]), flush=True)
     start("--ei theme -1 --ez reset true")
 
 
