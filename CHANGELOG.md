@@ -2,8 +2,8 @@
 
 ## 0.9.1 — a softer alarm (unreleased)
 **Changed**
-- **Timers and reminders ring with a short music-box tune** instead of the shrill beeps. The notes are lower and die away by themselves. The first round plays at 40% and each one after is louder, reaching full strength on the fourth, after about 15 seconds, so that it still carries.
-- The tune is made by the app from sine waves, so there is no recording to license. With synthetic voices, "Hey Pepe" is heard over it about as often as over the old one, and it never set the wake word off.
+- **Timers and reminders ring with a few seconds of gentle flamenco guitar** instead of the shrill beeps. The notes are lower and die away by themselves. The first round plays at 40%, the second at 70% and the third, after about 14 seconds, at full strength, so that it still carries.
+- The tune is original and the app makes the guitar sound itself, so there is no recording to license. Each round has as much rest as tune, for "Hey Pepe" to be heard in. With synthetic voices it was heard slightly less often than over the old beeps at full strength, too small a difference to be sure of (see TESTING). The tune never set the wake word off.
 
 Not heard on the Echo's own speaker yet. See DAY-ONE-ACCEPTANCE R5 and R6.
 

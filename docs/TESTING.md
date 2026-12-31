@@ -62,11 +62,13 @@ chime in a simulated room, at Balanced:
 
 | Chime, compared with the voice | Heard, 0.9.1 tune | Heard, old beeps | Set off by either alone, 15 min |
 |---|---|---|---|
-| Quieter | 92% | 91% | 0 |
-| Louder | 76% | 75% | 0 |
-| Four times louder | 64% | 64% | 0 |
+| Quieter | 89% | 91% | 0 |
+| Louder | 62% | 75% | 0 |
+| Four times louder | 57% | 64% | 0 |
 
-With 56 tries, small differences mean nothing. Measured on 31 December 2026 with two
+With 56 tries, a gap of up to about 17 points can be chance, but the new tune was lower
+in all three rows. The first two rounds ring quieter than this. A shorter rest, 2.2
+seconds instead of 3.6, was heard 46% of the time in the last row. Measured on 31 December 2026 with two
 voice models and the wake word model in the app. Earlier figures for the old beeps (78
 to 94%) came from more voice models and a different test script.
 
