@@ -38,6 +38,7 @@ public class YouTubeTest {
     private Object answer(String url) throws Exception {
         requests.add(url);
         if (failure != null) throw failure;
+        if (url.contains("/playlists?")) return Json.o("items", Json.a());
         List<Object> items = new ArrayList<>();
         if (url.contains("/search?") && url.contains("type=playlist")) items.add(Json.o("id", Json.o("playlistId", "PL0123456789"), "snippet", Json.o("title", playlistTitle)));
         else if (url.contains("/search?")) for (String id : found) items.add(Json.o("id", Json.o("videoId", id), "snippet", Json.o("title", "Tom &amp; Jerry")));
@@ -320,5 +321,11 @@ public class YouTubeTest {
             assertEquals(link, "PL0123456789", YouTube.playlistIn(link));
         for (String link : new String[]{null, "", "chill house", "https://www.youtube.com/watch?v=M7lc1UVf-VE", "https://example.com/?list=PL0123456789", "https://notyoutube.com/playlist?list=PL0123456789", "https://youtube.com/playlist?list=LL"})
             assertEquals(link, "", YouTube.playlistIn(link));
+    }
+    @Test public void namesAreSuggestedFromTitles() {
+        String[][] t = {{"Chill House Mix 2026 🌴 | Summer Vibes", "Chill House Mix 2026"}, {"Guitarra Española - Relajante", "Guitarra Española"}, {"🔥🔥 | Party!!", "Party"}, {"(Official) Jazz", "Official Jazz"}, {"Lo-fi & chill", "Lo-fi & chill"}, {"", ""}, {null, ""}, {"💃", ""}};
+        for (String[] x : t) assertEquals(x[0], x[1], YouTube.shortName(x[0]));
+        String cut = YouTube.shortName("The very best acoustic Spanish songs for long Sunday mornings"); assertTrue(cut.length() <= 40); assertTrue(cut.startsWith("The very best acoustic")); assertFalse(cut.endsWith(" "));
+        assertEquals("", yt.suggestName("PLaaaaaaaaaa"));
     }
 }

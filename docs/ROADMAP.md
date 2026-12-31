@@ -13,7 +13,7 @@ part. "Emulator" means the real app on Android 11 in the cloud.
 | Spotify | Optional, off by default | Premium account; not a priority |
 | Lights and plugs: Tapo, Smart Life, Home Assistant | Built, one list; simulated devices | Real bulbs and plugs |
 | Weather and rain times | Built, Open-Meteo, no key | Accuracy against the window |
-| Recipes | Built: from Pepe, or pasted on a phone | Pairing once, so Share reaches the display directly |
+| Recipes | Built: from Pepe, or pasted on a phone | Sharing from a linked phone (0.9.0) on real phones |
 | Shopping list | Built; to and from a phone by code | Staying in step with phones |
 | Set up from a phone | Built, encrypted; real browser on a desktop | Real phones |
 

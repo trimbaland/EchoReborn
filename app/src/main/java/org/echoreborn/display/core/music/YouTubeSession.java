@@ -257,6 +257,13 @@ public final class YouTubeSession {
         return new ArrayList<>(ids);
     }
     private static List<YouTube.Song> longEnough(List<YouTube.Song> songs) { songs.removeIf(s -> s.durationMs < 45_000); return songs; }
+    /** A short name to offer for a playlist, from YouTube's title, or "". Waits for the answer: not for the main thread. */
+    public String suggestName(String id) {
+        try {
+            List<Object> items = org.echoreborn.display.core.util.Json.arr(org.echoreborn.display.core.util.Json.path(api.get(YouTube.playlistDetails(id)), "items"));
+            return items == null || items.isEmpty() ? "" : YouTube.shortName(org.echoreborn.display.core.util.Json.str(org.echoreborn.display.core.util.Json.path(items.get(0), "snippet", "title")));
+        } catch (Exception e) { return ""; }
+    }
     /** Asks YouTube whether this playlist can be played here. NONE if so. Waits for the answer: not for the main thread. */
     public Problem checkPlaylist(String id) {
         try { return longEnough(details(listed(id, 1))).isEmpty() ? Problem.NO_LIST : Problem.NONE; }

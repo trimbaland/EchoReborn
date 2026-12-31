@@ -517,6 +517,32 @@ def phone():
     start("--ez reset true --es screen HOME")
 
 
+def button(text, seconds=12):
+    """Taps a button of Android's own dialogs, found by its words."""
+    until = time.time() + seconds
+    while time.time() < until:
+        sh("uiautomator dump /data/local/tmp/ui.xml"); xml = sh("cat /data/local/tmp/ui.xml")
+        m = re.search(r'text="' + re.escape(text) + r'"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml, re.I)
+        if m: a, b, c, d = map(int, m.groups()); tap((a + c) // 2, (b + d) // 2); return True
+        time.sleep(1)
+    print("INFO  on the screen instead of", text, "->", re.findall(r'text="([^"]+)"', xml)[:12], flush=True); return False
+
+
+def sharing():
+    """This one device plays both parts: the display with its code up, and the phone that links to it and shares."""
+    share = f"{APP}/.ShareActivity"
+    def send(text): sh(f"am start -a android.intent.action.SEND -t text/plain -n {share} --es android.intent.extra.TEXT '{text}'")
+    start("--ez reset true"); mark(); start("--es phone link"); link, _ = wait("http", 8, "EchoRebornPhone"); link = (re.search(r"http://\S+", link or "") or [""])[0]
+    if not link: check("a phone can be linked", False, now_state()[:80]); return
+    at, code = link.split("//")[1].split("/")[0], link.split("#")[1].split(".")[0]
+    sh(f"am start -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d 'echoreborn://link?at={at}&code={code}'"); time.sleep(2); shot("share-link")
+    asked = button("Link"); said = asked and button("OK", 25); shot("share-linked"); check("a phone is linked with one tap", said)
+    start("--es screen HOME"); time.sleep(1); mark(); send("milk, eggs"); asked = button("Shopping list"); a, _ = wait("list=2", 15); shot("share-shopping"); check("then shares with no code", asked and a, now_state()[:120]); button("OK", 6)
+    send("https://youtube.com/playlist?list=PL0123456789"); time.sleep(4); shot("share-playlist"); xml_ok = button("OK", 12); check("a playlist without a YouTube key gets an answer from the display", xml_ok)
+    old = pid(); sh("am force-stop " + APP); start("--es screen HOME"); time.sleep(3); mark(); send("bread"); asked = button("Shopping list"); a, _ = wait("list=3", 15); check("and still after a restart", asked and a and pid() != old, now_state()[:120]); button("OK", 6)
+    start("--ez reset true --es screen HOME")
+
+
 def hands_free():
     mark(); start("--ez wake true"); start("--ei ringIn 3"); rang, _ = wait("ringing=true.*wake=Ready|wake=Ready.*ringing=true", 15); time.sleep(1); shot("alarm"); check("the wake word is listened for while an alarm rings", rang, now_state()[-90:])
     start("--ez wakeWord true"); time.sleep(.5); mark(); time.sleep(3); start("--ez wakeWord true"); off, _ = wait("ringing=false", 6); time.sleep(1); shot("alarm-stopped"); check("and stops it", off and "voice=OFF" in now_state()); start("--ez wake false")
@@ -583,7 +609,7 @@ def main():
     prepare(); opening(); time.sleep(3); base = numbers(); print("INFO  at start", base, flush=True)
     only = sys.argv[2] if len(sys.argv) > 2 else ""
     if only == "songs": steps = (radio, lambda: songs(3),)
-    else: steps = (alarms, away, recovery, clock, video, lambda: talking(server), radio, phone, hands_free, offline, lambda: coming_and_going(base), lambda: songs(15 if LONG else 1), lambda: random_touches(0), lambda: random_touches(1), room_light, overnight)
+    else: steps = (alarms, away, recovery, clock, video, lambda: talking(server), radio, phone, sharing, hands_free, offline, lambda: coming_and_going(base), lambda: songs(15 if LONG else 1), lambda: random_touches(0), lambda: random_touches(1), room_light, overnight)
     for step in steps:
         try: print("INFO  seed", SEED) if step is overnight else None; step()
         except Exception as e: check(getattr(step, "__name__", "step"), False, f"the check itself failed: {e!r}")

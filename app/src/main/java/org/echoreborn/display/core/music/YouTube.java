@@ -67,6 +67,21 @@ public final class YouTube {
         if (!playlistId(id)) throw new IllegalArgumentException("Invalid playlist");
         return API + "playlistItems?part=contentDetails&maxResults=50&playlistId=" + id + (page.isEmpty() ? "" : "&pageToken=" + enc(page));
     }
+    /** Costs one of 10,000 daily units. */
+    static String playlistDetails(String id) {
+        if (!playlistId(id)) throw new IllegalArgumentException("Invalid playlist");
+        return API + "playlists?part=snippet&id=" + id;
+    }
+    /** Something to say aloud: "Chill House Mix 2026 🌴 | Summer Vibes" suggests "Chill House Mix 2026". */
+    static String shortName(String title) {
+        if (title == null) return "";
+        for (String part : title.split("\\s*[|•·(\\[{:/]\\s*|\\s+[-–—]\\s+")) {
+            String name = part.replaceAll("[^\\p{L}\\p{N}\\p{M}&'’\\s-]+", " ").replaceAll("\\s+", " ").trim();
+            if (name.length() > 40) name = name.substring(0, 40).replaceAll("\\s+\\S*$", "");
+            if (name.matches(".*\\p{L}.*")) return name;
+        }
+        return "";
+    }
     static String nextPage(Object reply) { String t = Json.str(Json.path(reply, "nextPageToken")); return t == null ? "" : t; }
     /** The playlist in a link shared from YouTube or YouTube Music, or "" if there is none. */
     public static String playlistIn(String shared) {

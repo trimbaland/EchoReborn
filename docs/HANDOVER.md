@@ -66,8 +66,8 @@ machines, so the player was proven with a stand-in video. If it struggles on the
 
 ## 3. Then, in rough order of value
 
-1. **Pair once** (DAY-ONE A1 to A6): Share on a phone reaches the display with nothing open
-   on it. Not started. Today each transfer needs a code scanned from the screen.
+1. **Pair once** (DAY-ONE A1 to A6): built in 0.9.0 (`HomeDoor`, `DisplayClient`, `ShareActivity`), not yet tried with real phones.
+   Share on a linked phone reaches the display with no code. Not built: queueing while the display is off.
 2. **Radio connections on Android 15.** Thirty quick station changes leave two open. Not
    seen on Android 11.
 3. **COPE takes 40 seconds the first time**, because dead addresses come first in the directory.

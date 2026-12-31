@@ -62,6 +62,9 @@ public class YouTubeScreensTest {
         float[] player = new float[4]; int setups; List<String> found = new ArrayList<>();
         @Override public void placePlayer(float l, float t, float r, float b) { player = new float[]{l, t, r, b}; }
         @Override public void setupYouTube() { setups++; }
+        int linked, managed;
+        @Override public int linkedPhones() { return linked; }
+        @Override public void managePhones() { managed++; }
     }
     static final class Voice implements VoicePort {
         LiveSession.State state = LiveSession.State.OFF;
@@ -243,6 +246,16 @@ public class YouTubeScreensTest {
         music.session.release(); ui.show(AppUi.Screen.MUSIC); draw(); ui.tap(960 - 48 - 26, 252); draw(); host.nextText = "Monday"; tap("Rename"); assertEquals("Monday", music.session.playlists().get(0).name);
         ui.tap(960 - 48 - 26, 252); draw(); tap("Delete"); assertTrue(music.session.playlists().isEmpty()); assertTrue(p.has("save this playlist as"));
         tap("Add a link"); assertEquals(AppUi.Screen.PHONE, ui.screen()); assertTrue(p.has("Paste the link"));
+    }
+    @Test public void phonesAreLinkedFromSettings() {
+        host.phone = new AppUi.PhonePage("http://192.168.1.9:40000/#0123456789AB.link", "192.168.1.9:40000", "0123-4567-89AB", "");
+        ui.show(AppUi.Screen.SETTINGS); draw(); assertFalse(p.has("linked")); tap("Link a phone"); assertEquals(AppUi.Screen.PHONE, ui.screen()); assertTrue(p.has("Tap “Link this phone”")); assertTrue(p.has("straight here"));
+        ui.show(AppUi.Screen.SETTINGS); host.linked = 2; draw(); tap("2 linked"); assertEquals(1, host.managed);
+    }
+    @Test public void aRecipeFromAnotherRoomDoesNotInterruptTheCook() {
+        String recipe = "ECHO RECIPE 1\nTitle: %s\nLanguage: en\nServes: 3\nIngredients:\n- 1 lemon\nSteps:\n1. Boil.\n2. Toss.\n3. Serve.";
+        assertTrue(ui.deliverRecipe(org.echoreborn.display.core.recipe.Recipe.parse(String.format(recipe, "Lemon pasta")))); assertEquals(AppUi.Screen.RECIPE, ui.screen()); ui.recipeAction("next");
+        assertFalse(ui.deliverRecipe(org.echoreborn.display.core.recipe.Recipe.parse(String.format(recipe, "Soup")))); draw(); assertTrue(p.has("Soup")); assertTrue("still on the pasta", p.has("Toss")); assertNotNull(ui.recipes().find("Soup"));
     }
     @Test public void theClockCanPauseTheSong() {
         playSomething(); ui.show(AppUi.Screen.HOME); draw(); ui.tap(880, 318); assertEquals("pause", music.last()); draw(); ui.tap(880, 318); assertEquals("play", music.last());

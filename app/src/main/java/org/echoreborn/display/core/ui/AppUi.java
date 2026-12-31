@@ -103,6 +103,9 @@ public final class AppUi {
         /** Opens the page for phones at one of its parts ("recipe"), or the whole of it (""). */
         default void openPhone(String part) {}
         default void closePhone() {}
+        /** How many phones can share here without a code. */
+        default int linkedPhones() { return 0; }
+        default void managePhones() {}
         /** What the open page is, or null while it is closed. */
         default PhonePage phone() { return null; }
         default void recipesChanged() {}
@@ -243,6 +246,12 @@ public final class AppUi {
         host.stopRecipeSpeech();cook.load(r,0);ingredientsMode=true;
         book.add(r);host.recipesChanged();
         host.recipeChanged(r,0);show(Screen.RECIPE);
+    }
+    /** From a linked phone, which may be in another room: a recipe somebody is cooking from stays. True if the new one is on the screen. */
+    public boolean deliverRecipe(Recipe r) {
+        if (cook.recipe() == null || cook.index() == 0 || cook.index() >= cook.recipe().steps.size() - 1 || cook.recipe().title.equals(r.title)) { importRecipe(r); return true; }
+        book.add(r); host.recipesChanged(); notice(r.title, 8000);
+        return false;
     }
     public void restoreRecipes(RecipeBook saved) { book = saved; }
     public RecipeBook recipes() { return book; }
@@ -1727,7 +1736,7 @@ public final class AppUi {
 
     // ---- settings
 
-    private static final int[] SETTING_ROWS = {5, 4, 3, 8};
+    private static final int[] SETTING_ROWS = {6, 4, 3, 8};
     private void drawSettings(Painter p, Palette c) {
         I18n t = i18n(); boolean es = t.spanish;
         float right = header(p, c, t.settings, null, Screen.CONTROLS);
@@ -1750,6 +1759,11 @@ public final class AppUi {
         if (settingsTab == 0) {
             y = settingRow(p, c, y, rowH, top, es ? "Claves y conexiones" : "Keys and connections", (cy) ->
                     pillRight(p, c, r, cy, es ? "Configurar desde el móvil" : "Set up from your phone", Icons.Icon.PHONE, PillStyle.OUTLINE, c.accent, () -> showPhone("")));
+            y = settingRow(p, c, y, rowH, top, es ? "Compartir desde el móvil" : "Share from your phone", (cy) -> {
+                int linked = host.linkedPhones();
+                float left = pillRight(p, c, r, cy, es ? "Vincular un móvil" : "Link a phone", Icons.Icon.PHONE, PillStyle.OUTLINE, c.accent, () -> showPhone("link"));
+                if (linked > 0) pillRight(p, c, left - 12, cy, linked + (es ? linked == 1 ? " vinculado" : " vinculados" : " linked"), null, PillStyle.OUTLINE, c.hairline, host::managePhones);
+            });
             y = settingRow(p, c, y, rowH, top, t.language, (cy) -> segmented(p, c, r, cy,
                     new String[]{t.auto, "English", "Español"}, settings.language.ordinal(), i -> {
                         settings.language = Settings.Language.values()[i];
@@ -2196,8 +2210,8 @@ public final class AppUi {
 
     // ---- the page for phones, with what is left to set up beside it
     private void drawPhone(Painter p,Palette c){
-        I18n t=i18n();boolean es=t.spanish,list=phonePart.equals("playlist"),setup=!list&&!phonePart.equals("recipe");
-        header(p,c,setup?(settings.welcomed?(es?"Configurar":"Set up"):es?"Hola":"Welcome"):es?"Desde el móvil":"From your phone",null,setup?Screen.HOME:list?Screen.MUSIC:Screen.RECIPES);
+        I18n t=i18n();boolean es=t.spanish,list=phonePart.equals("playlist"),share=phonePart.equals("link"),setup=!list&&!share&&!phonePart.equals("recipe");
+        header(p,c,setup?(settings.welcomed?(es?"Configurar":"Set up"):es?"Hola":"Welcome"):es?"Desde el móvil":"From your phone",null,setup?Screen.HOME:list?Screen.MUSIC:share?Screen.SETTINGS:Screen.RECIPES);
         PhonePage page=host.phone();
         float size=300,left=W-PAD-size,w=left-PAD-36;
         String link=page==null?"":page.link;
@@ -2210,7 +2224,8 @@ public final class AppUi {
         }
         String said=page==null?"":page.said;
         if(!setup){
-            String[] lines=list?es?new String[]{"En YouTube, abre la lista, toca Compartir y copia el enlace","Escanea este código con la cámara del móvil","Pega el enlace y ponle nombre"}:new String[]{"In YouTube, open the playlist, tap Share and copy the link","Scan this with your phone's camera","Paste the link and give it a name"}
+            String[] lines=share?es?new String[]{"Instala Echo Reborn en tu móvil Android","Escanea este código con su cámara","Toca «Vincular este móvil»"}:new String[]{"Have Echo Reborn on your Android phone","Scan this with the phone's camera","Tap “Link this phone”"}
+                    :list?es?new String[]{"En YouTube, abre la lista, toca Compartir y copia el enlace","Escanea este código con la cámara del móvil","Pega el enlace y ponle nombre"}:new String[]{"In YouTube, open the playlist, tap Share and copy the link","Scan this with your phone's camera","Paste the link and give it a name"}
                     :es?new String[]{"Escanea el código con la cámara del móvil","Pega la receta, tal como venga","Toca Enviar"}:new String[]{"Scan this with your phone's camera","Paste the recipe, just as it comes","Tap Send"};
             float y=150;
             for(int i=0;i<lines.length;i++){
@@ -2218,6 +2233,8 @@ public final class AppUi {
                 y=paragraph(p,lines[i],PAD+54,y,w-54,28,3,c.text)+26;
             }
             if(!said.isEmpty())paragraph(p,said,PAD,y+6,w,23,3,c.sage);
+            else if(share)paragraph(p,es?"Después, Compartir en YouTube envía la lista aquí directamente.":"After that, Share in YouTube sends a playlist straight here.",PAD,y+6,w,23,3,c.muted);
+            else if(list&&host.linkedPhones()==0)paragraph(p,es?"¿Tienes Android? Vincula el móvil una vez en Ajustes y bastará con Compartir.":"On Android? Link the phone once in Settings, and Share is all it takes.",PAD,y+6,w,20,3,c.muted);
             return;
         }
         fitted(p,es?"Escanea el código y rellena lo que falte.":"Scan the code and fill in what's missing.",PAD,122,23,w+20,c.text);

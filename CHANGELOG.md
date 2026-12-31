@@ -4,6 +4,7 @@
 **New**
 - **Save a playlist and ask for it by name.** While a style or playlist plays, say "Hey Pepe, save this playlist as acoustic Spanish", or tap Save playlist. Then "play my acoustic Spanish playlist" or "pon mi lista de…" plays that one every time, shuffled, without using a daily search. Pepe matches names across both languages, and asks when two could fit.
 - **Add one found on a phone.** Music → Playlists → Add a link shows a code to scan; paste the link from YouTube's Share button and name it. It must be public or unlisted. Private playlists and the mixes YouTube makes for one account are refused with the reason.
+- **Share straight from YouTube on an Android phone.** Link the phone once: Settings → Share from your phone → Link a phone. After that, Share in YouTube → Kitchen display → Save, with nothing open on the Echo but the app and no code. The name is suggested from the playlist's title. Recipes and shopping can be shared the same way; a recipe somebody is cooking from is not replaced. Needs Echo Reborn on the phone too. Up to eight phones, each unlinked separately; a linked phone can never send keys or logins.
 - **Music → Playlists** lists them, to play, rename or delete. Up to 50.
 - From a long playlist, each play picks 50 songs out of the first 200. Songs added on YouTube later are included.
 

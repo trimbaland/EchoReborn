@@ -129,7 +129,7 @@ public final class RenderPreviews {
 
     // ---- free music. The video is YouTube's own player on the device; here a labelled stand-in marks its place.
 
-    static final class VideoHost extends FakeHost {
+    static final class VideoHost extends FakeHost {int linked;@Override public int linkedPhones(){return linked;}
         float[] player=new float[4];
         VideoHost(long now){super(now);}
         @Override public void placePlayer(float l,float t,float r,float b){player=new float[]{l,t,r,b};}
@@ -197,7 +197,7 @@ public final class RenderPreviews {
         u.tap(300,130);video("21-youtube-playlists-empty-day",u,h);
         String[] lists={"Chill house","Acoustic Spanish","Sunday cooking"};for(int i=0;i<3;i++)m.session.savePlaylist("PLexample000"+i,lists[i],false);
         video("21-youtube-playlists-day",u,h);u.tap(960-48-26,252+76);video("21-youtube-playlists-change-day",u,h);u.tap(300,130);
-        h.phone=new AppUi.PhonePage("http://192.168.1.50:40123/#7K3MQ2XA9RTB","192.168.1.50:40123","7K3M-Q2XA-9RTB","");u.showPhone("playlist");video("21-youtube-playlists-phone-day",u,h);h.phone=null;
+        h.phone=new AppUi.PhonePage("http://192.168.1.50:40123/#7K3MQ2XA9RTB","192.168.1.50:40123","7K3M-Q2XA-9RTB","");u.showPhone("playlist");video("21-youtube-playlists-phone-day",u,h);u.showPhone("link");video("21-link-phone-day",u,h);h.linked=1;u.show(AppUi.Screen.SETTINGS);video("21-settings-linked-day",u,h);u.show(AppUi.Screen.HOME);h.phone=null;
         m.session.playMix("chill house",false);m.session.onState(1);m.session.onTime(47,221);u.show(AppUi.Screen.MUSIC);u.tick();video("21-youtube-playing-mix-day",u,h);
         m.playing("Evening Light","Demo artist");u.show(AppUi.Screen.MUSIC);u.tick();
         video("21-youtube-playing-day",u,h);

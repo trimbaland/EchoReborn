@@ -14,6 +14,7 @@ import org.echoreborn.display.core.recipe.Recipe;
 import org.echoreborn.display.core.recipe.RecipeBook;
 import org.echoreborn.display.core.recipe.RecipeText;
 import org.echoreborn.display.core.music.YouTubeSession;
+import org.echoreborn.display.core.setup.HomeDoor;
 import org.echoreborn.display.core.setup.PhoneLink;
 import android.content.SharedPreferences;
 import java.net.InetAddress;
@@ -102,6 +103,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     private RadioPlayer radio;
     private org.echoreborn.display.core.weather.LocalInfo localInfo;
     private PhoneLink link;
+    private LinkedPhones phones;
     private AppUi.PhonePage phonePage;
     private boolean greeted;
     private SoundShaper sound;
@@ -132,6 +134,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         try{ui.restoreRecipe(Recipe.parse(recipePrefs.getString("recipe","")),recipePrefs.getInt("step",0));}
         catch(IllegalArgumentException ignored){}
         ui.restoreRecipes(RecipeBook.decode(recipePrefs.getString("book","")));
+        phones=new LinkedPhones(this,this::shared);
         view = new DisplayView(this);
         view.bind(ui, this);
         root = new FrameLayout(this);
@@ -171,8 +174,8 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         if(music==null||!music.account.callback(intent.getData()))handleRecipeShare(intent);
     }
 
-    @Override protected void onStart(){super.onStart();Recovery.visible=true;}
-    @Override protected void onStop(){Recovery.visible=false;closePhone();super.onStop();}
+    @Override protected void onStart(){super.onStart();Recovery.visible=true;phones.open(true);}
+    @Override protected void onStop(){Recovery.visible=false;closePhone();phones.open(false);super.onStop();}
     @Override public void onTrimMemory(int level){
         super.onTrimMemory(level);
         if(level==TRIM_MEMORY_UI_HIDDEN)return; // only means another app came to the front
@@ -695,6 +698,36 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         requestRedraw();
     }
     private static String field(Map<String,Object> f,String name){Object v=f.get(name);return v instanceof String?((String)v).trim():"";}
+    /** From a linked phone, with no code on the screen. Never keys or logins: those need somebody at the display. */
+    private String shared(HomeDoor.Phone from,String kind,Map<String,Object> f){
+        boolean es=ui.i18n().spanish;
+        switch(kind){
+            case "hello":return "";
+            case "playlist-name":return received(kind,f);
+            case "playlist":case "shopping":{
+                String said=received(kind,f);
+                runOnUiThread(()->ui.notice(kind.equals("playlist")?(es?"Lista guardada: ":"Playlist saved: ")+field(f,"name"):said,8000));
+                return said;
+            }
+            case "recipe":{
+                Recipe r;
+                try{r=RecipeText.read(field(f,"text"));}
+                catch(IllegalArgumentException e){throw new IllegalArgumentException(es?"No veo los ingredientes y los pasos. Comparte el texto de la receta, no un enlace.":"I can't find the ingredients and the steps. Share the recipe's text, not a link.");}
+                Boolean shown=await(done->done.accept(ui.deliverRecipe(r)));
+                return "“"+r.title+"” "+(Boolean.TRUE.equals(shown)?(es?"está en la pantalla.":"is on the display."):(es?"está guardada en Recetas; hay otra en marcha.":"is saved in Recipes; someone is cooking another one."));
+            }
+            default:throw new IllegalArgumentException(es?"Actualiza Echo Reborn en la pantalla.":"Update Echo Reborn on the display.");
+        }
+    }
+    @Override public int linkedPhones(){return phones.all().size();}
+    @Override public void managePhones(){
+        boolean es=ui.i18n().spanish;
+        java.util.List<HomeDoor.Phone> all=phones.all();String[] names=new String[all.size()];
+        for(int i=0;i<names.length;i++)names[i]=all.get(i).name;
+        dialogs().setTitle(es?"Toca un móvil para desvincularlo":"Tap a phone to unlink it").setItems(names,(d,i)->
+            dialogs().setMessage(es?"¿Desvincular "+names[i]+"?":"Unlink "+names[i]+"?").setPositiveButton(es?"Desvincular":"Unlink",(x,w)->{phones.remove(all.get(i).id);requestRedraw();})
+                .setNegativeButton(es?"Cancelar":"Cancel",null).show()).setNegativeButton(es?"Cerrar":"Close",null).show();
+    }
     /** One delivery from the phone page, on a background thread. Whatever it returns or throws is shown on the phone. */
     private String received(String kind,Map<String,Object> f){
         boolean es=ui.i18n().spanish;
@@ -717,16 +750,8 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
                 return said+".";
             }
             case "playlist":{
-                if(youtube==null)throw new IllegalArgumentException(es?"Elige YouTube como música en los ajustes de la pantalla.":"Choose YouTube as the music in the display's Settings.");
-                YouTubeSession songs=youtube.youtube();
-                if(!songs.keyed())throw new IllegalArgumentException(es?"Primero añade la clave de YouTube, más abajo.":"Add the YouTube key first, further down.");
-                String id=org.echoreborn.display.core.music.YouTube.playlistIn(text);
-                if(id.isEmpty())throw new IllegalArgumentException(es?"Eso no es el enlace de una lista de YouTube. Abre la lista entera y cópialo desde Compartir.":"That isn't a YouTube playlist link. Open the whole playlist and copy it from Share.");
-                YouTubeSession.Problem problem=songs.checkPlaylist(id);
-                if(problem==YouTubeSession.Problem.NO_LIST)throw new IllegalArgumentException(es?"YouTube no deja usar esa lista. Puede ser privada o una mezcla hecha solo para tu cuenta. Elige una pública o no listada.":"YouTube won't share that one. It may be private, or a mix made just for your account. Choose a public or unlisted playlist.");
-                if(problem==YouTubeSession.Problem.LIMIT)throw new IllegalArgumentException(es?"Se ha acabado el uso gratuito de YouTube por hoy. Inténtalo mañana.":"Today's free use of YouTube is spent. Try again tomorrow.");
-                if(problem==YouTubeSession.Problem.KEY)throw new IllegalArgumentException(es?"Google no aceptó la clave de YouTube de la pantalla.":"Google didn't accept the display's YouTube key.");
-                if(problem!=YouTubeSession.Problem.NONE)throw new IllegalArgumentException(es?"La pantalla no puede conectar con YouTube. Inténtalo otra vez.":"The display can't reach YouTube. Try again.");
+                YouTubeSession songs=youTubeForPhones(es);
+                String id=playlistFrom(songs,text,es);
                 YouTubeSession.Kept kept=await(done->done.accept(songs.savePlaylist(id,field(f,"name"),false)));
                 if(kept==null)throw new IllegalArgumentException(es?"La pantalla no responde. Inténtalo otra vez.":"The display isn't answering. Try again.");
                 if(kept==YouTubeSession.Kept.NAME_TAKEN)throw new IllegalArgumentException(es?"Ya hay una lista con ese nombre. Elige otro.":"Another playlist has that name. Choose a different one.");
@@ -735,6 +760,22 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
                 String said=es?"Di «Oye Pepe, pon mi lista "+field(f,"name")+"»":"Say “Hey Pepe, play my "+field(f,"name")+" playlist”";
                 runOnUiThread(()->phoneSays(said));
                 return (es?"Guardada. ":"Saved. ")+said+".";
+            }
+            case "playlist-name":{
+                // Asked by a linked phone before it saves: is it playable, and what might it be called?
+                YouTubeSession songs=youTubeForPhones(es);
+                String id=playlistFrom(songs,text,es);
+                YouTubeSession.Playlist known=await(done->done.accept(songs.saved(id)));
+                return known==null?songs.suggestName(id):known.name;
+            }
+            case "link":{
+                HomeDoor.Phone p;
+                try{p=new HomeDoor.Phone(field(f,"id"),field(f,"name"),HomeDoor.key(field(f,"key")));}
+                catch(IllegalArgumentException e){throw new IllegalArgumentException(es?"No ha funcionado. Actualiza Echo Reborn en el móvil.":"That didn't work. Update Echo Reborn on the phone.");}
+                if(!phones.add(p))throw new IllegalArgumentException(es?"No se pudo guardar el móvil en esta pantalla.":"This display couldn't store the phone.");
+                String said=p.name+(es?" está vinculado":" is linked");
+                runOnUiThread(()->phoneSays(said));
+                return said+".";
             }
             case "town":{
                 String town=org.echoreborn.display.core.weather.LocalInfo.cleanTown(field(f,"town"));
@@ -786,6 +827,24 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
             }
             default:throw new IllegalArgumentException(es?"No sé qué es eso.":"I don't know what that is.");
         }
+    }
+    /** The player to add to, or the reason there is none. */
+    private YouTubeSession youTubeForPhones(boolean es){
+        if(youtube==null)throw new IllegalArgumentException(es?"Elige YouTube como música en los ajustes de la pantalla.":"Choose YouTube as the music in the display's Settings.");
+        YouTubeSession songs=youtube.youtube();
+        if(!songs.keyed())throw new IllegalArgumentException(es?"Primero añade la clave de YouTube a la pantalla.":"Add the YouTube key to the display first.");
+        return songs;
+    }
+    /** The playlist in what a phone sent, once YouTube has agreed to play it here. */
+    private static String playlistFrom(YouTubeSession songs,String text,boolean es){
+        String id=org.echoreborn.display.core.music.YouTube.playlistIn(text);
+        if(id.isEmpty())throw new IllegalArgumentException(es?"Eso no es el enlace de una lista de YouTube. Abre la lista entera y cópialo desde Compartir.":"That isn't a YouTube playlist link. Open the whole playlist and copy it from Share.");
+        YouTubeSession.Problem problem=songs.checkPlaylist(id);
+        if(problem==YouTubeSession.Problem.NO_LIST)throw new IllegalArgumentException(es?"YouTube no deja usar esa lista. Puede ser privada o una mezcla hecha solo para tu cuenta. Elige una pública o no listada.":"YouTube won't share that one. It may be private, or a mix made just for your account. Choose a public or unlisted playlist.");
+        if(problem==YouTubeSession.Problem.LIMIT)throw new IllegalArgumentException(es?"Se ha acabado el uso gratuito de YouTube por hoy. Inténtalo mañana.":"Today's free use of YouTube is spent. Try again tomorrow.");
+        if(problem==YouTubeSession.Problem.KEY)throw new IllegalArgumentException(es?"Google no aceptó la clave de YouTube de la pantalla.":"Google didn't accept the display's YouTube key.");
+        if(problem!=YouTubeSession.Problem.NONE)throw new IllegalArgumentException(es?"La pantalla no puede conectar con YouTube. Inténtalo otra vez.":"The display can't reach YouTube. Try again.");
+        return id;
     }
     /** Starts something on the main thread and waits for its answer; null if it takes too long. */
     private <T> T await(java.util.function.Consumer<java.util.function.Consumer<T>> start){
