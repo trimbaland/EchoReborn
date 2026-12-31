@@ -55,6 +55,12 @@ final class Store {
             preset=org.echoreborn.display.core.weather.LocalInfo.HomePreset.parse(out.toString("UTF-8"));
         }catch(java.io.IOException ignored){}
         this.homePreset=preset;
+        // Once: 3.8 Live was only ever the default, and it cannot use the British and Spanish voices.
+        if(!prefs.getBoolean("regional_voices",false)){
+            SharedPreferences.Editor once=prefs.edit().putBoolean("regional_voices",true);
+            if(settings.assistantModel==0){settings.assistantModel=2;once.putString("settings",settings.encode());}
+            once.apply();
+        }
         // Do not overwrite an explicitly chosen town, even in a newly personalized update.
         if(preset!=null&&!prefs.getBoolean("household_preset_applied",false)){
             if(settings.homeTown.isEmpty())settings.homeTown=preset.town;
@@ -105,6 +111,17 @@ final class Store {
         notifyListeners();
     }
 
+    /** Pepe's voice for a language, "" until one is chosen. Kept, so he never changes by himself. */
+    String voice(boolean spanish) { return prefs.getString(spanish ? "voice_es" : "voice_en", ""); }
+    String voiceName(boolean spanish) { return prefs.getString(spanish ? "voice_es_name" : "voice_en_name", ""); }
+    void saveVoice(boolean spanish, String id, String name) {
+        String k = spanish ? "voice_es" : "voice_en";
+        prefs.edit().putString(k, id).putString(k + "_name", name).apply();
+    }
+    /** The language last spoken with Pepe: a good guess for the next conversation. */
+    boolean spokeSpanish(boolean otherwise) { return prefs.getBoolean("spoke_spanish", otherwise); }
+    void saveSpokeSpanish(boolean spanish) { if (!prefs.contains("spoke_spanish") || prefs.getBoolean("spoke_spanish", false) != spanish) prefs.edit().putBoolean("spoke_spanish", spanish).apply(); }
+
     String geminiKey() {
         return secrets.getString("gemini_key", "");
     }
@@ -122,9 +139,18 @@ final class Store {
     String youTubeRecent() { return prefs.getString("youtube_recent", ""); }
     void saveYouTubeRecent(String value) { prefs.edit().putString("youtube_recent", value).apply(); }
 
+    String youTubeFavourites() { return prefs.getString("youtube_favourites", ""); }
+    void saveYouTubeFavourites(String value) { prefs.edit().putString("youtube_favourites", value).apply(); }
+
+    String lyricTiming() { return prefs.getString("lyric_timing", ""); }
+    void saveLyricTiming(String value) { prefs.edit().putString("lyric_timing", value).apply(); }
+
     // Preserve the opt-in, but erase obsolete Jarvis voice templates on migration.
     boolean wakeEnabled(){return prefs.getBoolean("wake_enabled",false);}
     void setWakeEnabled(boolean value){prefs.edit().putBoolean("wake_enabled",value).apply();}
+    /** The light sensor has shown light on this device, so a dark reading can be believed. */
+    boolean lightSeen(){return prefs.getBoolean("light_seen",false);}
+    void setLightSeen(){prefs.edit().putBoolean("light_seen",true).apply();}
     void migrateWake(){
         if(prefs.getBoolean("pepe_migrated",false))return;
         secrets.edit().remove("wake_templates").remove("wake_key_enc").apply();

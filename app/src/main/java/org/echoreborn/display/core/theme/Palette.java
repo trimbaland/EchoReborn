@@ -48,10 +48,14 @@ public final class Palette {
         // Evening tobacco
         new Palette(EVENING, "evening", 0xFF29231E, 0xFFE1C5A2, 0xFFB69C7D, 0xFFA8957C,
                 0xFFAAB496, 0xFFE6CFA8, 0xFFE2A456, 0xFFD5866A),
-        // Night: deliberately low-luminance. Text stays >= 3:1 (large text only).
-        new Palette(NIGHT, "night", 0xFF080808, 0xFF766451, 0xFF54483D, 0xFF5E5042,
-                0xFF6B7358, 0xFF7E6E55, 0xFF8E6631, 0xFF95543F),
+        // Night in a dark room: low-luminance, but never below what a dimmed backlight can show.
+        new Palette(NIGHT, "night", 0xFF080808, 0xFF9A8369, 0xFF6E5E4E, 0xFF7D6B57,
+                0xFF7F8969, 0xFF978466, 0xFFA3763A, 0xFFAD6650),
     };
+
+    /** Night with the lights on: the same black, with the evening's lettering. */
+    public static final Palette NIGHT_LIT = new Palette(NIGHT, "night-lit", 0xFF080808, 0xFFE1C5A2, 0xFFB69C7D, 0xFFA8957C,
+            0xFFAAB496, 0xFFE6CFA8, 0xFFE2A456, 0xFFD5866A);
 
     public static Palette get(int id) {
         return ALL[Math.max(0, Math.min(ALL.length - 1, id))];

@@ -38,13 +38,15 @@ public final class RenderPreviews {
         long now;
         @Override public int volumePercent(){return 47;}
         @Override public int brightnessPercent(){return 70;}
+        boolean lit;
+        @Override public boolean roomLit(){return lit;}
         boolean spanish;
         WeatherSnapshot forecast;
         AppUi.PhonePage phone;
         boolean wakeOn;
         @Override public boolean wakeOn(){return wakeOn;}
         @Override public AppUi.PhonePage phone(){return phone;}
-        @Override public String appVersion(){return "0.7.0";}
+        @Override public String appVersion(){return "0.8.4";}
         @Override public WeatherSnapshot weather(){return forecast;}
         FakeHost(long now) { this.now = now; }
         @Override public long now() { return now; }
@@ -56,6 +58,7 @@ public final class RenderPreviews {
         @Override public boolean systemUses24h() { return true; }
         @Override public boolean systemSpanish() { return spanish; }
         @Override public String geminiKeyStatus() { return "••••x7Qa"; }
+        @Override public String voicesStatus() { return "Example · Ejemplo"; }
         @Override public void editGeminiKey() { }
     }
 
@@ -133,7 +136,9 @@ public final class RenderPreviews {
     }
     static final class FakeTube implements MusicPort {
         final org.echoreborn.display.core.music.YouTubeSession session;
-        String plain="";
+        String plain="";boolean timed=true;
+        @Override public boolean lyricsTimed(){return timed;}
+        @Override public boolean canSyncLyrics(){return true;}
         FakeTube(FakeHost host,String recent){
             session=new org.echoreborn.display.core.music.YouTubeSession(new org.echoreborn.display.core.music.YouTubeSession.Player(){
                 @Override public void load(String id,double at){}
@@ -181,9 +186,12 @@ public final class RenderPreviews {
         m.session.setKeyed(true);video("21-youtube-empty-day",u,h);
         String[][] songs={{"Evening Light","Demo artist"},{"Morning instrumental","Example quartet"},{"Kitchen playlist song with a rather long name that goes on","Another example artist"},{"Slow Sunday","Demo artist"}};
         for(int i=0;i<songs.length;i++){m.session.playItem(FakeTube.song("aaaaaaaaaa"+i,songs[i][0],songs[i][1],180+i*17));m.session.onState(1);}
+        for(int i=0;i<3;i++)m.session.setFavourite(m.session.recent().get(i),true);
         m.session.release();u.show(AppUi.Screen.MUSIC);video("21-youtube-find-day",u,h);
+        u.tap(110,130);video("21-youtube-favourites-day",u,h);u.tap(110,130);
         m.playing("Evening Light","Demo artist");u.show(AppUi.Screen.MUSIC);u.tick();
         video("21-youtube-playing-day",u,h);
+        m.timed=false;video("21-youtube-line-up-day",u,h);m.timed=true;
         u.show(AppUi.Screen.HOME);video("21-youtube-home-day",u,h);
         u.settings.clock=Settings.Clock.H12;long noon=h.now;h.now=at(22,48);u.settings.themeOverride=1;video("21-youtube-home-12h-day",u,h);h.now=noon;u.settings.themeOverride=-1;u.settings.clock=Settings.Clock.SYSTEM;
         u.timers.start("Pasta",12*60_000L,h.now-90_000L);u.timers.start("Garlic bread",20*60_000L,h.now-90_000L);
@@ -278,6 +286,9 @@ public final class RenderPreviews {
             FakeHost host = new FakeHost(at(times[i][0], times[i][1]));
             render("01-home-" + keys[i], ui(host, false), W, H);
         }
+        FakeHost litHost = new FakeHost(at(23, 48));
+        litHost.lit = true;
+        render("01-home-night-lights-on", ui(litHost, false), W, H);
         FakeHost careHost=new FakeHost(at(13,5));
         AppUi care=ui(careHost,false);
         careHost.now+=5*60_000;
@@ -437,7 +448,7 @@ public final class RenderPreviews {
             u.timers.remind(es?"Sacar el pollo del congelador":"Take the chicken out",h.now+(es?90:235)*60_000L,h.now);
             render("30-home-rain-reminder"+x,u,960,480);
             u.timers.start("Pasta",12*60_000L,h.now-90_000L);render("30-home-rain-timer"+x,u,960,480);
-            u.timers.remind(es?"Sacar la basura":"Bins out",h.now+20*3600_000L,h.now);u.timers.start(es?"Horno":"Oven",55*60_000L,h.now);
+            u.timers.remind(es?"Sacar la basura":"Bins out",h.now+20*3600_000L,h.now,org.echoreborn.display.core.timers.Repeat.bit(java.time.DayOfWeek.TUESDAY),2);u.timers.start(es?"Horno":"Oven",55*60_000L,h.now);
             u.show(AppUi.Screen.TIMERS);render("31-timers-reminders"+x,u,960,480);
             u.show(AppUi.Screen.MUSIC);render("32-music-first"+x,u,960,480);
             r.play("Radio Clásica");u.show(AppUi.Screen.MUSIC);r.onPlaying(opened[0]);render("32-radio"+x,u,960,480);
@@ -453,8 +464,8 @@ public final class RenderPreviews {
             u.show(AppUi.Screen.SHOPPING);render("35-shopping"+x,u,960,480);
             u.showListCode();
             render("35-shopping-code"+x,u,960,480);
-            u.show(AppUi.Screen.NEW_TIMER);u.draw(new AwtPainter(new BufferedImage(1,1,1).createGraphics(),fontDir),960,480);u.tap(760,52);render("36-remind-at"+x,u,960,480);
-            for(int i=0;i<4;i++){u.show(AppUi.Screen.SETTINGS);u.draw(new AwtPainter(new BufferedImage(1,1,1).createGraphics(),fontDir),960,480);u.tap(new int[][]{{430,520,600,720},{410,500,590,720}}[k][i],52);render("37-settings-"+i+x,u,960,480);}
+            u.show(AppUi.Screen.NEW_TIMER);u.draw(new AwtPainter(new BufferedImage(1,1,1).createGraphics(),fontDir),960,480);u.tap(760,52);render("36-remind-at"+x,u,960,480);u.tap(810,340);render("36-remind-daily"+x,u,960,480);for(int i=0;i<3;i++){u.draw(new AwtPainter(new BufferedImage(1,1,1).createGraphics(),fontDir),960,480);u.tap(810,340);}render("36-remind-weekly"+x,u,960,480);
+            for(int i=0;i<4;i++){u.show(AppUi.Screen.SETTINGS);u.draw(new AwtPainter(new BufferedImage(1,1,1).createGraphics(),fontDir),960,480);u.tap(new int[][]{{470,570,660,758},{456,555,650,755}}[k][i],52);render("37-settings-"+i+x,u,960,480);}
             FakeVoice v=new FakeVoice();v.state=LiveSession.State.LISTENING;u.setVoice(v);u.show(AppUi.Screen.HOME);render("38-pepe-listening"+x,u,960,480);v.state=LiveSession.State.OFF;
             h.now+=14*60_000L;render("39-alarm"+x,u,960,480);u.timers.acknowledgeAll();for(org.echoreborn.display.core.timers.NamedTimer t:new ArrayList<>(u.timers.all()))if(!t.reminder)u.timers.cancel(t.id);
             h.now+=(es?90:235)*60_000L;render("39-alarm-reminder"+x,u,960,480);

@@ -139,6 +139,8 @@ public final class YouTube {
         artist = GUESTS.matcher(artist).replaceAll("").trim();
         return new Song(id, title.isEmpty() ? text : title, artist, text, channel, ms, studio);
     }
+    /** A song's name without guests, "Official Video" or "Remastered 2011". A live version or a remix keeps its label. */
+    static String plainTitle(String s) { return s == null ? "" : GUESTS.matcher(tidy(s)).replaceAll("").trim(); }
     private static String tidy(String s) {
         String before;
         do { before = s; s = NOISE.matcher(s).replaceAll("").trim(); } while (!s.equals(before) && !s.isEmpty());
@@ -212,6 +214,31 @@ public final class YouTube {
 
     /** API data may be kept for at most 30 days, so older plays are dropped. */
     static final long KEEP_MS = 28L * 24 * 3600_000;
+    /** Each is an id, the song or null, and when YouTube was last asked about it. The id is the household's own choice and is kept. */
+    static String encodeFavourites(List<Object[]> favourites) {
+        List<Object> out = new ArrayList<>();
+        for (Object[] f : favourites) {
+            Song s = (Song) f[1];
+            out.add(s == null ? Json.o("id", f[0], "at", f[2]) : Json.o("id", f[0], "at", f[2], "heading", s.heading, "channel", s.channel, "ms", s.durationMs));
+        }
+        return Json.write(out);
+    }
+    static List<Object[]> decodeFavourites(String saved, long now) {
+        List<Object[]> out = new ArrayList<>(); Set<String> seen = new HashSet<>();
+        if (saved == null || saved.isEmpty()) return out;
+        List<Object> all;
+        try { all = Json.arr(Json.parse(saved)); } catch (RuntimeException e) { return out; }
+        if (all != null) for (Object o : all) {
+            String id = Json.str(Json.path(o, "id")), heading = Json.str(Json.path(o, "heading")), channel = Json.str(Json.path(o, "channel"));
+            Object at = Json.path(o, "at"), ms = Json.path(o, "ms");
+            if (!videoId(id) || !seen.add(id)) continue;
+            long when = at instanceof Number ? ((Number) at).longValue() : 0;
+            boolean show = heading != null && channel != null && ms instanceof Number && now - when <= KEEP_MS;
+            // Nothing to show and never checked: due to be asked about at once.
+            out.add(new Object[]{id, show ? song(id, heading, channel, ((Number) ms).longValue()) : null, show || heading == null ? when : 0L});
+        }
+        return out;
+    }
     static String encodeRecent(List<Song> songs, Map<String, Long> playedAt) {
         List<Object> out = new ArrayList<>();
         for (Song s : songs) out.add(Json.o("id", s.id, "heading", s.heading, "channel", s.channel, "ms", s.durationMs, "at", playedAt.getOrDefault(s.id, 0L)));

@@ -108,7 +108,7 @@ class Gemini(threading.Thread):
     def __init__(self):
         super().__init__(daemon=True)
         self.s = socket.socket(); self.s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); self.s.bind(("127.0.0.1", 8765)); self.s.listen(8)
-        self.play = None; self.heard = []; self.closed = threading.Event(); Gemini.now = self
+        self.play = None; self.heard = []; self.setups = []; self.closed = threading.Event(); Gemini.now = self
 
     def run(self):
         while True:
@@ -118,6 +118,22 @@ class Gemini(threading.Thread):
     def send(c, obj):
         b = json.dumps(obj).encode(); n = len(b)
         c.sendall(bytes([0x81]) + (bytes([n]) if n < 126 else bytes([126]) + struct.pack(">H", n) if n < 65536 else bytes([127]) + struct.pack(">Q", n)) + b)
+
+    @staticmethod
+    def first(c):
+        """The opening message, which names the voice and its accent."""
+        def read(n):
+            b = b""
+            while len(b) < n:
+                part = c.recv(n - len(b))
+                if not part: raise OSError("closed")
+                b += part
+            return b
+        n = read(2)[1] & 127
+        if n == 126: n = struct.unpack(">H", read(2))[0]
+        elif n == 127: n = struct.unpack(">Q", read(8))[0]
+        mask = read(4); body = read(n)
+        return json.loads(bytes(x ^ mask[i % 4] for i, x in enumerate(body)))["setup"]
 
     @staticmethod
     def speech(seconds):
@@ -140,6 +156,7 @@ class Gemini(threading.Thread):
             key = re.search(rb"Sec-WebSocket-Key: (\S+)", head).group(1)
             token = base64.b64encode(hashlib.sha1(key + b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest()).decode()
             c.sendall(f"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {token}\r\n\r\n".encode())
+            self.setups.append(self.first(c))
             threading.Thread(target=self.script, args=(c, self.play), daemon=True).start()
             while True:
                 b = c.recv(65536)
@@ -155,6 +172,9 @@ class Gemini(threading.Thread):
             self.send(c, {"setupComplete": {}}); time.sleep(.6)
             if play in ("short", "long", "cut", "timer"):
                 self.send(c, {"serverContent": {"inputTranscription": {"text": "test question"}}}); time.sleep(.3)
+            if play == "spanish":
+                self.send(c, {"serverContent": {"inputTranscription": {"text": "\u00bfQu\u00e9 tiempo hace hoy?"}}}); time.sleep(.3)
+                self.send(c, self.speech(.5)); self.send(c, {"serverContent": {"outputTranscription": {"text": "Hoy hace sol."}}}); self.send(c, {"serverContent": {"turnComplete": True}})
             if play == "timer":
                 self.send(c, {"toolCall": {"functionCalls": [{"id": "1", "name": "set_timer", "args": {"name": "Pasta", "duration_seconds": 720}}]}}); time.sleep(.5)
             calls = {"recipe": ("show_recipe", {"title": "Tortilla", "language": "es", "serves": "4", "ingredients": ["6 huevos", "1 kg de patatas"], "steps": ["Pela las patatas.", "Cuaja la tortilla 3 minutos por cada lado."]}),
@@ -307,6 +327,7 @@ def songs(minutes):
         check(f"{kind}: the clip plays, is seen and moves", on and colours(a, box) > 200 and moving, f"starts in {took:.1f} s, {colours(a, box)} colours, {f}")
         check(f"{kind}: its sound is playing", sound and "muted false" in f["last"], (sound or ["none"])[0].strip()[:120])
         print(f"INFO  {kind}: available {available()} MB, app {numbers()['pss_mb']} MB", flush=True)
+    sound_choice("video")
     mark(); start("--es screen HOME"); time.sleep(3); a = picture("home-video"); start("--es screen RECIPE"); time.sleep(3); b = picture("docked-video")
     check("and carries on beside the clock and a recipe", colours(a, (600, 104, 912, 306)) > 200 and colours(b, (744, 104, 946, 306)) > 200 and frames()["frames"] > 30, f"{colours(a, (600, 104, 912, 306))} and {colours(b, (744, 104, 946, 306))} colours")
     mark(); start("--ei ringIn 3"); rang, _ = wait("ringing=true", 10); time.sleep(3); hushed = frames(); tap(338, 363); time.sleep(4); back = frames()
@@ -357,6 +378,12 @@ def talking(server):
     check("the microphone reaches the assistant", sum(server.heard) > 20000, f"{sum(server.heard) // 1024} KB")
     talk("long"); a, _ = wait("voice=SPEAKING", 10); b, took = wait("follow=true", 12); check("a four second reply is heard to the end", a and b and took > 2.5, f"{took:.1f} s"); wait("voice=OFF", 16)
     talk("timer"); a, _ = wait("voice=(LISTENING|SPEAKING).*timers=.RUNNING:7", 10); c, took = wait("voice=OFF.*RUNNING:7", 10); check("a spoken timer is set and the conversation closes", a and c, f"{took:.1f} s after it was set"); start("--ez reset true")
+    server.setups.clear(); talk("spanish"); a, _ = wait("voice=SPEAKING", 12); b, _ = wait("follow=true", 8); wait("voice=OFF", 16)
+    accents = [x["generationConfig"]["speechConfig"].get("languageCode") for x in server.setups]
+    check("Spanish on an English display is answered by the Spanish voice", a and b and accents == ["en-GB", "es-ES"], str(accents))
+    server.setups.clear(); talk("spanish"); wait("voice=SPEAKING", 12); wait("voice=OFF", 20)
+    accents = [x["generationConfig"]["speechConfig"].get("languageCode") for x in server.setups]
+    check("and straight away the next time", accents == ["es-ES"], str(accents))
     talk("cut"); a, _ = wait("voice=SPEAKING", 10); b, took = wait(r"error=\[Connection lost", 22); check("losing Wi-Fi mid-answer is noticed", a and b and took < 20, f"{took:.0f} s"); wait("voice=OFF error=..", 8)
     for play, limit in (("silent", 18), ("mute", 18), ("refuse", 14), ("drop", 14)):
         talk(play); a, _ = wait("voice=CONNECTING", 6); b, took = wait(r"voice=(ERROR|OFF)", limit); why = re.search(r"error=\[(.*?)\]", b or "")
@@ -393,6 +420,23 @@ class Broadcast(http.server.BaseHTTPRequestHandler):
     def answer(self, kind, b): self.send_response(200); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
 
 
+def shaped():
+    """What Android's mixer says: the outputs that are playing now, and which of them the chosen sound is working on."""
+    playing = [t for t in re.split(r"\n(?=Output thread )", sh("dumpsys media.audio_flinger")) if t.startswith("Output thread") and re.search(r"Standby: no", t)]
+    return playing, [t for t in playing if re.search(r"(?s)Effect Chains.*(Dynamics|Equalizer)", t)]
+
+
+def sound_choice(where):
+    """The chosen sound has to land on the output the music uses, and go completely when Original is chosen."""
+    mark(); start("--ei sound 1"); on, _ = wait("on: shape 1", 8, "EchoRebornSound"); time.sleep(2); playing, on_it = shaped()
+    open(f"{OUT}/mixer-{where}.txt", "w").write("\n=====\n".join(playing))
+    check(f"the Fuller sound works on the {where}", on and playing and len(on_it) == len(playing), f"{on}; {len(on_it)} of {len(playing)} playing outputs")
+    level = sh("media volume --stream 3 --get"); now = re.search(r"volume is (\d+)", level); before = int(now.group(1)) if now else 5
+    mark(); start("--ei sound 2"); other, _ = wait("on: shape 2", 8, "EchoRebornSound"); sh(f"media volume --stream 3 --set {before + 3}"); time.sleep(2); still = bool(shaped()[1]); sh(f"media volume --stream 3 --set {before}")
+    start("--ei sound 0"); time.sleep(2); left = shaped()[1]
+    check(f"changing the sound and the volume on the {where}, then back to Original", other and still and not left and not log("AndroidRuntime"), f"{len(left)} effects left")
+
+
 def sounding(usage="USAGE_MEDIA"): return [l for l in sh("dumpsys audio").splitlines() if "state:started" in l and usage in l]
 
 
@@ -404,8 +448,12 @@ def radio():
         check(f"radio plays ({kind})", a and sounding() and "radio=true/NONE" in now_state(), f"after {took:.1f} s; {log('EchoRebornRadio')[-1].split(': ', 1)[-1] if log('EchoRebornRadio') else ''}")
     mark(); start(on + ".mp3"); wait("radio=true/NONE", 25); start("--es screen MUSIC"); time.sleep(2); shot("radio"); start("--es screen HOME"); time.sleep(1.5); shot("radio-home"); n = numbers()
     print(f"INFO  radio adds {n['pss_mb'] - before['pss_mb']} MB to the app; media service {sh('dumpsys meminfo media.extractor 2>/dev/null | grep TOTAL | head -1').split()[1:2]}", flush=True)
+    sound_choice("radio")
     mark(); Broadcast.off = True; lost, _ = wait("radio=false", 40); time.sleep(5); Broadcast.off = False; back, took = wait("radio=true/NONE", 45); check("a dropped station comes back by itself", lost and back, f"{took:.0f} s after it was lost")
-    mark(); start("--ei ringIn 3"); rang, _ = wait("ringing=true radio=false|ringing=true.*radio=false", 12); time.sleep(3.5); quiet = not sounding(); start("--ez wakeWord true"); off, _ = wait("ringing=false", 6); again, took = wait("radio=true/NONE", 20)
+    mark(); start("--ei ringIn 3"); rang, _ = wait("ringing=true radio=false|ringing=true.*radio=false", 12); time.sleep(3.5); quiet = not sounding(); start("--ez wakeWord true"); off, took = wait("ringing=false", 6)
+    # The radio can be back within the same tenth of a second, and then one line says both.
+    again = off if off and "radio=true/NONE" in off else None
+    if not again: again, took = wait("radio=true/NONE", 20)
     check("an alarm silences the radio; “Hey Pepe” stops it and the radio returns", rang and quiet and off and again, f"{took:.1f} s later")
     sh("input keyevent KEYCODE_HOME"); time.sleep(3); hushed = not sounding(); mark(); start(); again, _ = wait("radio=true/NONE", 20); check("leaving the app stops the radio, returning brings it back", hushed and again and pid() == app)
     mark(); start("--es radio http://127.0.0.1:9/none"); time.sleep(5); start("--es screen TIMERS"); moved, _ = wait("screen=TIMERS", 5); check("a dead station leaves the display usable", moved and pid() == app, now_state()[:120])
@@ -494,6 +542,19 @@ def offline():
     server_free = not log("EchoRebornRecovery"); check("no network: every screen still opens", pid() and server_free, now_state()[:50]); sh("svc wifi enable; svc data enable")
 
 
+def room_light():
+    """Night colours and brightness follow the light in the room. Android's sensor speaks once per change."""
+    def light(lux): adb("emu", "sensor", "set", "light", str(lux))
+    def seen(pattern, seconds):
+        found, took = wait(pattern, seconds); return found and int(re.search(r"bright=(\d+)", found).group(1)), took
+    # 45% is also what night shows before any reading, so only 65%, what 200 lux gives, proves that one arrived.
+    light(50); mark(); start("--ez reset true --ez autoBrightness true --ei theme 3 --es screen HOME"); time.sleep(3); light(200); bright, _ = seen("room=lit bright=65", 15); shot("night-lights-on")
+    light(0); dark, took = seen(r"room=dark bright=\d\b", 20); time.sleep(1); shot("night-lights-off")
+    light(200); again, back = seen("room=lit bright=65", 15)
+    check("night follows the lights in the room", bright and dark and again and dark <= 10, f"{bright}% lit, {dark}% dark after {took:.0f} s, {again}% again after {back:.0f} s")
+    start("--ei theme -1 --ez reset true")
+
+
 def overnight():
     start("--ez reset true --es screen HOME"); time.sleep(2); before, old = numbers(), pid(); start("--ez refresh true"); time.sleep(5); new = pid(); mark(); start(); ok, _ = wait("screen=HOME", 8); time.sleep(2)
     check("the overnight refresh gives memory back", new and new != old and ok and numbers()["pss_mb"] < before["pss_mb"], f"{before['pss_mb']} MB -> {numbers()['pss_mb']} MB")
@@ -518,7 +579,7 @@ def main():
     prepare(); opening(); time.sleep(3); base = numbers(); print("INFO  at start", base, flush=True)
     only = sys.argv[2] if len(sys.argv) > 2 else ""
     if only == "songs": steps = (radio, lambda: songs(3),)
-    else: steps = (alarms, away, recovery, clock, video, lambda: talking(server), radio, phone, hands_free, offline, lambda: coming_and_going(base), lambda: songs(15 if LONG else 1), lambda: random_touches(0), lambda: random_touches(1), overnight)
+    else: steps = (alarms, away, recovery, clock, video, lambda: talking(server), radio, phone, hands_free, offline, lambda: coming_and_going(base), lambda: songs(15 if LONG else 1), lambda: random_touches(0), lambda: random_touches(1), room_light, overnight)
     for step in steps:
         try: print("INFO  seed", SEED) if step is overnight else None; step()
         except Exception as e: check(getattr(step, "__name__", "step"), False, f"the check itself failed: {e!r}")
