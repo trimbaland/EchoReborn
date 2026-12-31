@@ -2241,7 +2241,7 @@ public final class AppUi {
                 y=paragraph(p,lines[i],PAD+54,y,w-54,28,3,c.text)+26;
             }
             if(!said.isEmpty())paragraph(p,said,PAD,y+6,w,23,3,c.sage);
-            else if(share)paragraph(p,es?"Después, Compartir en YouTube envía la lista aquí directamente.":"After that, Share in YouTube sends a playlist straight here.",PAD,y+6,w,23,3,c.muted);
+            else if(share)paragraph(p,es?"Después, Compartir en YouTube envía canciones y listas aquí directamente.":"After that, Share in YouTube sends songs and playlists straight here.",PAD,y+6,w,23,3,c.muted);
             else if(list&&host.linkedPhones()==0)paragraph(p,es?"¿Tienes Android? Vincula el móvil una vez en Ajustes y bastará con Compartir.":"On Android? Link the phone once in Settings, and Share is all it takes.",PAD,y+6,w,20,3,c.muted);
             return;
         }

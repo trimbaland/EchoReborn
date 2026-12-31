@@ -328,4 +328,13 @@ public class YouTubeTest {
         String cut = YouTube.shortName("The very best acoustic Spanish songs for long Sunday mornings"); assertTrue(cut.length() <= 40); assertTrue(cut.startsWith("The very best acoustic")); assertFalse(cut.endsWith(" "));
         assertEquals("", yt.suggestName("PLaaaaaaaaaa"));
     }
+    @Test public void songLinksAreRecognisedAndLookedUp() {
+        for (String link : new String[]{"https://youtu.be/M7lc1UVf-VE?si=abc", "https://www.youtube.com/watch?v=M7lc1UVf-VE", "https://music.youtube.com/watch?v=M7lc1UVf-VE&si=x", "https://m.youtube.com/watch?app=desktop&v=M7lc1UVf-VE", "Hear this https://youtube.com/shorts/M7lc1UVf-VE now", "https://www.youtube.com/watch?v=M7lc1UVf-VE&list=PL0123456789"})
+            assertEquals(link, "M7lc1UVf-VE", YouTube.songIn(link));
+        for (String link : new String[]{null, "", "toxic", "https://youtube.com/playlist?list=PL0123456789", "https://example.com/watch?v=M7lc1UVf-VE", "https://youtu.be/short", "https://youtu.be/M7lc1UVf-VEtoolong", "https://notyoutu.be.example/M7lc1UVf-VE"})
+            assertEquals(link, "", YouTube.songIn(link));
+        String id = video("toxic", "Britney Spears - Toxic (Official HD Video)", "BritneySpearsVEVO", "PT3M31S");
+        assertEquals("Toxic", yt.lookUp(id).song.title); assertEquals(Problem.NONE, yt.lookUp(id).problem); assertEquals(0, searches());
+        assertEquals("gone, private or blocked here", Problem.BLOCKED, yt.lookUp("zzzzzzzzzzz").problem); failure = new java.io.IOException(); assertEquals(Problem.OFFLINE, yt.lookUp(id).problem); assertNull(yt.lookUp(id).song);
+    }
 }

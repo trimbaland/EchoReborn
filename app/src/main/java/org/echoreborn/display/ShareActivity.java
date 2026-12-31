@@ -65,8 +65,13 @@ public final class ShareActivity extends Activity {
         if (text.isEmpty()) { finish(); return; }
         String list = YouTube.playlistIn(text);
         if (display == null) { notLinked(list.isEmpty()); return; }
-        if (!list.isEmpty()) playlist(text);
-        else if (text.matches("(?is).*\\b(?:youtube\\.com|youtu\\.be)/\\S+.*")) say(es ? "Eso es un solo vídeo. Abre la lista entera en YouTube y compártela." : "That's a single video. Open the whole playlist in YouTube and share that.");
+        boolean song = !YouTube.songIn(text).isEmpty();
+        // A song opened from inside a playlist carries both.
+        if (song && !list.isEmpty()) show(new AlertDialog.Builder(this).setTitle(es ? "¿Qué quieres compartir?" : "What would you like to share?")
+                .setItems(es ? new String[]{"Esta canción", "La lista entera"} : new String[]{"This song", "The whole playlist"}, (d, which) -> { if (which == 0) song(text); else playlist(text); })
+                .setNegativeButton(es ? "Cancelar" : "Cancel", null));
+        else if (song) song(text);
+        else if (!list.isEmpty()) playlist(text);
         else show(new AlertDialog.Builder(this).setTitle(es ? "Enviar a la pantalla como" : "Send to the display as")
                     .setItems(es ? new String[]{"Receta", "Lista de la compra"} : new String[]{"Recipe", "Shopping list"}, (d, which) -> send(UUID.randomUUID().toString(), which == 0 ? "recipe" : "shopping", Json.o("text", text), this::say))
                     .setNegativeButton(es ? "Cancelar" : "Cancel", null));
@@ -77,13 +82,13 @@ public final class ShareActivity extends Activity {
     private void link(String at, String code) {
         if (!DisplayClient.plausible(at, code)) { say(es ? "Ese enlace no es de tu pantalla. Vuelve a escanear su código." : "That link isn't from your display. Scan its code again."); return; }
         show(new AlertDialog.Builder(this).setTitle(es ? "¿Vincular este móvil?" : "Link this phone?")
-                .setMessage((es ? "Desde ahora, Compartir en YouTube enviará listas a la pantalla de la cocina (" : "From now on, Share in YouTube will send playlists to the kitchen display (") + at.split(":")[0] + ").")
+                .setMessage((es ? "Desde ahora, Compartir en YouTube enviará canciones y listas a la pantalla de la cocina (" : "From now on, Share in YouTube will send songs and playlists to the kitchen display (") + at.split(":")[0] + ").")
                 .setNegativeButton(es ? "Cancelar" : "Cancel", null)
                 .setPositiveButton(es ? "Vincular" : "Link", (d, w) -> {
                     working(es ? "Vinculando…" : "Linking…");
                     io.execute(() -> {
                         String said;
-                        try { said = keep(DisplayClient.link(at, code, phoneName())) ? (es ? "Listo. En YouTube, abre una lista, toca Compartir y elige Pantalla de la cocina." : "Done. In YouTube, open a playlist, tap Share and choose Kitchen display.")
+                        try { said = keep(DisplayClient.link(at, code, phoneName())) ? (es ? "Listo. En YouTube, abre una canción o una lista, toca Compartir y elige Pantalla de la cocina." : "Done. In YouTube, open a song or playlist, tap Share and choose Kitchen display.")
                                 : es ? "Este móvil no pudo guardar el vínculo." : "This phone couldn't store the link."; }
                         catch (IllegalArgumentException refused) { said = refused.getMessage(); }
                         catch (Exception e) { Log.w("EchoRebornShare", "not linked", e); said = es ? "No hay respuesta. Comprueba que la pantalla sigue mostrando el código y que estáis en la misma Wi-Fi." : "No answer. Check the display is still showing the code, and that this phone is on the same Wi-Fi."; }
@@ -106,6 +111,11 @@ public final class ShareActivity extends Activity {
     private void playlist(String text) {
         send(UUID.randomUUID().toString(), "playlist-name", Json.o("text", text), suggested -> name(text, suggested));
     }
+    private void song(String text) {
+        send(UUID.randomUUID().toString(), "song-name", Json.o("text", text), title -> show(new AlertDialog.Builder(this).setTitle(title)
+                .setItems(es ? new String[]{"Poner ahora", "Añadir a favoritas"} : new String[]{"Play now", "Add to favourites"}, (d, which) -> send(UUID.randomUUID().toString(), which == 0 ? "song-play" : "song-keep", Json.o("text", text), this::say))
+                .setNegativeButton(es ? "Cancelar" : "Cancel", null)));
+    }
     private void name(String text, String suggested) {
         EditText name = new EditText(this);
         name.setSingleLine(); name.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES); name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(40)});
@@ -123,7 +133,7 @@ public final class ShareActivity extends Activity {
     private void send(String id, String kind, Map<String, Object> fields, Then then) { send(id, kind, fields, then, null); }
     /** edit, if given, lets the person change what the display refused. */
     private void send(String id, String kind, Map<String, Object> fields, Then then, Runnable edit) {
-        working(kind.equals("playlist-name") ? (es ? "Buscando la lista…" : "Looking at the playlist…") : es ? "Enviando…" : "Sending…");
+        working(kind.endsWith("-name") ? (es ? "Buscando en YouTube…" : "Looking on YouTube…") : es ? "Enviando…" : "Sending…");
         io.execute(() -> {
             Runnable next;
             try {

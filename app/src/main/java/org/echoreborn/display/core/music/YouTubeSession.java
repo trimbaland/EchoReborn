@@ -264,6 +264,13 @@ public final class YouTubeSession {
             return items == null || items.isEmpty() ? "" : YouTube.shortName(org.echoreborn.display.core.util.Json.str(org.echoreborn.display.core.util.Json.path(items.get(0), "snippet", "title")));
         } catch (Exception e) { return ""; }
     }
+    /** A song looked up by its id, or null and why not. */
+    public static final class Found { public final YouTube.Song song; public final Problem problem; Found(YouTube.Song song, Problem problem) { this.song = song; this.problem = problem; } }
+    /** Waits for the answer: not for the main thread. Uses no searches. */
+    public Found lookUp(String id) {
+        try { List<YouTube.Song> s = details(Collections.singletonList(id)); return s.isEmpty() ? new Found(null, Problem.BLOCKED) : new Found(s.get(0), Problem.NONE); }
+        catch (Exception e) { return new Found(null, explain(e)); }
+    }
     /** Asks YouTube whether this playlist can be played here. NONE if so. Waits for the answer: not for the main thread. */
     public Problem checkPlaylist(String id) {
         try { return longEnough(details(listed(id, 1))).isEmpty() ? Problem.NO_LIST : Problem.NONE; }

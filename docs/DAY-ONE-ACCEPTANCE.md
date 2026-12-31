@@ -179,4 +179,4 @@ Background: [LineageOS for the Echo Show 5, 2026.10.4](https://github.com/jxlarr
 - W3: Add a public playlist from a phone with Music → Playlists → Add a link. A private one, and a "My Mix", are refused with a clear reason.
 - W4: Ask to save while a single song plays, and while the radio plays: Pepe explains, and nothing is saved.
 - W5: Note how long a saved playlist of 200 songs takes to start.
-- W6: Install the arm64 build on an Android phone, link it once from Settings, then share a playlist from the YouTube app. Time it from Share to Saved. Then do A6: two phones, restart the Echo, give it another address in the router, unlink one phone and check that only the other still works.
+- W6: Install the arm64 build on an Android phone, link it once from Settings, then share a playlist from the YouTube app. Time it from Share to Saved. Share single songs from YouTube and YouTube Music: Play now and Add to favourites. Then do A6: two phones, restart the Echo, give it another address in the router, unlink one phone and check that only the other still works.

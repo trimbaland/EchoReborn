@@ -27,7 +27,7 @@ Built and tested on emulators. Nothing from 0.5.0 on has been reported working o
 | Favourites | A heart on any YouTube song; "play my favourites"; unit-tested |
 | Playlists | Save the YouTube playlist that is playing, or a link from a phone, under a name; "play my chill house playlist"; unit-tested |
 | Recipes | From Pepe, or any recipe pasted on a phone; step timers and ingredients to the shopping list ([how](docs/RECIPES.md)). |
-| Share from a phone | Link an Android phone once, then Share in YouTube, a browser or notes sends playlists, recipes and shopping straight to the display; tested over a local socket, needs real phones |
+| Share from a phone | Link an Android phone once, then Share in YouTube, a browser or notes sends songs, playlists, recipes and shopping straight to the display; tested over a local socket, needs real phones |
 | Set up from a phone | Scan a code, paste keys and logins; encrypted with the code on the screen |
 | Lights and plugs | Smart Life and Tapo in one list, by touch and voice, no hub; protocol-tested, needs real devices ([setup](docs/SETUP-LIGHTS.md)) |
 | News | Ask Pepe for the headlines, from the UK or Spain; no key |

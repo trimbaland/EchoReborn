@@ -83,6 +83,11 @@ public final class YouTube {
         return "";
     }
     static String nextPage(Object reply) { String t = Json.str(Json.path(reply, "nextPageToken")); return t == null ? "" : t; }
+    /** The one song in a link shared from YouTube or YouTube Music, or "" if there is none. */
+    public static String songIn(String shared) {
+        Matcher m = Pattern.compile("(?i)\\b(?:(?:www|m|music)\\.)?(?:youtu\\.be/|youtube\\.com/(?:shorts/|live/|watch\\?(?:[^\\s#]*&)?v=))([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])").matcher(shared == null ? "" : shared);
+        return m.find() ? m.group(1) : "";
+    }
     /** The playlist in a link shared from YouTube or YouTube Music, or "" if there is none. */
     public static String playlistIn(String shared) {
         Matcher m = Pattern.compile("(?i)\\b(?:(?:www|m|music)\\.)?(?:youtube\\.com|youtu\\.be)/[^\\s#]*[?&]list=([A-Za-z0-9_-]+)").matcher(shared == null ? "" : shared);

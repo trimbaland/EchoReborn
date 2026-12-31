@@ -539,6 +539,7 @@ def sharing():
     asked = button("Link"); said = asked and button("OK", 25); shot("share-linked"); check("a phone is linked with one tap", said)
     start("--es screen HOME"); time.sleep(1); mark(); send("milk, eggs"); asked = button("Shopping list"); a, _ = wait("list=2", 15); shot("share-shopping"); check("then shares with no code", asked and a, now_state()[:120]); button("OK", 6)
     send("https://youtube.com/playlist?list=PL0123456789"); time.sleep(4); shot("share-playlist"); xml_ok = button("OK", 12); check("a playlist without a YouTube key gets an answer from the display", xml_ok)
+    send("https://youtu.be/M7lc1UVf-VE"); time.sleep(4); shot("share-song"); check("and so does a single song", button("OK", 12))
     old = pid(); sh("am force-stop " + APP); start("--es screen HOME"); time.sleep(3); mark(); send("bread"); asked = button("Shopping list"); a, _ = wait("list=3", 15); check("and still after a restart", asked and a and pid() != old, now_state()[:120]); button("OK", 6)
     start("--ez reset true --es screen HOME")
 

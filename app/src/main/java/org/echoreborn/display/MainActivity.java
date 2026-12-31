@@ -704,6 +704,24 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         switch(kind){
             case "hello":return "";
             case "playlist-name":return received(kind,f);
+            case "song-name":{
+                org.echoreborn.display.core.music.YouTube.Song song=songFrom(youTubeForPhones(es),field(f,"text"),es);
+                return song.artist.isEmpty()?song.title:song.title+" · "+song.artist;
+            }
+            case "song-play":case "song-keep":{
+                YouTubeSession songs=youTubeForPhones(es);
+                org.echoreborn.display.core.music.YouTube.Song song=songFrom(songs,field(f,"text"),es);
+                boolean play=kind.equals("song-play");
+                Boolean done=await(answer->{
+                    boolean ok=true;
+                    if(play){songs.playItem(song);ui.household().musicAsked();}
+                    else{ok=songs.setFavourite(song,true);if(ok)ui.notice((es?"En favoritas: ":"In favourites: ")+song.title,8000);}
+                    requestRedraw();answer.accept(ok);
+                });
+                if(done==null)throw new IllegalArgumentException(es?"La pantalla no responde. Inténtalo otra vez.":"The display isn't answering. Try again.");
+                if(!done)throw new IllegalArgumentException(es?"No caben más favoritas. Quita alguna en la pantalla.":"Favourites are full. Take one out on the display.");
+                return play?(es?"«"+song.title+"» empieza en la pantalla.":"“"+song.title+"” is starting on the display."):(es?"«"+song.title+"» está en tus favoritas.":"“"+song.title+"” is in your favourites.");
+            }
             case "playlist":case "shopping":{
                 String said=received(kind,f);
                 runOnUiThread(()->ui.notice(kind.equals("playlist")?(es?"Lista guardada: ":"Playlist saved: ")+field(f,"name"):said,8000));
@@ -841,10 +859,23 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         if(id.isEmpty())throw new IllegalArgumentException(es?"Eso no es el enlace de una lista de YouTube. Abre la lista entera y cópialo desde Compartir.":"That isn't a YouTube playlist link. Open the whole playlist and copy it from Share.");
         YouTubeSession.Problem problem=songs.checkPlaylist(id);
         if(problem==YouTubeSession.Problem.NO_LIST)throw new IllegalArgumentException(es?"YouTube no deja usar esa lista. Puede ser privada o una mezcla hecha solo para tu cuenta. Elige una pública o no listada.":"YouTube won't share that one. It may be private, or a mix made just for your account. Choose a public or unlisted playlist.");
+        refuse(problem,es);
+        return id;
+    }
+    /** The song in what a phone sent, if YouTube lets it play here. */
+    private static org.echoreborn.display.core.music.YouTube.Song songFrom(YouTubeSession songs,String text,boolean es){
+        String id=org.echoreborn.display.core.music.YouTube.songIn(text);
+        if(id.isEmpty())throw new IllegalArgumentException(es?"Eso no es el enlace de una canción de YouTube.":"That isn't a link to a song on YouTube.");
+        YouTubeSession.Found found=songs.lookUp(id);
+        if(found.problem==YouTubeSession.Problem.BLOCKED)throw new IllegalArgumentException(es?"YouTube no deja reproducir ese vídeo fuera de su aplicación.":"YouTube doesn't let that one play outside its own app.");
+        refuse(found.problem,es);
+        return found.song;
+    }
+    /** Says why YouTube could not be asked, if it could not. */
+    private static void refuse(YouTubeSession.Problem problem,boolean es){
         if(problem==YouTubeSession.Problem.LIMIT)throw new IllegalArgumentException(es?"Se ha acabado el uso gratuito de YouTube por hoy. Inténtalo mañana.":"Today's free use of YouTube is spent. Try again tomorrow.");
         if(problem==YouTubeSession.Problem.KEY)throw new IllegalArgumentException(es?"Google no aceptó la clave de YouTube de la pantalla.":"Google didn't accept the display's YouTube key.");
         if(problem!=YouTubeSession.Problem.NONE)throw new IllegalArgumentException(es?"La pantalla no puede conectar con YouTube. Inténtalo otra vez.":"The display can't reach YouTube. Try again.");
-        return id;
     }
     /** Starts something on the main thread and waits for its answer; null if it takes too long. */
     private <T> T await(java.util.function.Consumer<java.util.function.Consumer<T>> start){
