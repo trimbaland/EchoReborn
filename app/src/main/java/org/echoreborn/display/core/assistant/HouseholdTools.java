@@ -63,7 +63,7 @@ public final class HouseholdTools {
             if(localInfo==null||homeTown.isEmpty())return error("Home town not set. It is under Settings, General.");
             double[] at=localInfo.middleOf(homeTown,now);
             if(at==null)return error("The home town can't be found on the map right now. Do not guess.");
-            return NEARBY.find(args==null?"":s(args,"what"),homeStreet,homeTown,at,h.zone(),now);
+            return NEARBY.find(args==null?"":s(args,"what"),args==null?"":s(args,"town"),homeStreet,homeTown,at,h.zone(),now);
         }
         if("search_web".equals(name))return WEB.ask(args==null?"":s(args,"question"),searchKey,homeTown,clock(now),now);
         if("list_devices".equals(name))return h.lights().describe();
@@ -108,8 +108,9 @@ public final class HouseholdTools {
                 Json.o("location",str("Empty means local device time, even if no town is saved. Otherwise country or city, optionally region and country separated by commas. Resolve references to earlier cities in the conversation."))),
             fn("get_news","Read today's front pages. Call for every request for the news, headlines or what is happening, e.g. 'what's in the news?', 'dime las noticias', '¿qué ha pasado hoy?'.",
                 Json.o("edition",Json.o("type","STRING","enum",Json.a("uk","spain"),"description","uk when they speak English, spain when they speak Spanish, unless they ask for the other country's news.")),"edition"),
-            fn("find_places","Find shops and other places near home: their usual opening hours and how long the walk from home takes. Call for 'what time does Tesco close?', 'is there a pharmacy nearby?', 'how long does it take to walk to the station?', '¿a qué hora cierra la farmacia?', '¿cuánto se tarda andando a...?'.",
-                Json.o("what",str("One place: its name as people write it, e.g. 'Tesco', or a kind of place in English, e.g. 'pharmacy', 'supermarket', 'cinema', 'railway station'. No town and no extra words.")),"what"),
+            fn("find_places","Find shops and other places, near home or in another town they name: their usual opening hours and how long the walk from home takes. Call for 'what time does Tesco close?', 'is there a pharmacy nearby?', 'how long does it take to walk to the station?', '¿a qué hora cierra la farmacia?', '¿cuánto se tarda andando a...?'.",
+                Json.o("what",str("One place: its name as people write it, e.g. 'Tesco', or a kind of place in English, e.g. 'pharmacy', 'supermarket', 'cinema', 'railway station'. No town and no extra words."),
+                       "town",str("Only when they name another town: its correct spelling, e.g. 'Cranleigh' when it sounds like Cranley. Leave out for around home.")),"what"),
             fn("search_web","Look something up on the web that changes or that no other tool covers: what is on at the cinema and when, hours find_places does not have, holiday hours, events, buses and trains, sports results. It takes a few seconds.",
                 Json.o("question",str("A complete question in the language of the area, with the name of the place, the town and the date, e.g. 'What times is Dune showing at the Odeon in Guildford on Thursday 31 December 2026?'")),"question"),
             fn("get_local_time","Read actual current time from the system clock. Use empty location for here/local time, no town needed. A country name such as UK or Spain or a city is also accepted; only clarify if the tool returns multiple different current times or ambiguity.",

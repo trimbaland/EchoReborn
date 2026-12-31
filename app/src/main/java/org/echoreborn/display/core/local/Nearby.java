@@ -46,7 +46,7 @@ public final class Nearby {
     public Nearby(Fetch fetch, Pause pause) { this.fetch = fetch; this.pause = pause; }
 
     private static final class Place {
-        String name, address, hours; double lat, lon; long metres; long walkMetres = -1, walkMinutes = -1;
+        String name, kind, address, hours; double lat, lon; long metres; long walkMetres = -1, walkMinutes = -1;
     }
 
     /** Where a postcode or street is, or null. Blocks on the network. */
@@ -65,10 +65,13 @@ public final class Nearby {
     /**
      * Blocks on the network.
      * @param what a name ("Tesco") or a kind of place in English ("pharmacy")
+     * @param elsewhere another town to look in, or empty for around home
      * @param street postcode or street the walk starts from; empty for the middle of town
      */
-    public synchronized Map<String, Object> find(String what, String street, String town, double[] townAt, ZoneId zone, long now) {
+    public synchronized Map<String, Object> find(String what, String elsewhere, String street, String town, double[] townAt, ZoneId zone, long now) {
         String wanted = LocalInfo.cleanTown(what);
+        String other = LocalInfo.cleanTown(elsewhere);
+        if (other.equalsIgnoreCase(town.split(",")[0].trim())) other = "";
         if (wanted.length() < 2) return error("Say which place, or what kind of place.");
         long began = System.nanoTime();
         double[] from = townAt; boolean exact = false;
@@ -78,12 +81,12 @@ public final class Nearby {
                 double[] at = locate(street, town, townAt);
                 if (at != null) { from = at; exact = true; }
             }
-            found = search(wanted, from, true);
-            if (found.isEmpty() && !late(began)) found = search(wanted + ", " + town, from, false);
+            found = other.isEmpty() ? search(wanted, from, true) : search(wanted + ", " + other, from, false);
+            if (found.isEmpty() && other.isEmpty() && !late(began)) found = search(wanted + ", " + town, from, false);
         } catch (IOException | RuntimeException e) {
             return error("The map service can't be reached right now. Do not guess; try search_web instead.");
         }
-        if (found.isEmpty()) return error("Not on the map near " + town + ". Do not guess; try search_web instead.");
+        if (found.isEmpty()) return error("Not on the map in or near " + (other.isEmpty() ? town : other) + ". Do not guess; try search_web instead.");
         final double[] start = from;
         for (Place p : found) p.metres = metres(start, p);
         found.sort((a, b) -> Long.compare(a.metres, b.metres));
@@ -93,9 +96,10 @@ public final class Nearby {
 
         List<Object> places = new ArrayList<>();
         for (Place p : found) {
-            Map<String, Object> o = Json.o("name", p.name, "address", p.address);
+            Map<String, Object> o = Json.o("name", p.name, "kind", p.kind, "address", p.address);
             o.put("usual_opening_hours", p.hours.isEmpty() ? "not known" : p.hours);
-            if (p.walkMinutes >= 0) { o.put("walk_minutes", p.walkMinutes); o.put("walk_metres", p.walkMetres); }
+            if (p.metres > 15_000) o.put("kilometres_away", Math.round(p.metres / 1000.0)); // nobody is walking there
+            else if (p.walkMinutes >= 0) { o.put("walk_minutes", p.walkMinutes); o.put("walk_metres", p.walkMetres); }
             else { // Streets are seldom straight: a third further, at an ordinary pace.
                 o.put("rough_walk_minutes", Math.max(1, Math.round(p.metres * 1.33 / 75)));
             }
@@ -113,7 +117,7 @@ public final class Nearby {
         List<Place> out = new ArrayList<>();
         for (Place p : nearestFirst) {
             Place twin = null;
-            for (Place o : out) if (o.name.equalsIgnoreCase(p.name) && metres(new double[]{o.lat, o.lon}, p) < 300) { twin = o; break; }
+            for (Place o : out) if (o.name.equalsIgnoreCase(p.name) && o.kind.equals(p.kind) && metres(new double[]{o.lat, o.lon}, p) < 300) { twin = o; break; }
             if (twin == null) out.add(p);
             else if (twin.hours.isEmpty()) twin.hours = p.hours;
         }
@@ -139,9 +143,11 @@ public final class Nearby {
             try { p.lat = Double.parseDouble(String.valueOf(Json.path(o, "lat"))); p.lon = Double.parseDouble(String.valueOf(Json.path(o, "lon"))); }
             catch (NumberFormatException e) { continue; }
             if (!(Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180)) continue;
+            p.kind = text(Json.path(o, "type"), 40).replace('_', ' ');
+            if (p.kind.equals("recycling")) continue; // bottle banks carry the name of the shop they stand at
             String full = text(Json.path(o, "display_name"), 200);
             p.name = text(Json.path(o, "name"), 80);
-            if (p.name.isEmpty()) p.name = text(Json.path(o, "type"), 40).replace('_', ' ');
+            if (p.name.isEmpty()) p.name = p.kind;
             p.address = shortAddress(full, p.name);
             p.hours = text(Json.path(o, "extratags", "opening_hours"), 200);
             out.add(p);

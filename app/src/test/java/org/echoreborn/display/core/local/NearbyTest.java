@@ -28,7 +28,7 @@ public class NearbyTest {
         if (answer == null) throw new IOException();
         return Json.parse(answer);
     }, ms -> paused += ms);
-    private Map<String, Object> find(String street) { return near.find("shop", street, "Guildford, UK", TOWN, ZoneId.of("Europe/London"), NOW); }
+    private Map<String, Object> find(String street) { return near.find("shop", "", street, "Guildford, UK", TOWN, ZoneId.of("Europe/London"), NOW); }
 
     @Test public void nearestFirstWithHoursAndTheWalkFromHome() {
         Map<String, Object> r = find("High Street");
@@ -66,12 +66,24 @@ public class NearbyTest {
         assertEquals(2, p.size()); assertEquals("Mo-Su 07:00-23:00", Json.path(p.get(0), "usual_opening_hours"));
     }
 
+    @Test public void aShopInAnotherTownIsLookedForThere() {
+        shops = "[" + place("Savers", 51.14, "") + "," + place("Bottle bank", 51.14, "").replace("\"shop\"", "\"recycling\"") + "," + place("Savers", 51.1401, "Mo-Su 06:00-23:00").replace("\"shop\"", "\"fuel\"") + "]";
+        Map<String, Object> r = near.find("Savers", "Cranleigh", "", "Guildford, UK", TOWN, ZoneId.of("Europe/London"), NOW);
+        assertTrue(asked.get(0).endsWith("q=Savers%2C+Cranleigh")); assertFalse(asked.get(0).contains("bounded"));
+        List<Object> p = Json.arr(r.get("places"));
+        assertEquals("the petrol station has hours of its own", 2, p.size());
+        assertEquals("not known", Json.path(p.get(p.get(0).toString().contains("fuel") ? 1 : 0), "usual_opening_hours"));
+        assertEquals(40L, Json.path(p.get(0), "kilometres_away")); assertNull(Json.path(p.get(0), "walk_minutes"));
+        near.find("Savers", "guildford", "", "Guildford, UK", TOWN, ZoneId.of("Europe/London"), NOW);
+        assertTrue("home by name is still home", asked.get(asked.size() - 1).contains("bounded") || asked.get(asked.size() - 2).contains("bounded"));
+    }
+
     @Test public void nothingFoundOrNoAnswerIsAnErrorNotAGuess() {
         shops = "[]"; assertEquals(false, find("").get("ok"));
         assertEquals("looked further away as well", 2, asked.size());
         shops = null; assertEquals(false, find("").get("ok"));
         shops = "{\"error\":\"busy\"}"; assertEquals(false, find("").get("ok"));
         shops = "[{\"lat\":\"x\"},{},3]"; assertEquals(false, find("").get("ok"));
-        assertEquals(false, near.find(" ", "", "X", TOWN, ZoneId.of("UTC"), NOW).get("ok"));
+        assertEquals(false, near.find(" ", "", "", "X", TOWN, ZoneId.of("UTC"), NOW).get("ok"));
     }
 }
