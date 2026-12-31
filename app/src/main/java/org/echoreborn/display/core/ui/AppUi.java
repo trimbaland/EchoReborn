@@ -18,6 +18,7 @@ import org.echoreborn.display.core.music.Radio;
 import org.echoreborn.display.core.setup.Qr;
 import org.echoreborn.display.core.weather.RainOutlook;
 import org.echoreborn.display.core.util.Json;
+import org.echoreborn.display.core.wake.HalfHeard;
 import org.echoreborn.display.core.weather.WeatherSnapshot;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -173,6 +174,7 @@ public final class AppUi {
     /** Width kept free on the right of other screens while a video is loaded; the player itself is 200 square. */
     static final float DOCK=224;
     private boolean browse, docked, hadVideo, ducked;
+    private final HalfHeard halfHeard = new HalfHeard();
     private boolean radioMode, radioHeld;
     private int settingsTab;
     private RecipeBook book = new RecipeBook();
@@ -248,9 +250,15 @@ public final class AppUi {
     public void notice(String text, long forMs) { notice = text; noticeFrom = host.now(); noticeUntil = noticeFrom + forMs; host.requestRedraw(); }
     /** "Hey Pepe" was heard. Over a ringing alarm it means "stop"; hands in a kitchen are often wet or full. */
     public void wakeWord() {
+        halfHeard.woken();
         if (!timers.anyRinging()) talk();
         // Not in its first moments: an alarm must always be heard before anything can silence it.
         else if (ringingSince >= 0 && host.now() - ringingSince >= 2500) stopAlarm(true);
+    }
+    /** Something like "Hey Pepe" came through, too faintly to be sure: the music makes room for it to be said again. */
+    public void halfHeard() {
+        boolean playing = music.youtube() != null && music.youtube().playing() || music.radio() != null && music.radio().playing();
+        if (!voiceActive() && !timers.anyRinging() && halfHeard.noticed(host.now(), playing)) host.requestRedraw();
     }
     private void stopAlarm(boolean byVoice) {
         List<NamedTimer> ringing = timers.ringing();
@@ -467,11 +475,12 @@ public final class AppUi {
         if (!timers.completeDue(now).isEmpty() | timers.takeMoved()) host.timersChanged();
         if (music.track().playing) lastPlayingAt = now;
         ringingSince = timers.anyRinging() ? (ringingSince < 0 ? now : ringingSince) : -1;
+        boolean quiet = voiceActive() || halfHeard.quiet(now);
         Radio radio = music.radio();
         if (radio != null) {
             radio.tick();
             radio.hold("alarm", timers.anyRinging());
-            if (voiceActive() != radioHeld) { radioHeld = !radioHeld; radio.duck(radioHeld); }
+            if (quiet != radioHeld) { radioHeld = !radioHeld; radio.duck(radioHeld); }
         }
         if (screen == Screen.PHONE && phoneOpened && host.phone() == null) show(Screen.HOME);
         if (screen == Screen.PHONE && !overlayVisible) {
@@ -486,7 +495,7 @@ public final class AppUi {
             if (radio != null && radio.active() && yt.wanted()) { radio.stop(); radioMode = false; }
             if (yt.problem() == YouTubeSession.Problem.SEARCHING) radioMode = false;
             yt.hold("alarm", timers.anyRinging());
-            if (voiceActive() != ducked) { ducked = !ducked; yt.duck(ducked); }
+            if (quiet != ducked) { ducked = !ducked; yt.duck(ducked); }
             // A song asked for from the list opens beside its lyrics; later songs leave the screen alone.
             if (yt.alive() != hadVideo) { hadVideo = yt.alive(); browse = !hadVideo; }
         }
@@ -532,6 +541,7 @@ public final class AppUi {
                 && (screen == Screen.HOME || screen == Screen.TIMERS || screen == Screen.RECIPE || screen == Screen.MUSIC && !browse && !radioMode && video());
         if (screen == Screen.LIGHTS && lights.configured()) delay = Math.min(delay, 5000);
         if (music.radio() != null) { long due = music.radio().due(now); if (due >= 0) delay = Math.min(delay, due + 20); }
+        if (halfHeard.quiet(now)) delay = Math.min(delay, halfHeard.left(now) + 10);
         if (noticed(now)) delay = Math.min(delay, (screen == Screen.HOME ? noticeUntil : Math.min(noticeUntil, noticeFrom + 5000)) - now + 10);
         if (screen == Screen.MUSIC && music.track().playing && !radioMode) delay = Math.min(delay, music.youtube() != null
                 ? (browse || music.lyrics().lines.isEmpty() || !music.lyricsTimed() ? 5000 : untilNextLine()) : lyricsMode ? 500 : 1000);

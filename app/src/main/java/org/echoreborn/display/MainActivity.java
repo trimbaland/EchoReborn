@@ -150,7 +150,8 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         voice = new VoiceController(this, store, ui, this, this::requestRedraw,localInfo);
         ui.setVoice(voice);
         store.migrateWake();
-        wake=new WakeController(this,()->{ui.wakeWord();voice.refreshWake();},this::requestRedraw);
+        Microphone.choose(store.settings.microphone);
+        wake=new WakeController(this,()->{ui.wakeWord();voice.refreshWake();},ui::halfHeard,this::requestRedraw);
         voice.attachWake(wake);
         setContentView(root, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
@@ -375,6 +376,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     @Override public void settingsChanged() {
         store.saveSettings();
         sound.choose(store.settings.sound);
+        if(Microphone.choose(store.settings.microphone)&&wake!=null&&!wake.enrolling())wake.pauseThen(voice::refreshWake);
         applyMusicSource();
         if(weather!=null)weather.setTown(store.settings.homeTown);
         voice.refreshWake();
@@ -518,11 +520,21 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         boolean es=ui.i18n().spanish;
         dialogs().setTitle("Pepe")
             .setItems(new String[]{es?"Probar micrófono y Pepe":"Test microphone and Pepe",
-                store.wakeEnabled()?(es?"Desactivar":"Turn off"):(es?"Activar":"Enable")},(d,i)->{
+                store.wakeEnabled()?(es?"Desactivar":"Turn off"):(es?"Activar":"Enable"),
+                (es?"Entrada del micrófono: ":"Microphone input: ")+microphones(es)[store.settings.microphone]},(d,i)->{
                 if(i==0)testWake();
+                else if(i==2)chooseMicrophone();
                 else if(store.wakeEnabled()){store.setWakeEnabled(false);voice.refreshWake();requestRedraw();}
                 else enablePepe();
             }).setNegativeButton(es?"Cerrar":"Close",null).show();
+    }
+    private static String[] microphones(boolean es){return es?new String[]{"Normal","Sencilla","Llamada"}:new String[]{"Standard","Plain","Call"};}
+    /** Only for when music sounds wrong or Pepe is deaf; see core.audio.MicRoute. */
+    private void chooseMicrophone(){
+        boolean es=ui.i18n().spanish;
+        dialogs().setTitle(es?"Entrada del micrófono":"Microphone input")
+            .setSingleChoiceItems(microphones(es),store.settings.microphone,(d,i)->{store.settings.microphone=i;settingsChanged();d.dismiss();})
+            .setNegativeButton(es?"Cerrar":"Close",null).show();
     }
     @Override public String voicesStatus(){
         boolean es=ui.i18n().spanish;
@@ -1057,6 +1069,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
             } catch (IllegalArgumentException ignored) { }
         }
         if (intent.getBooleanExtra("autoBrightness", false)) brightness("auto", -1);
+        if (intent.hasExtra("microphone")) { store.settings.microphone = intent.getIntExtra("microphone", 0); settingsChanged(); }
         if (intent.hasExtra("sound")) { store.settings.sound = intent.getIntExtra("sound", 0); settingsChanged(); }
         String video = intent.getStringExtra("youtube");
         String player = intent.getStringExtra("player");

@@ -87,6 +87,13 @@ public class ThemeTest {
         assertTrue("no first-time checklist after an update", s.welcomed);
     }
 
+    @Test public void theMicrophoneInputIsKept() {
+        Settings s = new Settings(); s.microphone = 2; s.sound = 1;
+        Settings c = Settings.decode(s.encode()); assertEquals(2, c.microphone); assertEquals(1, c.sound);
+        c = Settings.decode(s.encode().replaceAll("\t[^\t]*$", "")); assertEquals("saved by an older version", 0, c.microphone); assertEquals(1, c.sound);
+        assertEquals("a value from a newer version", 0, Settings.decode(s.encode().replaceAll("\t[^\t]*$", "\t9")).microphone);
+    }
+
     @Test public void displayCareSettingsAreBackwardCompatible(){
         Settings s=Settings.decode("v1\tSYSTEM\tAUTO\t-1\t360\t600\t1020\t1320\t0.04\t60\t0\t\t2");
         assertTrue(s.displayCare);assertFalse(s.blankNight);

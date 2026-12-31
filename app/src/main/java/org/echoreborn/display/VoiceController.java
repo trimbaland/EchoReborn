@@ -8,9 +8,6 @@ import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioRecord;
 import android.media.AudioTrack;
-import android.media.MediaRecorder;
-import android.media.audiofx.AcousticEchoCanceler;
-import android.media.audiofx.NoiseSuppressor;
 import android.os.Handler;
 import android.os.Looper;
 
@@ -81,7 +78,6 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
     private Thread recorderThread, playerThread;
     private volatile boolean recording;
     private volatile AudioRecord activeRecorder;
-    private volatile boolean echoCancelled;
     private volatile AudioTrack track;
     private final LinkedBlockingQueue<byte[]> playQueue = new LinkedBlockingQueue<>(2048);
     private AudioFocusRequest focus;
@@ -414,37 +410,27 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
         recorderThread.start();
     }
 
-    private void record(LiveSession s) {
-        int min = AudioRecord.getMinBufferSize(IN_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
-        AudioRecord rec;
-        try {
-            rec = new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, IN_RATE,
-                    AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, Math.max(min, CHUNK_BYTES * 4));
-        } catch (RuntimeException e) {
+    /** Opens the microphone again on another input when the first turns out to give nothing. */
+    private void record(LiveSession s) { while (recordOnce(s)) { } }
+    private boolean recordOnce(LiveSession s) {
+        Microphone mic;
+        try { mic = new Microphone(IN_RATE, CHUNK_BYTES * 4); }
+        catch (RuntimeException e) {
             main.post(() -> { if(session==s){lastError = "Microphone unavailable"; stop();} });
-            return;
+            return false;
         }
-        if (rec.getState() != AudioRecord.STATE_INITIALIZED) {
-            rec.release();
-            main.post(() -> { if(session==s){lastError = "Microphone unavailable"; stop();} });
-            return;
-        }
+        AudioRecord rec = mic.record;
         activeRecorder=rec;
-        AcousticEchoCanceler aec = null;
-        NoiseSuppressor ns = null;
-        try{if(AcousticEchoCanceler.isAvailable()){aec=AcousticEchoCanceler.create(rec.getAudioSessionId());if(aec!=null)aec.setEnabled(true);}}catch(RuntimeException ignored){}
-        try{if(NoiseSuppressor.isAvailable()){ns=NoiseSuppressor.create(rec.getAudioSessionId());if(ns!=null)ns.setEnabled(true);}}catch(RuntimeException ignored){}
-        echoCancelled = aec != null && aec.getEnabled();
         byte[] buf = new byte[CHUNK_BYTES];
         try {
-            if(!recording||session!=s)return;
-            rec.startRecording();
+            if(!recording||session!=s)return false;
+            mic.start();
             while (recording && session==s) {
                 int n = rec.read(buf, 0, buf.length);
                 if(n<0){if(recording&&session==s)main.post(()->{if(session==s){lastError="Microphone read failed";stop();}});break;}
                 if(n==0)continue;
-                // Half-duplex fallback: without echo cancellation, don't let Gemini hear itself.
-                // The device microphone can hear its own speaker even with AEC enabled.
+                if(mic.another(silent(buf,n)))return true;
+                // The microphone hears its own speaker, so Gemini must not hear itself.
                 // Do not send any mic frames from reply onset until playback/turn ends.
                 if (!s.acceptsMicrophone() || playbackPending()) continue;
                 if(s.waitingForFollowUp()){
@@ -455,13 +441,12 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
             }
         } catch(RuntimeException e){main.post(()->{if(session==s){lastError="Microphone unavailable";stop();}});}
         finally {
-            try { rec.stop(); } catch (IllegalStateException ignored) { }
             if(activeRecorder==rec)activeRecorder=null;
-            try{if(aec!=null)aec.release();}catch(RuntimeException ignored){}
-            try{if(ns!=null)ns.release();}catch(RuntimeException ignored){}
-            rec.release();
+            mic.close();
         }
+        return false;
     }
+    private static boolean silent(byte[] b,int n){for(int i=0;i<n;i++)if(b[i]!=0)return false;return true;}
 
     private void stopRecording() {
         recording = false;

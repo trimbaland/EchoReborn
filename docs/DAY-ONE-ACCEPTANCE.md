@@ -157,3 +157,12 @@ A successful Gradle build and unit tests mean compile/logic evidence only. No th
 - T1: Devices → Other options → Check this Echo shows a light sensor. Note the lux with the kitchen lights on, with only a lamp or a hallway light, and with everything off. If "on" is under 8 or "off" over 3, change the two levels in `RoomLight`.
 - T2: After 22:00 (or Settings → Theme → Night) with the lights on, the clock is readable from across the kitchen, also after five minutes untouched.
 - T3: Lights off: it goes dark within about ten seconds and does not light up the room, yet can be read close to. Lights on: readable at once. No flicker in between, or when someone walks past.
+
+## U. 0.8.7 music while Pepe listens (all open until done on the Echo)
+Background: [LineageOS for the Echo Show 5, 2026.10.4](https://github.com/jxlarrea/lineageos-echo-kiosk-satellite/releases/tag/cronos-2026.10.4) describes music going tinny, warbling and quieter whenever the microphone opens as a voice call. [techo5 issue 304](https://github.com/HuskerMinion/techo5/issues/304) describes scratchy speech after the amplifier's gain was changed while running, cured by a restart. The second would not be cured by this change.
+- U1: Restart the Echo first. Play a familiar song at 60% with Pepe on. Settings → Pepe → Set up → Microphone input: Standard, Plain, then Call, ten seconds each. Note which sound full and which thin or quiet. `adb logcat -s EchoRebornMic` says which input is really open.
+- U2: With Standard, the owner's own case: ask for a song, raise the volume with the button on top, say "Hey Pepe, turn it down", then "turn it up". No scratching during or after. Ten times.
+- U3: "Hey Pepe" ten times each at 50%, 70% and 100% volume, from the usual distance, with Standard and then Plain. Count first tries and second tries (the music dips when it is half heard). Note songs that dip by themselves.
+- U4: Ask Pepe a question in both languages, in the quiet and over music: he understands as well as before.
+- U5: The microphone button on top, off for a minute and on again: Pepe hears at once, and the log ends on the chosen input.
+- U6: If it ever sounds scratchy, before restarting anything save: `adb shell dumpsys audio`, `adb shell dumpsys media.audio_flinger`, `adb logcat -d`, and as root `adb shell tinymix`. Then try, in this order, and note what cures it: turn Pepe off in Settings; stop the music for ten seconds; restart the Echo.

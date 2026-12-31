@@ -272,14 +272,22 @@ public class YouTubeScreensTest {
         tap("Music"); tap("Spotify");
         assertEquals(1, ui.settings.musicSource); assertEquals(saves + 1, host.settingsSaves);
         assertEquals(1, Settings.decode(ui.settings.encode()).musicSource);
-        assertEquals("settings saved by older versions", 0, Settings.decode(ui.settings.encode().replaceAll("(\t[^\t]*){3}$", "")).musicSource);
+        assertEquals("settings saved by older versions", 0, Settings.decode(ui.settings.encode().replaceAll("(\t[^\t]*){4}$", "")).musicSource);
     }
     @Test public void soundIsAChoiceInSettings() {
         ui.show(AppUi.Screen.SETTINGS); draw(); int saves = host.settingsSaves;
         tap("Music"); tap("Clearer");
         assertEquals(2, ui.settings.sound); assertEquals(saves + 1, host.settingsSaves);
         assertEquals(2, Settings.decode(ui.settings.encode()).sound);
-        assertEquals("settings saved by older versions", 0, Settings.decode(ui.settings.encode().replaceAll("\t[^\t]*$", "")).sound);
-        assertEquals("a value from a newer version", 0, Settings.decode(ui.settings.encode().replaceAll("\t[^\t]*$", "\t9")).sound);
+        assertEquals("settings saved by older versions", 0, Settings.decode(ui.settings.encode().replaceAll("(\t[^\t]*){2}$", "")).sound);
+        assertEquals("a value from a newer version", 0, Settings.decode(ui.settings.encode().replaceAll("\t[^\t]*\t[^\t]*$", "\t9\t0")).sound);
+    }
+    @Test public void musicMakesRoomWhenPepeIsHalfHeard() {
+        ui.halfHeard(); draw(); assertFalse("nothing to turn down", music.commands.contains("volume 15"));
+        playSomething(); draw(); ui.halfHeard(); draw();
+        assertEquals("volume 15", music.last()); assertTrue(ui.nextRedrawDelay() <= 4010);
+        host.now += 4_010; draw(); assertEquals("volume 100", music.last());
+        ui.halfHeard(); draw(); assertEquals("a song that sounds like it is not turned down again and again", "volume 100", music.last());
+        ui.wakeWord(); host.now += 100; ui.halfHeard(); draw(); assertEquals("volume 15", music.last());
     }
 }

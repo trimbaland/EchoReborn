@@ -37,6 +37,25 @@ Echo's microphone or from the household has been used. Treat the figures as a
 comparison between models, not a promise about the kitchen. Field check:
 **Settings → Pepe → Set up → Test microphone and Pepe**.
 
+### Loud music (0.8.7)
+
+`train/loud_music.py`: 48 computer voices at one loudness, with generated music at
+the microphone getting louder. "Half heard" is a score of 0.2, at which the app turns
+its own music down for four seconds so that a second try is heard.
+
+| Music level (RMS) at the microphone | Wakes, Balanced | Wakes, High | At least half heard |
+|---|---|---|---|
+| 450 (the "music playing" row above) | 79% | 83% | 87% |
+| 1000 | 47% | 56% | 75% |
+| 2000 | 16% | 22% | 27% |
+| 3500 | 2% | 2% | 4% |
+
+So the detector alone cannot hear through very loud music: that needs the music taken
+out of the microphone signal, or a lower volume. Music without words was never half
+heard; non-stop sentences chosen to resemble the wake words, over music, were up to
+97 times an hour, which is why each unanswered dip makes the next one wait longer
+(at most 15 in an hour).
+
 ## Data
 
 53 hours after mixing: about 18,000 wake-phrase clips from over 1,000 synthetic

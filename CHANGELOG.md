@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.7 — music that is not spoiled by listening (unreleased)
+**Fixed**
+- **Thin, quiet or scratchy music while Pepe listens.** The app opened the microphone as if for a phone call. On this Echo's Android, that is reported to move everything playing onto the audio driver's call path: quieter, without bass and warbling, for as long as the microphone is open, which with the wake word on is always. The microphone now opens the way voice assistants do. If that input delivers only silence, another is tried by itself. **Settings → Pepe → Set up → Microphone input** has Standard, Plain and Call (the old way).
+- **A new song could start at the turned-down volume.** YouTube's player can remember its last volume, including the 15% used while Pepe talks. Every video is now told its volume when it starts.
+
+**New**
+- **"Hey Pepe" over music.** When it is half heard, the music goes quiet for four seconds so that saying it again works. If nobody does, the next time waits longer. Very loud music can still drown it out.
+
+The cause comes from another project's findings on the same model, not from measurements on this Echo. See DAY-ONE-ACCEPTANCE section U.
+
 ## 0.8.6 — music takes over the screen (unreleased)
 **Changed**
 - **Asking Pepe for music brings it up**, video on the left and the words, larger than before, on the right. It stays until somebody leaves it, adverts included. If the song cannot be found, the screen says so and the clock comes back after a minute. Later songs leave the screen alone. While cooking from a recipe, the recipe stays and the player sits beside it.
