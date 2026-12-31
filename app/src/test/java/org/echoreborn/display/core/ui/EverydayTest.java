@@ -315,4 +315,75 @@ public class EverydayTest {
         host.phone = new AppUi.PhonePage(host.phone.link, host.phone.address, host.phone.code, "Pepe is ready"); draw(); sees("Pepe is ready");
         host.phone = new AppUi.PhonePage("", "", "", ""); draw(); sees("Connect this Echo"); ui.show(AppUi.Screen.HOME); assertEquals(1, host.phoneClosed);
     }
+    /** Songs and lights that start out not set up, with a phone page to set them up from. */
+    private boolean busy; private final List<String> linked = new ArrayList<>(); private YouTubeSession songs;
+    private final class YouTubeOnly implements MusicPort {
+        @Override public YouTubeSession youtube() { return songs; }
+        @Override public TrackState track() { return songs.track(); }
+        @Override public boolean available() { return songs.keyed(); }
+        @Override public String appName() { return "YouTube"; }
+        @Override public boolean playSong(String title, String artist) { return false; }
+        @Override public void play() { }
+        @Override public void pause() { }
+        @Override public void next() { }
+        @Override public void previous() { }
+        @Override public String lastRequest() { return ""; }
+    }
+    private void nothingSetUp() {
+        songs = new YouTubeSession(new YouTubeSession.Player() {
+            @Override public void load(String id, double at) { }
+            @Override public void play() { }
+            @Override public void pause() { }
+            @Override public void volume(int v) { }
+            @Override public void close() { }
+        }, u -> { throw new java.io.IOException(); }, Runnable::run, Runnable::run, () -> host.now, () -> {}, "", x -> {});
+        ui.setMusic(new WithRadio(new YouTubeOnly(), radio, () -> false));
+        ui.setLights(new LightPort() {
+            @Override public boolean configured() { return !linked.isEmpty(); }
+            @Override public String provider() { return String.join(" + ", linked); }
+            @Override public boolean busy() { return busy; }
+            @Override public List<Light> lights() { return linked.isEmpty() ? Collections.emptyList() : Arrays.asList(new Light("tp:a", "Hall", "on", false, "Tapo")); }
+        });
+        phoneSays("");
+    }
+    private void phoneSays(String s) { host.phone = new AppUi.PhonePage("http://192.168.1.9:40000/#0123456789AB", "192.168.1.9:40000", "0123-4567-89AB", s); }
+    @Test public void musicSetUpGivesWayToMusic() {
+        nothingSetUp();
+        ui.show(AppUi.Screen.MUSIC); draw(); sees("It needs a");
+        ui.showPhone("youtube"); draw(); sleep(60_000); assertEquals("waits for the key", AppUi.Screen.PHONE, ui.screen());
+        songs.setKeyed(true); phoneSays("Songs are ready"); draw(); sees("Songs are ready");
+        assertTrue("wakes itself to move on", ui.nextRedrawDelay() <= 5010);
+        sleep(5000); assertEquals(AppUi.Screen.MUSIC, ui.screen()); sees("Search"); assertFalse(said().contains("search key"));
+        ui.show(AppUi.Screen.HOME); ui.show(AppUi.Screen.MUSIC); draw(); assertFalse("and stays away", said().contains("search key"));
+    }
+    @Test public void deviceSetUpGivesWayToTheDevices() {
+        nothingSetUp();
+        ui.show(AppUi.Screen.LIGHTS); draw(); sees("Connect Tapo");
+        ui.showPhone("tapo"); busy = true; linked.add("Tapo"); phoneSays("Looking for Tapo devices…"); draw(); sleep(20_000);
+        assertEquals("not before they are found", AppUi.Screen.PHONE, ui.screen());
+        busy = false; phoneSays("Tapo: 1 connected"); draw(); sleep(5000);
+        assertEquals(AppUi.Screen.LIGHTS, ui.screen()); sees("Hall"); assertFalse(said().contains("Connect Tapo"));
+        phoneSays(""); ui.showPhone("smartlife"); draw(); sleep(60_000); assertEquals("a second app is still to come", AppUi.Screen.PHONE, ui.screen());
+    }
+    @Test public void theChecklistStaysForWhatIsLeftOrToBeLookedAt() {
+        nothingSetUp(); ui.showPhone(""); draw(); songs.setKeyed(true); phoneSays("Songs are ready"); draw(); sleep(60_000);
+        assertEquals("other things are left to do", AppUi.Screen.PHONE, ui.screen());
+        ui.showPhone("youtube"); phoneSays(""); draw(); sleep(60_000);
+        assertEquals("opened to change a key that works", AppUi.Screen.PHONE, ui.screen());
+        phoneSays("Songs are ready"); draw(); sleep(5000); assertEquals(AppUi.Screen.MUSIC, ui.screen());
+    }
+    @Test public void repeatingRemindersByVoiceAndTouch() {
+        Map<String, Object> r = call("set_reminder", "text", "put the bins out", "at", "2026-12-22T08:00", "repeat_days", Json.a("TUE"));
+        assertEquals(true, r.get("ok")); assertEquals("Tuesday 22 December 2026 08:00", r.get("first_rings_at")); assertEquals("Every Tue", r.get("repeats"));
+        ui.show(AppUi.Screen.TIMERS); draw(); sees("Put the bins out"); sees("Every Tue");
+        assertTrue(Json.write(call("list_timers")).contains("repeating reminder"));
+        assertEquals(false, call("set_reminder", "text", "x", "at", "2026-12-22T08:00", "repeat_days", Json.a("Tuesday-ish")).get("ok"));
+        assertEquals(false, call("set_reminder", "text", "x", "at", "2026-12-22T08:00", "every_weeks", 2).get("ok"));
+        assertEquals(false, call("set_reminder", "text", "x", "at", "2026-12-22T08:00", "repeat_days", Json.a("TUE"), "every_weeks", 9).get("ok"));
+        ui.show(AppUi.Screen.NEW_TIMER); tap("At a time"); tap("Once"); sees("Every day"); tap("Every day"); sees("Mon to Fri");
+        tap("Next day"); sees("Once"); tap("Once"); tap("Every day"); tap("Mon to Fri"); tap("Weekends"); sees("Every Sat"); tap("Next day"); sees("Every Sun"); tap("Remind me");
+        sees("Every Sun"); assertEquals(2, ui.timers.all().size());
+        host.now = ui.timers.all().get(0).endAtMs + 100; draw(); sees("Put the bins out"); sleep(2000); ui.tap(30, 30); draw();
+        assertFalse(ui.timers.anyRinging()); assertEquals(2, ui.timers.all().size());
+    }
 }

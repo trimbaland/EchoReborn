@@ -61,9 +61,37 @@ public final class YouTube {
     public static String details(List<String> ids) {
         return API + "videos?part=snippet,contentDetails,status&id=" + String.join(",", ids.subList(0, Math.min(50, ids.size())));
     }
-    public static String playlistItems(String id) {
+    public static String playlistItems(String id) { return playlistItems(id, ""); }
+    /** Fifty at a time; page is the reply's own nextPageToken, or "" for the first. */
+    static String playlistItems(String id, String page) {
         if (!playlistId(id)) throw new IllegalArgumentException("Invalid playlist");
-        return API + "playlistItems?part=contentDetails&maxResults=50&playlistId=" + id;
+        return API + "playlistItems?part=contentDetails&maxResults=50&playlistId=" + id + (page.isEmpty() ? "" : "&pageToken=" + enc(page));
+    }
+    /** Costs one of 10,000 daily units. */
+    static String playlistDetails(String id) {
+        if (!playlistId(id)) throw new IllegalArgumentException("Invalid playlist");
+        return API + "playlists?part=snippet&id=" + id;
+    }
+    /** Something to say aloud: "Chill House Mix 2026 🌴 | Summer Vibes" suggests "Chill House Mix 2026". */
+    static String shortName(String title) {
+        if (title == null) return "";
+        for (String part : title.split("\\s*[|•·(\\[{:/]\\s*|\\s+[-–—]\\s+")) {
+            String name = part.replaceAll("[^\\p{L}\\p{N}\\p{M}&'’\\s-]+", " ").replaceAll("\\s+", " ").trim();
+            if (name.length() > 40) name = name.substring(0, 40).replaceAll("\\s+\\S*$", "");
+            if (name.matches(".*\\p{L}.*")) return name;
+        }
+        return "";
+    }
+    static String nextPage(Object reply) { String t = Json.str(Json.path(reply, "nextPageToken")); return t == null ? "" : t; }
+    /** The one song in a link shared from YouTube or YouTube Music, or "" if there is none. */
+    public static String songIn(String shared) {
+        Matcher m = Pattern.compile("(?i)\\b(?:(?:www|m|music)\\.)?(?:youtu\\.be/|youtube\\.com/(?:shorts/|live/|watch\\?(?:[^\\s#]*&)?v=))([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])").matcher(shared == null ? "" : shared);
+        return m.find() ? m.group(1) : "";
+    }
+    /** The playlist in a link shared from YouTube or YouTube Music, or "" if there is none. */
+    public static String playlistIn(String shared) {
+        Matcher m = Pattern.compile("(?i)\\b(?:(?:www|m|music)\\.)?(?:youtube\\.com|youtu\\.be)/[^\\s#]*[?&]list=([A-Za-z0-9_-]+)").matcher(shared == null ? "" : shared);
+        return m.find() && playlistId(m.group(1)) ? m.group(1) : "";
     }
 
     // ------------------------------------------------------------ replies
@@ -139,6 +167,8 @@ public final class YouTube {
         artist = GUESTS.matcher(artist).replaceAll("").trim();
         return new Song(id, title.isEmpty() ? text : title, artist, text, channel, ms, studio);
     }
+    /** A song's name without guests, "Official Video" or "Remastered 2011". A live version or a remix keeps its label. */
+    static String plainTitle(String s) { return s == null ? "" : GUESTS.matcher(tidy(s)).replaceAll("").trim(); }
     private static String tidy(String s) {
         String before;
         do { before = s; s = NOISE.matcher(s).replaceAll("").trim(); } while (!s.equals(before) && !s.isEmpty());
@@ -212,6 +242,48 @@ public final class YouTube {
 
     /** API data may be kept for at most 30 days, so older plays are dropped. */
     static final long KEEP_MS = 28L * 24 * 3600_000;
+    /** Each is an id, the song or null, and when YouTube was last asked about it. The id is the household's own choice and is kept. */
+    static String encodeFavourites(List<Object[]> favourites) {
+        List<Object> out = new ArrayList<>();
+        for (Object[] f : favourites) {
+            Song s = (Song) f[1];
+            out.add(s == null ? Json.o("id", f[0], "at", f[2]) : Json.o("id", f[0], "at", f[2], "heading", s.heading, "channel", s.channel, "ms", s.durationMs));
+        }
+        return Json.write(out);
+    }
+    static List<Object[]> decodeFavourites(String saved, long now) {
+        List<Object[]> out = new ArrayList<>(); Set<String> seen = new HashSet<>();
+        if (saved == null || saved.isEmpty()) return out;
+        List<Object> all;
+        try { all = Json.arr(Json.parse(saved)); } catch (RuntimeException e) { return out; }
+        if (all != null) for (Object o : all) {
+            String id = Json.str(Json.path(o, "id")), heading = Json.str(Json.path(o, "heading")), channel = Json.str(Json.path(o, "channel"));
+            Object at = Json.path(o, "at"), ms = Json.path(o, "ms");
+            if (!videoId(id) || !seen.add(id)) continue;
+            long when = at instanceof Number ? ((Number) at).longValue() : 0;
+            boolean show = heading != null && channel != null && ms instanceof Number && now - when <= KEEP_MS;
+            // Nothing to show and never checked: due to be asked about at once.
+            out.add(new Object[]{id, show ? song(id, heading, channel, ((Number) ms).longValue()) : null, show || heading == null ? when : 0L});
+        }
+        return out;
+    }
+    /** Each is the household's own name for a playlist and its id. Nothing Google supplied is kept, so nothing goes out of date. */
+    static String encodePlaylists(List<YouTubeSession.Playlist> playlists) {
+        List<Object> out = new ArrayList<>();
+        for (YouTubeSession.Playlist p : playlists) out.add(Json.o("id", p.id, "name", p.name));
+        return Json.write(out);
+    }
+    static List<YouTubeSession.Playlist> decodePlaylists(String saved) {
+        List<YouTubeSession.Playlist> out = new ArrayList<>(); Set<String> seen = new HashSet<>();
+        if (saved == null || saved.isEmpty()) return out;
+        List<Object> all;
+        try { all = Json.arr(Json.parse(saved)); } catch (RuntimeException e) { return out; }
+        if (all != null) for (Object o : all) {
+            String id = Json.str(Json.path(o, "id")), name = Json.str(Json.path(o, "name"));
+            if (playlistId(id) && name != null && !name.trim().isEmpty() && seen.add(id)) out.add(new YouTubeSession.Playlist(id, name));
+        }
+        return out;
+    }
     static String encodeRecent(List<Song> songs, Map<String, Long> playedAt) {
         List<Object> out = new ArrayList<>();
         for (Song s : songs) out.add(Json.o("id", s.id, "heading", s.heading, "channel", s.channel, "ms", s.durationMs, "at", playedAt.getOrDefault(s.id, 0L)));

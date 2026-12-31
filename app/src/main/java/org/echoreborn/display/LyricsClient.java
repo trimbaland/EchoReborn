@@ -29,12 +29,14 @@ final class LyricsClient {
     private volatile boolean active;
     private String signature = "", plain = "";
     private Lrc lines = Lrc.EMPTY;
-    private boolean loading, failed, requested, wanted;
+    private boolean loading, failed, requested, wanted, timed = true;
     private long retryNotBefore;
 
     LyricsClient(Runnable redraw) { this.redraw = redraw; }
 
     Lrc lines() { return lines; }
+    /** False when the lines come from an edit of another length. */
+    boolean timed() { return timed; }
     String plain() { return plain; }
     boolean loading() { return loading; }
     boolean failed() { return failed; }
@@ -43,24 +45,28 @@ final class LyricsClient {
     void close() { active = false; generation++; network.shutdownNow(); }
     void retry(TrackState t) {
         if (loading || SystemClock.elapsedRealtime() < retryNotBefore) return;
-        requested = failed = false; follow(t);
+        requested = failed = false; follow(t, recording);
     }
 
     /**
      * Call whenever the track may have changed. Looks lyrics up once per track.
      * A song's length changes when the player reports it, so length alone does not count as a new track.
      */
-    void follow(TrackState t) {
-        String now = t.title + "\n" + t.artist + "\n" + t.album;
+    void follow(TrackState t) { follow(t, ""); }
+    private String recording = "";
+    /** Two videos of one song share a title but not their timing, so the video counts too. */
+    void follow(TrackState t, String id) {
+        recording = id;
+        String now = id + "\n" + t.title + "\n" + t.artist + "\n" + t.album;
         if (!signature.equals(now)) {
-            signature = now; generation++; lines = Lrc.EMPTY; plain = ""; loading = failed = requested = false;
+            signature = now; generation++; lines = Lrc.EMPTY; plain = ""; timed = true; loading = failed = requested = false;
         }
         if (!wanted || !active || requested || !t.canLookupLyrics()) return;
         requested = true;
         if (SystemClock.elapsedRealtime() < retryNotBefore) { failed = true; return; }
         loading = true;
-        long g = generation;
-        network.execute(() -> lookup(t, g));
+        long g = generation; boolean canSync = !id.isEmpty();
+        network.execute(() -> lookup(t, g, canSync));
     }
 
     private static final class Reply { int code; Object data; long cooldown; }
@@ -90,9 +96,10 @@ final class LyricsClient {
             return result;
         } finally { c.disconnect(); }
     }
-    private void lookup(TrackState t, long g) {
+    /** canSync: a person can line up times that belong to another edit, so those are worth having. */
+    private void lookup(TrackState t, long g, boolean canSync) {
         if (!active || g != generation) return;
-        Lrc found = Lrc.EMPTY; String unsynced = ""; boolean error = false; long cooldown = 0;
+        Lrc found = Lrc.EMPTY; boolean fits = true; String unsynced = ""; boolean error = false; long cooldown = 0;
         try {
             String base = "https://lrclib.net/api/", query = "track_name=" + enc(t.title) + "&artist_name=" + enc(t.artist);
             Map<String, Object> match = null;
@@ -108,7 +115,17 @@ final class LyricsClient {
                 if (search.code == 200) {
                     List<Object> all = Json.arr(search.data);
                     match = LyricsMatcher.choose(t, all);
+                    // Credited differently there, such as with a guest: look again under the first name alone.
+                    if (match == null && LyricsMatcher.otherEdit(t, all) == null && LyricsMatcher.wordsOnly(t, all) == null) {
+                        Reply wider = get(base + "search?q=" + enc(t.title + " " + LyricsMatcher.firstArtist(t.artist)), g); cooldown = wider.cooldown;
+                        if (wider.code == 200) { all = Json.arr(wider.data); match = LyricsMatcher.choose(t, all); }
+                        else if (wider.code != 404) error = true;
+                    }
                     // Right song, different edit, such as a video with an intro: the words fit, the timing would not.
+                    if (canSync && (match == null || Lrc.parse(Json.str(match.get("syncedLyrics"))).lines.isEmpty())) {
+                        Map<String, Object> other = LyricsMatcher.otherEdit(t, all);
+                        if (other != null) { match = other; fits = false; }
+                    }
                     if (match == null) { String words = LyricsMatcher.wordsOnly(t, all); if (words != null) unsynced = words; }
                 } else if (search.code != 404) error = true;
             }
@@ -117,11 +134,11 @@ final class LyricsClient {
                 String text = Json.str(match.get("plainLyrics")); if (text != null) unsynced = text;
             }
         } catch (Exception e) { error = true; }
-        Lrc result = found; String text = unsynced; boolean bad = error; long wait = cooldown;
+        Lrc result = found; boolean inTime = fits; String text = unsynced; boolean bad = error; long wait = cooldown;
         main.post(() -> {
             if (wait > 0) retryNotBefore = Math.max(retryNotBefore, SystemClock.elapsedRealtime() + wait);
             if (!active || g != generation) return;
-            lines = result; plain = text; failed = bad; loading = false; redraw.run();
+            lines = result; plain = text; timed = inTime; failed = bad; loading = false; redraw.run();
         });
     }
     private static String enc(String s) throws java.io.UnsupportedEncodingException { return URLEncoder.encode(s, "UTF-8"); }

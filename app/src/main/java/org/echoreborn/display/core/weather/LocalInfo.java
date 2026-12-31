@@ -141,6 +141,10 @@ public final class LocalInfo {
         }
         Place p=choices.get(0);synchronized(places){places.put(key,new Cached<>(now,p));}return p;
     }
+    /** The middle of a town as latitude and longitude, or null if it is not known or cannot be looked up now. */
+    public double[] middleOf(String town,long now){
+        try{Place p=resolve(cleanTown(town),now);return new double[]{p.lat,p.lon};}catch(LocationProblem|IOException|RuntimeException e){return null;}
+    }
     /** The display clock needs no geocoding or town for local time. */
     public Map<String,Object> lookup(String action,String requested,String home,long now){
         return lookup(action,requested,home,now,ZoneId.systemDefault().getId());
