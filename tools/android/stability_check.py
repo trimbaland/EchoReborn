@@ -141,6 +141,13 @@ class Gemini(threading.Thread):
         pcm = struct.pack(f"<{int(24000 * seconds)}h", *[int(6000 * math.sin(i / 9)) for i in range(int(24000 * seconds))])
         return {"serverContent": {"modelTurn": {"parts": [{"inlineData": {"mimeType": "audio/pcm;rate=24000", "data": base64.b64encode(pcm).decode()}}]}}}
 
+    @staticmethod
+    def voice(hz, seconds):
+        """A buzz with the height of a voice, for the check that Pepe is still himself."""
+        import math
+        pcm = struct.pack(f"<{int(24000 * seconds)}h", *[int(sum(4000 / h * math.sin(2 * math.pi * hz * h * i / 24000) for h in range(1, 5))) for i in range(int(24000 * seconds))])
+        return {"serverContent": {"modelTurn": {"parts": [{"inlineData": {"mimeType": "audio/pcm;rate=24000", "data": base64.b64encode(pcm).decode()}}]}}}
+
     def serve(self, c):
         self.closed.clear()
         try:
@@ -175,6 +182,12 @@ class Gemini(threading.Thread):
             if play == "spanish":
                 self.send(c, {"serverContent": {"inputTranscription": {"text": "\u00bfQu\u00e9 tiempo hace hoy?"}}}); time.sleep(.3)
                 self.send(c, self.speech(.5)); self.send(c, {"serverContent": {"outputTranscription": {"text": "Hoy hace sol."}}}); self.send(c, {"serverContent": {"turnComplete": True}})
+            if play == "slip":
+                again = "tools" not in self.setups[-1]
+                if not again: self.send(c, {"serverContent": {"inputTranscription": {"text": "What is the weather like today?"}}}); time.sleep(.3)
+                self.send(c, {"serverContent": {"outputTranscription": {"text": "It is nine degrees and the sun is out."}}})
+                for hz in (110, 110, 110) if again else (110, 210, 210, 210): self.send(c, self.voice(hz, .8))
+                self.send(c, {"serverContent": {"turnComplete": True}})
             if play == "timer":
                 self.send(c, {"toolCall": {"functionCalls": [{"id": "1", "name": "set_timer", "args": {"name": "Pasta", "duration_seconds": 720}}]}}); time.sleep(.5)
             calls = {"recipe": ("show_recipe", {"title": "Tortilla", "language": "es", "serves": "4", "ingredients": ["6 huevos", "1 kg de patatas"], "steps": ["Pela las patatas.", "Cuaja la tortilla 3 minutos por cada lado."]}),
@@ -384,6 +397,9 @@ def talking(server):
     server.setups.clear(); talk("spanish"); wait("voice=SPEAKING", 12); wait("voice=OFF", 20)
     accents = [x["generationConfig"]["speechConfig"].get("languageCode") for x in server.setups]
     check("and straight away the next time", accents == ["es-ES"], str(accents))
+    server.setups.clear(); talk("slip"); a, _ = wait("voice=SPEAKING", 12); b, _ = wait("follow=true", 16); noted = [l.split(": ", 1)[-1] for l in log("EchoRebornVoice") if "voice changed" in l]; wait("voice=OFF", 16)
+    tools = ["tools" in x for x in server.setups[:2]]
+    check("an answer that slips into another voice is stopped and read again", a and b and noted and tools == [True, False], f"{noted}; tools {tools}")
     talk("cut"); a, _ = wait("voice=SPEAKING", 10); b, took = wait(r"error=\[Connection lost", 22); check("losing Wi-Fi mid-answer is noticed", a and b and took < 20, f"{took:.0f} s"); wait("voice=OFF error=..", 8)
     for play, limit in (("silent", 18), ("mute", 18), ("refuse", 14), ("drop", 14)):
         talk(play); a, _ = wait("voice=CONNECTING", 6); b, took = wait(r"voice=(ERROR|OFF)", limit); why = re.search(r"error=\[(.*?)\]", b or "")

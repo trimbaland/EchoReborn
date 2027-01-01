@@ -22,7 +22,17 @@ public final class SpokenLanguage {
 
     /** "es", "en", or "" when the words do not say. */
     public static String of(String text) {
-        if (text == null) return "";
+        int[] n = count(text);
+        return n[0] - n[1] >= 2 ? "en" : n[1] - n[0] >= 2 ? "es" : "";
+    }
+    /** A whole sentence in that language, not just a song's title in a sentence of the other. */
+    public static boolean plainly(String text, boolean spanish) {
+        if (text == null || text.trim().split("\\s+").length < 5) return false;
+        int[] n = count(text); int its = n[spanish ? 1 : 0], others = n[spanish ? 0 : 1];
+        return others <= 1 && its - others >= 4;
+    }
+    private static int[] count(String text) {
+        if (text == null) return new int[2];
         int en = 0, es = 0, asks = 0;
         String lower = text.toLowerCase(Locale.ROOT);
         if (lower.indexOf('¿') >= 0 || lower.indexOf('¡') >= 0) es += 3;
@@ -36,6 +46,6 @@ public final class SpokenLanguage {
             else if (EN.contains(w)) en++;
             else if (ES.contains(w)) es++;
         }
-        return en - es >= 2 ? "en" : es - en >= 2 ? "es" : "";
+        return new int[]{en, es};
     }
 }

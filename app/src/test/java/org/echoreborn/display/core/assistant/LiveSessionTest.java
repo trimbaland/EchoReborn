@@ -131,12 +131,12 @@ public class LiveSessionTest {
         session.onOpen(); lastSent(2); session.onMessage("{\"setupComplete\":{}}", home.now);
         String again = lastSent(3); assertTrue("the question is asked again", again.contains("audio/pcm;rate=16000"));
         assertTrue("what was said, then a pause", java.util.Base64.getDecoder().decode(Json.str(Json.path(Json.parse(again), "realtimeInput", "audio", "data"))).length == 3200 + 22_400);
-        hears("¿Qué tiempo hace hoy?"); speaks(960); assertEquals(1, played.size()); assertEquals(1, reconnects); 
+        hears("¿Qué tiempo hace hoy?"); says("Hace sol en casa."); speaks(960); assertEquals(1, played.size()); assertEquals(1, reconnects); 
         session.onMessage("{\"serverContent\":{\"turnComplete\":true}}", home.now); assertTrue(session.heardSpanish());
     }
     @Test public void englishStaysOnTheEnglishVoice() {
-        listening(); hears("What's the weather like today?"); speaks(960);
-        assertEquals(0, reconnects); assertEquals(1, played.size()); voiceIs("en-GB", "Brit");
+        listening(); hears("What's the weather like today?"); speaks(960); assertTrue("a moment for the answer's language", played.isEmpty()); speaks(19200);
+        assertEquals(0, reconnects); assertEquals(2, played.size()); voiceIs("en-GB", "Brit");
     }
     @Test public void aCommandInTheOtherLanguageIsCarriedOutOnce() {
         listening(); int before = home.timers.all().size(); hears("Pon un temporizador de diez minutos");
@@ -184,6 +184,66 @@ public class LiveSessionTest {
         String es = "{\"voices\":[{\"id\":\"Mex\",\"language_code\":\"es-MX\",\"gender\":\"male\"},{\"id\":\"Odd\",\"language_code\":\"es-ES\",\"gender\":\"male\",\"accent\":\"Mexican\"},{\"id\":\"Iker\",\"language_code\":\"es-ES\",\"region_code\":\"ES\",\"gender\":\"male\",\"accent\":\"Castilian\"}]}";
         v = VoiceLibrary.parse(es, true); assertEquals(1, v.size()); assertEquals("Iker", v.get(0).id);
         for (String bad : new String[]{"", "[]", "{}", "{\"voices\":[1,null,{}]}"}) assertTrue(VoiceLibrary.parse(bad, true).isEmpty());
+    }
+
+    // ------------------------------------------------------------ keeping his own voice
+
+    /** A buzz at this height, like a voice: 24 kHz, in pieces of a tenth of a second. */
+    private void speaksAt(int hz, int tenths) {
+        for (int k = 0; k < tenths; k++) {
+            byte[] b = new byte[4800];
+            for (int i = 0; i < 2400; i++) { double t = (k * 2400 + i) / 24000.0; int v = 0; for (int h = 1; h < 6; h++) v += 4000 / h * Math.sin(2 * Math.PI * hz * h * t); b[2 * i] = (byte) v; b[2 * i + 1] = (byte) (v >> 8); }
+            session.onMessage(Json.write(Json.o("serverContent", Json.o("modelTurn", Json.o("parts", Json.a(Json.o("inlineData", Json.o("data", Base64.getEncoder().encodeToString(b)))))))), home.now);
+        }
+    }
+    private void finishes() { session.onMessage("{\"serverContent\":{\"turnComplete\":true}}", home.now); }
+    private boolean hasTools() { return Json.path(Json.parse(session.setupMessage()), "setup", "tools") != null; }
+
+    @Test public void anotherVoicePartWayIsStoppedAndTheAnswerReadAgain() throws Exception {
+        float[] usual = new float[2]; session.usualPitch(usual); listening();
+        hears("What's the weather like today?"); says("It is nine degrees and the rain"); speaksAt(110, 20); assertEquals(20, played.size());
+        speaksAt(210, 30); int heard = played.size(); assertTrue("caught within about a second: " + heard, heard < 32); assertEquals(1, flushes);
+        says(" will stop at three."); assertEquals("waits for all the words", 0, reconnects); finishes();
+        assertEquals(1, reconnects); assertFalse(session.turnComplete()); assertFalse("nothing can be done twice", hasTools()); voiceIs("en-GB", "Brit");
+        assertFalse(session.acceptsMicrophone()); assertEquals("a bad answer teaches nothing", 0, usual[0], 0);
+        session.onMessage("{\"setupComplete\":{}}", home.now); assertTrue(lastSent(1).contains("It is nine degrees and the rain will stop at three."));
+        says("It is nine degrees and the rain will stop at three."); speaksAt(110, 20); finishes();
+        assertEquals(heard + 20, played.size()); assertEquals(110, usual[0], 4); assertTrue(session.turnComplete());
+        assertTrue("then it listens as usual", session.resumeAfterPlayback(home.now + 1000)); assertEquals(2, reconnects); assertTrue(hasTools()); assertTrue(session.acceptsMicrophone());
+    }
+    @Test public void aVoiceThatSlipsTwiceIsNotHeardOut() {
+        session.usualPitch(new float[]{110, 0}); listening();
+        hears("What's the weather like today?"); says("It is nine degrees."); speaksAt(210, 20); finishes(); assertEquals(1, reconnects);
+        session.onMessage("{\"setupComplete\":{}}", home.now); int before = played.size(); says("It is nine degrees."); speaksAt(210, 40); finishes();
+        assertTrue(played.size() - before < 12); assertEquals(1, reconnects); assertFalse(session.resumeAfterPlayback(home.now + 1000));
+    }
+    @Test public void aNaturallyHighVoiceIsAcceptedAndRemembered() {
+        float[] usual = new float[2]; session.usualPitch(usual); listening();
+        hears("What's the weather like today?"); says("It is nine degrees."); speaksAt(200, 20); finishes(); assertEquals(1, reconnects);
+        session.onMessage("{\"setupComplete\":{}}", home.now); int before = played.size(); says("It is nine degrees."); speaksAt(200, 20); finishes();
+        assertEquals(20, played.size() - before); assertEquals(200, usual[0], 8);
+    }
+    @Test public void commandsInAStoppedAnswerStillHappenOnce() {
+        session.usualPitch(new float[]{110, 0}); listening(); int before = home.timers.all().size();
+        hears("Set a timer for ten minutes"); says("Of course."); speaksAt(210, 20);
+        call("set_timer", Json.o("name", "Pasta", "duration_seconds", 600), home.now); says(" Pasta, ten minutes."); finishes();
+        assertEquals(1, reconnects); session.onMessage("{\"setupComplete\":{}}", home.now); says("Of course. Pasta, ten minutes."); speaksAt(110, 15); finishes();
+        assertEquals(before + 1, home.timers.all().size()); assertFalse("a finished command closes", session.resumeAfterPlayback(home.now + 1000));
+    }
+    @Test public void anAnswerInTheOtherLanguageAfterACommandGetsItsVoiceWithoutRepeatingIt() {
+        listening(); int before = home.timers.all().size(); hears("Set a timer for ten minutes");
+        call("set_timer", Json.o("name", "Pasta", "duration_seconds", 600), home.now); speaks(960); assertTrue(played.isEmpty());
+        says("He puesto el temporizador de la pasta en diez minutos."); speaks(960); finishes();
+        assertTrue("nothing in the English voice", played.isEmpty()); assertEquals(1, reconnects); voiceIs("es-ES", "Madrid"); assertFalse(hasTools());
+        assertEquals(before + 1, home.timers.all().size());
+    }
+    @Test public void aSpanishTitleDoesNotMakeAnEnglishAnswerSpanish() {
+        listening(); hears("Play some Spanish music please"); says("Playing Vivir mi vida de Marc Anthony now."); speaks(19200);
+        assertEquals(0, reconnects); assertEquals(1, played.size()); voiceIs("en-GB", "Brit");
+    }
+    @Test public void aBusyModelIsNotARefusedVoice() {
+        session.canReconnect(0, () -> reconnects++); session.onClosed(1011, "The model is overloaded. Please try again later.");
+        assertEquals(0, reconnects); assertEquals(0, session.plainness());
     }
 
     @Test public void naturalDismissalsDoNotMatchOtherCommands(){
