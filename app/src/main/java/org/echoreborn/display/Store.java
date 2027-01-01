@@ -116,7 +116,12 @@ final class Store {
     String voiceName(boolean spanish) { return prefs.getString(spanish ? "voice_es_name" : "voice_en_name", ""); }
     void saveVoice(boolean spanish, String id, String name) {
         String k = spanish ? "voice_es" : "voice_en";
-        prefs.edit().putString(k, id).putString(k + "_name", name).apply();
+        prefs.edit().putString(k, id).putString(k + "_name", name).remove(k + "_level").apply();
+    }
+    /** How loud this voice usually is, in decibels; 0 until he has been heard. */
+    float voiceLevel(boolean spanish) { return prefs.getFloat(spanish ? "voice_es_level" : "voice_en_level", 0); }
+    void saveVoiceLevel(boolean spanish, float db) {
+        if (Math.abs(db - voiceLevel(spanish)) >= .5f) prefs.edit().putFloat(spanish ? "voice_es_level" : "voice_en_level", db).apply();
     }
     /** The language last spoken with Pepe: a good guess for the next conversation. */
     boolean spokeSpanish(boolean otherwise) { return prefs.getBoolean("spoke_spanish", otherwise); }

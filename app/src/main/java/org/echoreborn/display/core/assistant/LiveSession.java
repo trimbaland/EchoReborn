@@ -1,5 +1,6 @@
 package org.echoreborn.display.core.assistant;
 
+import org.echoreborn.display.core.audio.VoiceLevel;
 import org.echoreborn.display.core.audio.VoicePitch;
 import org.echoreborn.display.core.util.Json;
 
@@ -80,6 +81,10 @@ public final class LiveSession {
     private final VoicePitch voice = new VoicePitch();
     /** His usual height in English and in Spanish, kept between conversations by whoever owns it. 0 is not known. */
     private float[] usualPitch = new float[2];
+    /** Keeps the English and the Spanish voice equally loud; their levels are kept like the heights above. */
+    private final VoiceLevel level = new VoiceLevel();
+    private float[] usualLevel = new float[2];
+    private void play(byte[] pcm) { int i = spanish ? 1 : 0; audio.play(level.match(pcm, usualLevel[i], usualLevel[1 - i])); }
     /** The rest of this answer is not to be heard. Commands in it still run; its words go to {@link #retell}. */
     private boolean muted;
     /** This connection only reads out an answer that came in the wrong voice. It has no tools, so nothing is done twice. */
@@ -150,6 +155,7 @@ public final class LiveSession {
     /** @param plainness what an earlier conversation found Gemini would accept; @param reconnect run on the main executor to open another connection */
     public void canReconnect(int plainness, Runnable reconnect) { this.plainness = plainness; this.reconnect = reconnect; }
     public void usualPitch(float[] kept) { usualPitch = kept; }
+    public void usualLevel(float[] kept) { usualLevel = kept; }
     /** What was noticed about the voice, for the log. Never what was said. */
     public String voiceNote() { return voiceNote; }
     public long lastActivity() { return lastActivity; }
@@ -169,7 +175,7 @@ public final class LiveSession {
         if(retelling){retelling=false;hangUpAndReconnect();}else changed();
         return true;
     }
-    private void clearTurn(){muted=false;voice.reset();dismissAt=0;commandDone=keepOpen=spoke=false;voiceSettled=switched=toolsRan=false;held.clear();heldBytes=0;typed="";turnAudio.clear();turnBytes=0;}
+    private void clearTurn(){muted=false;voice.reset();level.reset();dismissAt=0;commandDone=keepOpen=spoke=false;voiceSettled=switched=toolsRan=false;held.clear();heldBytes=0;typed="";turnAudio.clear();turnBytes=0;}
     static final long STALL_MS=12_000;
     /** The answer stopped arriving part-way: Wi-Fi or the connection went without saying so. */
     public boolean stalled(long now,boolean playback){
@@ -206,7 +212,7 @@ public final class LiveSession {
     /** Hang up and go on with the other voice, before a word of the answer has been heard. Runs on the socket thread. */
     private synchronized void changeVoice() {
         spanish = !spanish; switched = true;
-        held.clear(); heldBytes = 0; voice.reset();
+        held.clear(); heldBytes = 0; voice.reset();level.reset();
         startupAudio.clear(); startupBytes = 0; resend = typed;
         if (resend.isEmpty()) {
             // In a few large pieces, with a pause at the end so Gemini knows the question is finished.
@@ -230,7 +236,7 @@ public final class LiveSession {
         if (words.isEmpty()) return;
         if (voices.locales && SpokenLanguage.plainly(words, !spanish)) spanish = !spanish;
         muted = false;
-        retelling = true; voice.reset(); startupAudio.clear(); startupBytes = 0; resend = words;
+        retelling = true; voice.reset();level.reset(); startupAudio.clear(); startupBytes = 0; resend = words;
         replyStarted = replyInterrupted = turnComplete = toolPending = followUp = spoke = false;
         replyText = ""; micEpoch++;
         hangUpAndReconnect();
@@ -248,10 +254,11 @@ public final class LiveSession {
     }
     private void rememberPitch() {
         int i = spanish ? 1 : 0; float hz = voice.usual(), known = usualPitch[i];
+        usualLevel[i] = level.learn(usualLevel[i]);
         if (hz <= 0) return;
         // Down at once, up only slowly, so a slip nobody caught cannot become what is normal.
         usualPitch[i] = known <= 0 ? hz : Math.min(hz, known * 1.05f);
-        voiceNote = (spanish ? "es " : "en ") + Math.round(hz) + " Hz";
+        voiceNote = (spanish ? "es " : "en ") + Math.round(hz) + " Hz, " + Math.round(usualLevel[i]) + " dB";
     }
     private boolean canChangeVoice() { return reconnect != null && voices.locales; }
     private void hangUpAndReconnect() {
@@ -286,7 +293,7 @@ public final class LiveSession {
     }
     private String language() { return spanish ? "es" : "en"; }
     private String spoken() { String l = SpokenLanguage.of(userText); return l.isEmpty() ? SpokenLanguage.of(replyText) : l; }
-    private void releaseHeld() { voiceSettled = true; while (!held.isEmpty()) audio.play(held.removeFirst()); heldBytes = 0; }
+    private void releaseHeld() { voiceSettled = true; while (!held.isEmpty()) play(held.removeFirst()); heldBytes = 0; }
     private static String tail(String s, int n) { return s.length() > n ? s.substring(s.length() - n) : s; }
 
     /** Transport is open: send the setup message. */
@@ -479,7 +486,7 @@ public final class LiveSession {
                         followUp=false;replyStarted=true;
                         byte[] pcm=Base64.getDecoder().decode(data);spoke=true;
                         if(slipped(pcm))continue;
-                        if(voiceSettled||!canChangeVoice())audio.play(pcm);
+                        if(voiceSettled||!canChangeVoice())play(pcm);
                         else{held.addLast(pcm);heldBytes+=pcm.length;if(settle(false))return;if(voiceSettled||heldBytes>=MAX_HELD)releaseHeld();}
                     } catch (IllegalArgumentException ignored) { }
                     if (state != State.SPEAKING) { state = State.SPEAKING; dirty = true; }

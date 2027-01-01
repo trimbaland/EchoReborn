@@ -123,7 +123,7 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
 
     VoiceController(Context context, Store store, AppUi ui, PermissionAsker permissions, Runnable redraw, org.echoreborn.display.core.weather.LocalInfo localInfo) {
         this.context = context.getApplicationContext();
-        this.store = store;
+        this.store = store; readLevels();
         this.localInfo=localInfo;
         this.ui = ui;
         this.permissions = permissions;
@@ -162,8 +162,11 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
     private static final long PLAIN_FOR_MS = 30 * 60_000;
     /** How high Pepe usually speaks, in English and in Spanish, learned from his answers. */
     private final float[] usualPitch = new float[2];
+    /** And how loud each voice is, kept over restarts so that neither starts out soft. */
+    private final float[] usualLevel = new float[2];
+    private void readLevels() { for (int i = 0; i < 2; i++) usualLevel[i] = plainness == 0 ? store.voiceLevel(i == 1) : 0; }
     private String voiceNoted = "";
-    private void plain(int value) { if (value != plainness) { plainness = value; usualPitch[0] = usualPitch[1] = 0; } }
+    private void plain(int value) { if (value != plainness) { plainness = value; usualPitch[0] = usualPitch[1] = 0; readLevels(); } }
     private long connectingSince;
     private boolean readingVoices;
     private long voicesTried = -1;
@@ -261,7 +264,7 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
             refreshWake();redraw.run();
             return;
         }
-        s.usualPitch(usualPitch);
+        s.usualPitch(usualPitch); s.usualLevel(usualLevel);
         s.canReconnect(plainness, () -> {
             if (session != s) return;
             WebSocketClient next = connection(uri, s);
@@ -345,7 +348,7 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
         finally { if (c != null) c.disconnect(); }
     }
     void useVoice(boolean spanish, org.echoreborn.display.core.assistant.VoiceLibrary.Voice v) {
-        plainness = 0; usualPitch[spanish ? 1 : 0] = 0; store.saveVoice(spanish, v.id, v.name);
+        plainness = 0; usualPitch[spanish ? 1 : 0] = 0; store.saveVoice(spanish, v.id, v.name); readLevels();
         android.util.Log.i("EchoRebornVoice", (spanish ? "Spanish" : "English") + " voice: " + v.id);
         redraw.run();
     }
@@ -406,7 +409,10 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
             android.util.Log.w("EchoRebornVoice", "Gemini refused the voice; simpler setup " + plainness);
         }
         if (!s.voiceNote().equals(voiceNoted)) { voiceNoted = s.voiceNote(); android.util.Log.i("EchoRebornVoice", voiceNoted); }
-        if (s.turnComplete()) store.saveSpokeSpanish(s.heardSpanish());
+        if (s.turnComplete()) {
+            store.saveSpokeSpanish(s.heardSpanish());
+            if (plainness == 0) for (int i = 0; i < 2; i++) store.saveVoiceLevel(i == 1, usualLevel[i]);
+        }
         if (s.state() == LiveSession.State.ERROR || s.state() == LiveSession.State.OFF) {
             // Release the microphone straight away on failure or server close.
             stop();

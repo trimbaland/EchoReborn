@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.5 (unreleased)
+**Fixed**
+- **The Spanish voice is as loud as the English one.** The display measures how loud each voice is as he answers, turns the softer one up by as much as 10 dB and remembers the level. Nothing is turned down. In Spanish he is also told to speak firmly rather than softly. Tried on synthetic voices only.
+
 ## 0.9.4 — shouting, and music that dims by itself (unreleased)
 **Fixed**
 - **The music no longer dims when nobody has spoken.** Since 0.8.7 it went quiet for four seconds when "Hey Pepe" was half heard. Singing and kitchen talk set that off too. It is gone: the music now only dims once Pepe has really woken.
