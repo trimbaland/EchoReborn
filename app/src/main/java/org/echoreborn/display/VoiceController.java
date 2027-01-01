@@ -496,26 +496,31 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
                     byte[] pcm = playQueue.take();
                     if (pcm.length == 0) break; // poison pill
                     if (pcm == SILENCE) { int n = t.write(pcm, 0, pcm.length); if (n > 0) silentFrames += n / 2; continue; }
-                    writing=true;
+                    final int sound=dropped;writing=true;
                     writtenFrames += silentFrames; silentFrames = 0;
                     try {
                         int offset=0;
-                        while(offset<pcm.length && track==t && !Thread.currentThread().isInterrupted()){
+                        while(offset<pcm.length && track==t && sound==dropped && !Thread.currentThread().isInterrupted()){
                             int n=t.write(pcm,offset,pcm.length-offset);
+                            // Cut short because this answer is being dropped, which is no fault of the speaker.
+                            if(sound!=dropped)break;
                             if(n<=0){
                                 main.post(()->{if(track==t){lastError="Speaker playback failed";stop();}});
                                 break;
                             }
                             writtenFrames+=n/2;offset+=n;
                         }
-                    } finally { pendingBytes.addAndGet(-pcm.length);writing=false; }
+                    } finally { if(sound==dropped)pendingBytes.addAndGet(-pcm.length);writing=false; }
                 }
             } catch (InterruptedException | IllegalStateException ignored) { }
         }, "speaker");
         playerThread.start();
     }
 
+    /** Counts answers dropped part-way, so the speaker thread abandons the piece it is in the middle of. */
+    private volatile int dropped;
     private void flushPlayback() {
+        dropped++;
         playQueue.clear();pendingBytes.set(0);
         AudioTrack t = track;
         if (t != null) {

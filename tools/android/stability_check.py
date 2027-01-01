@@ -184,6 +184,7 @@ class Gemini(threading.Thread):
                 self.send(c, self.speech(.5)); self.send(c, {"serverContent": {"outputTranscription": {"text": "Hoy hace sol."}}}); self.send(c, {"serverContent": {"turnComplete": True}})
             if play == "slip":
                 again = "tools" not in self.setups[-1]
+                if not again and any("tools" not in x for x in self.setups): return  # listening again after it was read out
                 if not again: self.send(c, {"serverContent": {"inputTranscription": {"text": "What is the weather like today?"}}}); time.sleep(.3)
                 self.send(c, {"serverContent": {"outputTranscription": {"text": "It is nine degrees and the sun is out."}}})
                 for hz in (110, 110, 110) if again else (110, 210, 210, 210): self.send(c, self.voice(hz, .8))
@@ -398,8 +399,8 @@ def talking(server):
     accents = [x["generationConfig"]["speechConfig"].get("languageCode") for x in server.setups]
     check("and straight away the next time", accents == ["es-ES"], str(accents))
     server.setups.clear(); talk("slip"); a, _ = wait("voice=SPEAKING", 12); b, _ = wait("follow=true", 16); noted = [l.split(": ", 1)[-1] for l in log("EchoRebornVoice") if "voice changed" in l]; wait("voice=OFF", 16)
-    tools = ["tools" in x for x in server.setups[:2]]
-    check("an answer that slips into another voice is stopped and read again", a and b and noted and tools == [True, False], f"{noted}; tools {tools}")
+    tools = ["tools" in x for x in server.setups]
+    check("an answer that slips into another voice is stopped and read again", a and b and noted and tools.count(False) == 1 and tools[-2:] == [False, True], f"{noted}; tools {tools}")
     talk("cut"); a, _ = wait("voice=SPEAKING", 10); b, took = wait(r"error=\[Connection lost", 22); check("losing Wi-Fi mid-answer is noticed", a and b and took < 20, f"{took:.0f} s"); wait("voice=OFF error=..", 8)
     for play, limit in (("silent", 18), ("mute", 18), ("refuse", 14), ("drop", 14)):
         talk(play); a, _ = wait("voice=CONNECTING", 6); b, took = wait(r"voice=(ERROR|OFF)", limit); why = re.search(r"error=\[(.*?)\]", b or "")
