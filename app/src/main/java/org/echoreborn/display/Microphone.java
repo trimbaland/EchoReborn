@@ -80,7 +80,7 @@ final class Microphone {
     /** How much of the music {@link SpeakerCopy} takes out, after ten seconds of learning. */
     private static String cleaned() {
         org.echoreborn.display.core.audio.MusicRemover music = SpeakerCopy.remover();
-        if (music == null) return "no copy" + (SpeakerCopy.problem().isEmpty() ? "" : " (" + SpeakerCopy.problem() + ")");
+        if (music == null) return "no copy, " + (SpeakerCopy.problem().isEmpty() ? "not allowed yet" : SpeakerCopy.problem());
         Microphone mic = new Microphone(16000, 16000);
         try {
             mic.start(); music.opened(); short[] pcm = new short[1280]; int at = 0;

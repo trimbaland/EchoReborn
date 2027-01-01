@@ -51,6 +51,9 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
 
     private static final int REQUEST_MIC = 7, REQUEST_WAKE_MIC=8, REQUEST_COPY=9;
     private long copyAsked;
+    private boolean copyOffered;
+    /** The copy can end by itself on a display left alone for weeks. Also where its absence is told. */
+    private final Runnable copyCheck=new Runnable(){@Override public void run(){if(!resumed)return;hearOverMusic(false);offerCopy();view.postDelayed(this,20_000);}};
 
     private Store store;
     private AppUi ui;
@@ -207,7 +210,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         if(music!=null)music.start();
         view.setActive(true);
         voice.foreground(true);
-        view.post(()->hearOverMusic(false));
+        view.removeCallbacks(copyCheck);view.postDelayed(copyCheck,500);
         weather.foreground(true,store.settings.homeTown);
     }
 
@@ -535,6 +538,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
 
     @Override public String wakeStatus() {
         String status=!store.wakeEnabled()&&!wake.enrolling()?"Off":wake.status();
+        if(status.equals("Ready")&&copyMissing())return ui.i18n().spanish?"Listo · con música oye peor":"Ready · poor over music";
         if(!ui.i18n().spanish)return status;
         switch(status){case "Ready":return "Listo";case "Off":return "Desactivado";case "Unavailable":return "No disponible";case "Paused":return "Pausado";default:return "Iniciando…";}
     }
@@ -624,11 +628,27 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         if(SpeakerCopy.running()||!ask&&(!SpeakerCopy.granted(this)||copyAsked!=0&&now-copyAsked<10*60_000))return;
         copyAsked=now;
         try{startActivityForResult(SpeakerCopy.question(this),REQUEST_COPY);}
-        catch(RuntimeException e){android.util.Log.w("EchoRebornCopy","cannot ask",e);}
+        catch(RuntimeException e){SpeakerCopy.failed(e);}
+    }
+    private boolean copyMissing(){return SpeakerCopy.possible()&&store.settings.cancelMusic&&store.wakeEnabled()&&!SpeakerCopy.running();}
+    /** Once each time the app starts, when a song is on and Pepe is listening without the music taken out. */
+    private void offerCopy(){
+        if(copyOffered||!copyMissing()||SpeakerCopy.granted(this)&&SpeakerCopy.problem().isEmpty()||!"Ready".equals(wake.status())||open.stream().anyMatch(AlertDialog::isShowing))return;
+        if(!(youtube!=null&&youtube.track().playing||radio.radio().playing()))return;
+        copyOffered=true;boolean es=ui.i18n().spanish;
+        dialogs().setTitle(es?"A Pepe le cuesta oírte con música":"Pepe struggles to hear you over music")
+            .setMessage(es?"Puede quitar la música de lo que oye. Android lo llama grabar la pantalla; la app solo copia su propio sonido y no lo guarda. Toca Activar y luego “Empezar ahora”."
+                :"He can take the music out of what he hears. Android calls that recording the screen; the app only copies its own sound and keeps none of it. Tap Turn on, then “Start now”.")
+            .setPositiveButton(es?"Activar":"Turn on",(d,w)->hearOverMusic(true))
+            .setNegativeButton(es?"Ahora no":"Not now",null)
+            .setNeutralButton(es?"No preguntar más":"Don't ask again",(d,w)->{store.settings.cancelMusic=false;settingsChanged();}).show();
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
-        if(request==REQUEST_COPY)SpeakerCopy.answered(this,result,data);
+        if(request==REQUEST_COPY){
+            SpeakerCopy.answered(this,result,data);
+            if(result!=RESULT_OK)android.widget.Toast.makeText(this,ui.i18n().spanish?"No se ha permitido: Pepe seguirá oyendo la música":"Not allowed: Pepe will still hear the music",android.widget.Toast.LENGTH_LONG).show();
+        }
     }
     private String copyState(boolean es){
         return !store.settings.cancelMusic?(es?"no":"off"):SpeakerCopy.running()?(es?"sí":"on"):es?"toca para permitirlo":"tap to allow";

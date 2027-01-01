@@ -51,11 +51,12 @@ public final class SpeakerCopy extends Service {
         try { return c.getSystemService(AppOpsManager.class).unsafeCheckOpNoThrow("android:project_media", Process.myUid(), c.getPackageName()) == AppOpsManager.MODE_ALLOWED; }
         catch (RuntimeException e) { return false; }
     }
+    static void failed(RuntimeException e) { problem = "cannot ask: " + e.getClass().getSimpleName(); Log.w(TAG, problem, e); }
     static Intent question(Context c) { return c.getSystemService(MediaProjectionManager.class).createScreenCaptureIntent(); }
     /** The answer to {@link #question}. */
     static void answered(Context c, int code, Intent data) {
-        if (code != Activity.RESULT_OK || data == null) { problem = "not allowed"; Log.w(TAG, problem); return; }
-        c.startForegroundService(new Intent(c, SpeakerCopy.class).putExtra(CODE, code).putExtra(DATA, data));
+        if (code != Activity.RESULT_OK || data == null) { problem = "refused"; Log.w(TAG, problem); return; }
+        try { c.startForegroundService(new Intent(c, SpeakerCopy.class).putExtra(CODE, code).putExtra(DATA, data)); } catch (RuntimeException e) { problem = "cannot start: " + e.getClass().getSimpleName(); Log.w(TAG, problem, e); }
     }
     /** Copies only while the display is in front, when Pepe can be listening. */
     static void foreground(boolean front) { SpeakerCopy s = running; wanted = front; if (s != null) synchronized (s) { s.notifyAll(); } }
@@ -72,7 +73,7 @@ public final class SpeakerCopy extends Service {
         try {
             projection = getSystemService(MediaProjectionManager.class).getMediaProjection(intent.getIntExtra(CODE, 0), intent.getParcelableExtra(DATA));
             if (projection == null) throw new IllegalStateException("No projection");
-            projection.registerCallback(new MediaProjection.Callback() { @Override public void onStop() { stopSelf(); } }, null);
+            projection.registerCallback(new MediaProjection.Callback() { @Override public void onStop() { if (!closed) { problem = "ended by Android"; Log.w(TAG, problem); } stopSelf(); } }, null);
         } catch (RuntimeException e) { problem = String.valueOf(e.getMessage()); Log.w(TAG, "not started", e); stopSelf(); return START_NOT_STICKY; }
         problem = ""; running = this;
         Thread t = new Thread(this::copy, "speaker-copy"); t.setDaemon(true); t.start();

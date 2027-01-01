@@ -206,3 +206,4 @@ Background: [LineageOS for the Echo Show 5, 2026.10.4](https://github.com/jxlarr
 - AA3: "Hey Pepe" ten times in an ordinary voice at 40%, 60% and 80% volume, with the setting on and then off. Count each.
 - AA4: The music sounds the same with the setting on and off: no scratching, gaps or change of loudness. If it does not, leave it off and keep `adb shell dumpsys media.audio_flinger`.
 - AA5: An hour of music: no stutter in the video, and `adb shell top -n 1 -m 5` with the setting on and off.
+- AA6: 0.9.6: without the permission, a song brings up "Pepe struggles to hear you over music" within half a minute. Turn on, Start now; Settings → Pepe then shows Ready.

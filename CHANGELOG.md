@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.6 — says when he can't hear over music (unreleased)
+**Fixed**
+- **The music was not taken out at all on the Echo in 0.9.5, and nothing said so.** "Own sound: no copy" in the measurement means that Android had not allowed it. When a song plays and that is the case, the app now offers to turn it on: Turn on, then Start now. It asks once each time the app starts, unless told not to ask again, or never once allowed over adb.
+- Settings → Pepe shows "Ready · poor over music" while the music is not being taken out, and the measurement gives the reason.
+- If Android ends the copy, it starts again by itself.
+
 ## 0.9.5 — Pepe hears you over music (unreleased)
 **New**
 - **The music is taken out of what Pepe hears.** The display keeps a copy of the sound it is playing, learns how the kitchen changes it on the way to the microphone, and subtracts it, as Alexa did. It works for YouTube and the radio; not for Spotify, which plays in its own app. In simulation "Hey Pepe" was heard 89% of the time over loud songs instead of 24%, and 80% over songs twice as loud instead of 9%, with no more false wakes. Not measured on the Echo.
