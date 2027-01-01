@@ -72,7 +72,25 @@ final class Microphone {
             Log.i("EchoRebornMic", "check " + line);
             report.append(line).append('\n');
         }
-        return report.toString().trim();
+        String line;
+        try { line = "own sound: " + cleaned(); } catch (RuntimeException e) { line = "own sound: not available"; }
+        Log.i("EchoRebornMic", "check " + line);
+        return report.append(line).toString();
+    }
+    /** How much of the music {@link SpeakerCopy} takes out, after ten seconds of learning. */
+    private static String cleaned() {
+        org.echoreborn.display.core.audio.MusicRemover music = SpeakerCopy.remover();
+        if (music == null) return "no copy" + (SpeakerCopy.problem().isEmpty() ? "" : " (" + SpeakerCopy.problem() + ")");
+        Microphone mic = new Microphone(16000, 16000);
+        try {
+            mic.start(); music.opened(); short[] pcm = new short[1280]; int at = 0;
+            for (long end = SystemClock.elapsedRealtime() + 10_000; SystemClock.elapsedRealtime() < end; ) {
+                int n = mic.record.read(pcm, at, pcm.length - at); if (n <= 0) throw new IllegalStateException();
+                if ((at += n) == pcm.length) { at = 0; music.clean(pcm); }
+            }
+            Integer lag = music.lag();
+            return lag == null ? "not lined up" : String.format(java.util.Locale.ROOT, "removes %.0f dB, delay %d ms", music.removed(), lag / 16);
+        } finally { mic.close(); }
     }
     private static String listen(String name, int source, int channels) {
         int rate = 16000; short[] all = new short[rate * 4 * channels];

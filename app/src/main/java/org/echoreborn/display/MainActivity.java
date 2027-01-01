@@ -49,7 +49,8 @@ import java.util.TimeZone;
 public final class MainActivity extends Activity implements AppUi.Host, Store.Listener, DisplayView.FrameListener,
         VoiceController.PermissionAsker {
 
-    private static final int REQUEST_MIC = 7, REQUEST_WAKE_MIC=8;
+    private static final int REQUEST_MIC = 7, REQUEST_WAKE_MIC=8, REQUEST_COPY=9;
+    private long copyAsked;
 
     private Store store;
     private AppUi ui;
@@ -206,6 +207,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         if(music!=null)music.start();
         view.setActive(true);
         voice.foreground(true);
+        view.post(()->hearOverMusic(false));
         weather.foreground(true,store.settings.homeTown);
     }
 
@@ -217,6 +219,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         weather.foreground(false,store.settings.homeTown);
         releaseRecipeSpeech();
         resumed=false;
+        SpeakerCopy.foreground(false);
         sound.stop();
         radio.radio().hold("background",true);
         if(youtube!=null)youtube.stop();
@@ -396,6 +399,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         store.saveSettings();
         sound.choose(store.settings.sound);
         if(Microphone.choose(store.settings.microphone)&&wake!=null&&!wake.enrolling())wake.pauseThen(voice::refreshWake);
+        hearOverMusic(false);
         applyMusicSource();
         if(weather!=null)weather.setTown(store.settings.homeTown);
         voice.refreshWake();
@@ -540,10 +544,12 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         dialogs().setTitle("Pepe")
             .setItems(new String[]{es?"Probar micrófono y Pepe":"Test microphone and Pepe",
                 store.wakeEnabled()?(es?"Desactivar":"Turn off"):(es?"Activar":"Enable"),
-                (es?"Entrada del micrófono: ":"Microphone input: ")+microphones(es)[store.settings.microphone],es?"Medir qué oye con música":"Measure hearing over music"},(d,i)->{
+                (es?"Entrada del micrófono: ":"Microphone input: ")+microphones(es)[store.settings.microphone],es?"Medir qué oye con música":"Measure hearing over music",
+                (es?"Quitar la música de lo que oye: ":"Take music out of what he hears: ")+copyState(es)},(d,i)->{
                 if(i==0)testWake();
                 else if(i==2)chooseMicrophone();
                 else if(i==3)measureHearing();
+                else if(i==4)toggleCopy();
                 else if(store.wakeEnabled()){store.setWakeEnabled(false);voice.refreshWake();requestRedraw();}
                 else enablePepe();
             }).setNegativeButton(es?"Cerrar":"Close",null).show();
@@ -555,7 +561,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         if(!voice.canEnrolWake()||checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED)return;
         boolean playing=youtube!=null&&youtube.track().playing||music!=null&&music.track().playing||radio.radio().playing();
         if(!playing){dialogs().setMessage(es?"Pon primero una canción, al volumen de siempre.":"Play a song first, as loud as you usually have it.").setPositiveButton("OK",null).show();return;}
-        AlertDialog wait=dialogs().setMessage(es?"Escuchando la música unos 20 segundos. No habléis, por favor.":"Listening to the music for about 20 seconds. Please don't talk.").setCancelable(false).show();
+        AlertDialog wait=dialogs().setMessage(es?"Escuchando la música unos 30 segundos. No habléis, por favor.":"Listening to the music for about 30 seconds. Please don't talk.").setCancelable(false).show();
         wake.pauseThen(()->{
             Thread t=new Thread(()->{
                 String numbers="volume "+volumePercent()+"%, sound "+store.settings.sound+"\n"+Microphone.check();
@@ -608,11 +614,41 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
                 .setNegativeButton(es?"Cerrar":"Close",null).show();
         });
     }
+    /** Starts copying the display's own sound for the wake word. Android asks each time it starts, unless allowed once over adb; only {@code ask} may bring that question up. */
+    private void hearOverMusic(boolean ask){
+        if(!resumed||isFinishing()||!SpeakerCopy.possible())return;
+        boolean on=store.settings.cancelMusic&&store.wakeEnabled()&&checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)==android.content.pm.PackageManager.PERMISSION_GRANTED;
+        if(!on){SpeakerCopy.stop(this);return;}
+        SpeakerCopy.foreground(true);
+        long now=android.os.SystemClock.elapsedRealtime();
+        if(SpeakerCopy.running()||!ask&&(!SpeakerCopy.granted(this)||copyAsked!=0&&now-copyAsked<10*60_000))return;
+        copyAsked=now;
+        try{startActivityForResult(SpeakerCopy.question(this),REQUEST_COPY);}
+        catch(RuntimeException e){android.util.Log.w("EchoRebornCopy","cannot ask",e);}
+    }
+    @Override protected void onActivityResult(int request,int result,Intent data){
+        super.onActivityResult(request,result,data);
+        if(request==REQUEST_COPY)SpeakerCopy.answered(this,result,data);
+    }
+    private String copyState(boolean es){
+        return !store.settings.cancelMusic?(es?"no":"off"):SpeakerCopy.running()?(es?"sí":"on"):es?"toca para permitirlo":"tap to allow";
+    }
+    private void toggleCopy(){
+        boolean es=ui.i18n().spanish;
+        if(!SpeakerCopy.possible()){dialogs().setMessage(es?"Hace falta Android 10 o posterior.":"This needs Android 10 or later.").setPositiveButton("OK",null).show();return;}
+        if(store.settings.cancelMusic&&SpeakerCopy.running()){store.settings.cancelMusic=false;settingsChanged();return;}
+        store.settings.cancelMusic=true;settingsChanged();
+        if(SpeakerCopy.running())return;
+        if(SpeakerCopy.granted(this)){hearOverMusic(true);return;}
+        dialogs().setMessage(es?"Pepe necesita una copia de lo que suena aquí para quitarlo de lo que oye. Android lo llama grabar la pantalla; la app solo copia su propio sonido y no lo guarda. Toca “Empezar ahora”."
+                :"Pepe needs a copy of what is playing here, to take it out of what he hears. Android calls that recording the screen; the app only copies its own sound and keeps none of it. Tap “Start now”.")
+            .setPositiveButton(es?"Seguir":"Continue",(d,w)->hearOverMusic(true)).setNegativeButton(es?"Cancelar":"Cancel",null).show();
+    }
     private void enablePepe(){
         if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
             requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},REQUEST_WAKE_MIC);return;
         }
-        store.setWakeEnabled(true);voice.refreshWake();requestRedraw();
+        store.setWakeEnabled(true);voice.refreshWake();hearOverMusic(false);requestRedraw();
     }
     private void testWake(){
         if(!voice.canEnrolWake())return;
@@ -1243,7 +1279,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         if (intent.hasExtra("alarmLevel")) try { audio().setStreamVolume(AudioManager.STREAM_ALARM, intent.getIntExtra("alarmLevel", 1), 0); } catch (RuntimeException ignored) { }
         if (intent.getBooleanExtra("refresh", false)) view.postDelayed(() -> refreshOvernight(true), 500);
         if (intent.getBooleanExtra("trace", false)) trace();
-        if (intent.hasExtra("wake")) { store.setWakeEnabled(intent.getBooleanExtra("wake", false)); }
+        if (intent.hasExtra("wake")) { store.setWakeEnabled(intent.getBooleanExtra("wake", false)); view.post(() -> hearOverMusic(false)); }
         String live = intent.getStringExtra("live");
         if (live != null) { voice.useTestServer(live); view.postDelayed(ui::talk, 700); }
         String command = intent.getStringExtra("command");

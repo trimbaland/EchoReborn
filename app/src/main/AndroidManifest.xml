@@ -115,5 +115,10 @@
         <service
             android:name=".TimerRingService"
             android:exported="false" />
+        <!-- Copies the app's own sound, to take it out of what the microphone hears. Never the screen. -->
+        <service
+            android:name=".SpeakerCopy"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
     </application>
 </manifest>

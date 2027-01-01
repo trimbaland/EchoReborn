@@ -341,7 +341,7 @@ def songs(minutes):
         check(f"{kind}: the clip plays, is seen and moves", on and colours(a, box) > 200 and moving, f"starts in {took:.1f} s, {colours(a, box)} colours, {f}")
         check(f"{kind}: its sound is playing", sound and "muted false" in f["last"], (sound or ["none"])[0].strip()[:120])
         print(f"INFO  {kind}: available {available()} MB, app {numbers()['pss_mb']} MB", flush=True)
-    sound_choice("video")
+    sound_choice("video"); copied()
     mark(); start("--es screen HOME"); time.sleep(3); a = picture("home-video"); start("--es screen RECIPE"); time.sleep(3); b = picture("docked-video")
     check("and carries on beside the clock and a recipe", colours(a, (548, 86, 904, 286)) > 200 and colours(b, (744, 104, 946, 306)) > 200 and frames()["frames"] > 30, f"{colours(a, (548, 86, 904, 286))} and {colours(b, (744, 104, 946, 306))} colours")
     mark(); start("--ei ringIn 3"); rang, _ = wait("ringing=true", 10); time.sleep(3); hushed = frames(); tap(338, 363); time.sleep(4); back = frames()
@@ -360,6 +360,17 @@ def songs(minutes):
     check(f"{minutes} minutes without a break", pid() == app and not died and "paused false" in f["last"], f"{f['frames'] / max(1, f['seconds']):.0f} frames a second shown, {f['dropped']} dropped, {f['stalls']} stalls, least memory {min(lows)} MB" + (f"; {died[0][:120]}" if died else ""))
     if LONG or minutes == 3: squeeze(app)
     sh("rm -f /data/local/tmp/ballast/*; umount /data/local/tmp/ballast"); sh("am force-stop " + APP); start("--ez reset true --es screen HOME"); time.sleep(2)
+
+
+def copied():
+    """Pepe's copy of what the player plays, which is what the music is taken out with. Android asks once; over adb it can be allowed for good."""
+    mark(); start("--es screen MUSIC --ez wake true"); wait("wake=Ready", 20); time.sleep(3)
+    check("the app's sound is not copied without permission", not log("EchoRebornCopy"), str(log("EchoRebornCopy"))[:160])
+    sh(f"appops set {APP} PROJECT_MEDIA allow"); sh("input keyevent KEYCODE_HOME"); time.sleep(2); mark(); start("--es screen MUSIC"); on, took = wait("copying", 15, "EchoRebornCopy"); shot("copying")
+    check("once allowed, the copy starts without a question", on, f"{took:.1f} s; {sh('dumpsys activity services ' + APP).count('SpeakerCopy')} service")
+    time.sleep(3); mark(); said, _ = wait(r"music \d", 50, "EchoRebornCopy"); level = float(re.search(r"music (\d+)", said).group(1)) if said else 0
+    f = frames(); check("the copy holds the video player's sound", level > 50 and "muted false" in f["last"], f"{said}; {f['last'][-60:]}")
+    used = cpu(10); start("--ez wake false"); time.sleep(3); rest = cpu(10); gone = "SpeakerCopy" not in sh(f"dumpsys activity services {APP}"); check("switching Pepe off ends it", gone, f"{used:.0f}% of a core with the copy and the wake word, {rest:.0f}% without")
 
 
 def squeeze(app):

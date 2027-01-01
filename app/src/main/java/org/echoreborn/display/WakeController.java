@@ -61,11 +61,15 @@ final class WakeController {
             if(g!=generation)return;
             stage="microphone opening";mic=new Microphone(PepeDetector.RATE,PepeDetector.RATE*8/10);
             stage="microphone start";mic.start();
+            org.echoreborn.display.core.audio.MusicRemover music=SpeakerCopy.remover();if(music!=null)music.opened();
             main.post(()->{if(g==generation&&!closed&&!testMode){status("Ready");android.util.Log.i("EchoRebornPepe","Wake detector rearmed");}});
-            short[] pcm=new short[PepeDetector.FRAME];
+            short[] pcm=new short[PepeDetector.FRAME],clean=new short[PepeDetector.FRAME];
             int offset=0,frames=0,hits=0;
             double loudest=0;float best=0;
-            org.echoreborn.display.core.wake.NearMiss near=new org.echoreborn.display.core.wake.NearMiss(line->android.util.Log.i("EchoRebornPepe",line));
+            org.echoreborn.display.core.wake.NearMiss near=new org.echoreborn.display.core.wake.NearMiss(line->{
+                org.echoreborn.display.core.audio.MusicRemover r=SpeakerCopy.remover();
+                android.util.Log.i("EchoRebornPepe",line+(r==null?", music not removed":r.lag()==null?", no music":", music less by "+Math.round(r.removed())+" dB"));
+            });
             while(g==generation){
                 stage="microphone read";int n=mic.record.read(pcm,offset,pcm.length-offset);
                 if(g!=generation)break;
@@ -73,7 +77,12 @@ final class WakeController {
                 if(n==0){Thread.sleep(8);continue;}
                 offset+=n;if(offset!=pcm.length)continue;offset=0;
                 if(mic.another(silent(pcm))){reopen=true;break;}
-                stage="keyword inference";boolean match=detector.accept(pcm);
+                // The near miss log and the level shown are of the microphone as it is; only the wake word gets the cleaned sound.
+                System.arraycopy(pcm,0,clean,0,pcm.length);
+                org.echoreborn.display.core.audio.MusicRemover now=SpeakerCopy.remover();
+                if(now!=null){if(now!=music)now.opened();now.clean(clean);}
+                music=now;
+                stage="keyword inference";boolean match=detector.accept(clean);
                 if(!testMode){
                     near.frame(pcm,detector.score());
                     if(match){detected=true;near.woken();break;}
@@ -85,7 +94,7 @@ final class WakeController {
                 if(match)hits++;
                 if(++frames%6==0||match){
                     final int count=hits, level=(int)loudest, score=Math.round(best*100), threshold=Math.round(detector.threshold()*100);
-                    final String info="Detected: "+count+"   |   Mic: "+level+" RMS ("+mic.name()+")\nPepe score: "+score+" / 100   |   Target: "+threshold;
+                    final String info="Detected: "+count+"   |   Mic: "+level+" RMS ("+mic.name()+")"+(now==null||now.lag()==null?"":"   |   Music: −"+Math.round(now.removed())+" dB")+"\nPepe score: "+score+" / 100   |   Target: "+threshold;
                     main.post(()->{if(g==generation&&wakeTest!=null)wakeTest.feedback(info);});
                     loudest=0;best=0;
                 }
