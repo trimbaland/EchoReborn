@@ -187,3 +187,9 @@ Background: [LineageOS for the Echo Show 5, 2026.10.4](https://github.com/jxlarr
 - X3: An evening of songs with singing, in both languages: count wakes nobody asked for, and dips in the music that nobody caused.
 - X5: Above 70% the music stays as loud as at 70%, using the buttons on top, the screen and Pepe; No limit brings it back at once. Alarms are as loud as before.
 - X4: Ten tries in the quiet and ten with the tap running: no worse than before.
+
+## Y. 0.9.3 Pepe keeps his own voice (all open until done on the Echo)
+- Y1: Ten questions in each language, and five commands. He answers all of them as the same man, and none is cut off and read again for no reason (`adb logcat -d -s EchoRebornVoice` shows the height of each answer in Hz; "voice changed" marks one that was stopped).
+- Y2: An evening with songs playing, in both languages. He never reads out or sings lyrics, and never speaks as anybody else. If he does, note the time and keep that log: it says whether the change was noticed. It holds no words.
+- Y3: "How do you say good morning, where is the station, in Spanish?" The Spanish is said by the Spanish voice or the English one, never a third.
+- Y4: Read a recipe aloud in Spanish from the recipe screen: a voice from Spain, or a message that there is none.

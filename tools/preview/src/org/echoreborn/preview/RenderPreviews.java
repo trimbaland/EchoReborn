@@ -46,7 +46,7 @@ public final class RenderPreviews {
         boolean wakeOn;
         @Override public boolean wakeOn(){return wakeOn;}
         @Override public AppUi.PhonePage phone(){return phone;}
-        @Override public String appVersion(){return "0.8.5";}
+        @Override public String appVersion(){return "0.9.3";}
         @Override public WeatherSnapshot weather(){return forecast;}
         FakeHost(long now) { this.now = now; }
         @Override public long now() { return now; }

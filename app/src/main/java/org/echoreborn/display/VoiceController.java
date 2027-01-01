@@ -158,6 +158,12 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
 
     /** What Gemini turned out to accept, so each conversation need not find out again. */
     private int plainness;
+    private long plainSince;
+    private static final long PLAIN_FOR_MS = 30 * 60_000;
+    /** How high Pepe usually speaks, in English and in Spanish, learned from his answers. */
+    private final float[] usualPitch = new float[2];
+    private String voiceNoted = "";
+    private void plain(int value) { if (value != plainness) { plainness = value; usualPitch[0] = usualPitch[1] = 0; } }
     private long connectingSince;
     private boolean readingVoices;
     private long voicesTried = -1;
@@ -218,7 +224,9 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
 
     private void beginSession() {
         lastError = "";drainedAt=0;followUpStart=0;lastFollowUpSound=0;
-        startedAt = System.currentTimeMillis();
+        startedAt = System.currentTimeMillis();voiceNoted = "";
+        // One refusal must not cost him his voice until the app is restarted.
+        if (plainness > 0 && android.os.SystemClock.elapsedRealtime() - plainSince > PLAIN_FOR_MS) plain(0);
         final int current=activation;
         LiveSession s = new LiveSession(store.settings.assistantModelId(),
                 AssistantPrompt.build(startedAt, TimeZone.getDefault(),store.settings.homeTown),
@@ -253,7 +261,8 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
             refreshWake();redraw.run();
             return;
         }
-        if (store.settings.speechLocales()) s.canReconnect(plainness, () -> {
+        s.usualPitch(usualPitch);
+        s.canReconnect(plainness, () -> {
             if (session != s) return;
             WebSocketClient next = connection(uri, s);
             s.resume(transport(next), System.currentTimeMillis());
@@ -336,7 +345,7 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
         finally { if (c != null) c.disconnect(); }
     }
     void useVoice(boolean spanish, org.echoreborn.display.core.assistant.VoiceLibrary.Voice v) {
-        plainness = 0; store.saveVoice(spanish, v.id, v.name);
+        plainness = 0; usualPitch[spanish ? 1 : 0] = 0; store.saveVoice(spanish, v.id, v.name);
         android.util.Log.i("EchoRebornVoice", (spanish ? "Spanish" : "English") + " voice: " + v.id);
         redraw.run();
     }
@@ -392,7 +401,11 @@ final class VoiceController implements VoicePort, LiveSession.Listener {
 
     @Override public void onSessionChanged(LiveSession s) {
         if (s != session) return;
-        plainness = Math.max(plainness, s.plainness());
+        if (s.plainness() > plainness) {
+            plainSince = android.os.SystemClock.elapsedRealtime(); plain(s.plainness());
+            android.util.Log.w("EchoRebornVoice", "Gemini refused the voice; simpler setup " + plainness);
+        }
+        if (!s.voiceNote().equals(voiceNoted)) { voiceNoted = s.voiceNote(); android.util.Log.i("EchoRebornVoice", voiceNoted); }
         if (s.turnComplete()) store.saveSpokeSpanish(s.heardSpanish());
         if (s.state() == LiveSession.State.ERROR || s.state() == LiveSession.State.OFF) {
             // Release the microphone straight away on failure or server close.

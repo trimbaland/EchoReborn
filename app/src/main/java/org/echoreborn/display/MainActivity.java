@@ -674,7 +674,8 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     private void speakRecipe(String text,String language){
         boolean es="es".equals(language);
         int result=recipeSpeech.setLanguage(es?new Locale("es","ES"):Locale.UK);
-        if(result>=0&&recipeSpeech.speak(text,TextToSpeech.QUEUE_FLUSH,null,"cook-step")==TextToSpeech.SUCCESS)return;
+        // Anything less is that language from some other country, such as Mexico.
+        if(result>=TextToSpeech.LANG_COUNTRY_AVAILABLE&&recipeSpeech.speak(text,TextToSpeech.QUEUE_FLUSH,null,"cook-step")==TextToSpeech.SUCCESS)return;
         releaseRecipeSpeech();
         showRecipeSpeechUnavailable(language);
     }

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.3 — Pepe keeps his own voice (unreleased)
+**Fixed**
+- **Pepe no longer carries on in somebody else's voice.** After three hours in the kitchen he was heard reading out songs as a Mexican woman. The likeliest cause is Gemini, whose live voices can slip part-way through a conversation. The display now listens to how high he is speaking, and when his voice jumps to a woman's it stops and has the answer read again in the right voice, without doing anything twice. A second or two of the wrong voice may be heard first. A change of accent alone, still in a man's voice, cannot be detected this way.
+- **He ignores song lyrics.** He is told that singing he hears is the display's own music, and never to answer it, repeat it or copy its voice.
+- **An answer in the other language gets that language's voice**, also after a command has been carried out.
+- **One refusal from Gemini no longer changes his voice until the app restarts.** Being busy is no longer taken for a refusal, and his own voice is tried again after half an hour.
+- **Reading a recipe aloud** never uses a Latin American voice, or an American one. Without a voice from Spain or Britain on the device it says so.
+
+The check was tried on synthetic voices: six men and five women, English and Spanish. It caught every woman within about two seconds of speech and stopped none of the men. Going from a man to a woman part-way through an answer, it caught 263 of 270 changes; the seven missed were all between the highest man and the lowest woman. Not tried against real Gemini or on the Echo.
+
 ## 0.9.2 — hearing "Hey Pepe" over music (unreleased)
 **Changed**
 - **Music leaves room for Pepe.** Above about 70% volume (10 steps of 15), the app's own music stops getting louder while the wake word is listening. **Settings → Music → Loud music** turns the limit off. Alarms and Pepe's voice are not limited, nor is Spotify, which plays in its own app.
