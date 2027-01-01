@@ -1,6 +1,11 @@
 # Changelog
 
-## 0.9.5 (unreleased)
+## 0.9.5 — Pepe hears you over music (unreleased)
+**New**
+- **The music is taken out of what Pepe hears.** The display keeps a copy of the sound it is playing, learns how the kitchen changes it on the way to the microphone, and subtracts it, as Alexa did. It works for YouTube and the radio; not for Spotify, which plays in its own app. In simulation "Hey Pepe" was heard 89% of the time over loud songs instead of 24%, and 80% over songs twice as loud instead of 9%, with no more false wakes. Not measured on the Echo.
+- **It needs one permission.** Android treats copying the app's own sound as recording the screen. Allowed once over adb (`appops set org.echoreborn.display PROJECT_MEDIA allow`), it starts by itself. Otherwise Settings → Pepe → Set up → Take music out of what he hears asks, and must be tapped again whenever the app restarts. Only the app's own sound is copied, never the picture, and nothing is kept.
+- **Measure hearing over music** also shows how much of the music was taken out.
+
 **Fixed**
 - **The Spanish voice is as loud as the English one.** The display measures how loud each voice is as he answers, turns the softer one up by as much as 10 dB and remembers the level. Nothing is turned down. In Spanish he is also told to speak firmly rather than softly. Tried on synthetic voices only.
 

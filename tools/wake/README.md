@@ -40,6 +40,26 @@ Echo's microphone or from the household has been used. Treat the figures as a
 comparison between models, not a promise about the kitchen. Field check:
 **Settings → Pepe → Set up → Test microphone and Pepe**.
 
+### Music taken out first (0.9.5)
+
+`core/audio/MusicRemover` and `EchoCanceller` subtract the display's own sound before the
+wake word hears it. The copy comes from `SpeakerCopy` (Android's playback capture of this
+app). Simulated with `train/over_music.py`: generated songs bent by a small loud speaker, a
+kitchen's echo, a voice at peak 5000, 80 phrases no version was trained on, at Balanced:
+
+| Music at the microphone (RMS) | As it is | Music taken out |
+|---|---|---|
+| 1000 | 25% | 89% |
+| 2000 | 9% | 80% |
+| 3500 | 4% | 64% |
+| 7000, overloading the microphone | 0% | 18% |
+
+False wakes at Balanced, 0.7 h of talk over songs: 4 as it is, 5 with the music taken out;
+0.3 h of songs alone: 1 and 1. Real speakers and real songs may do worse. Others on this
+hardware report 8 to 16 dB taken off with a hardware copy of the sound
+([Brutus-GTC6245](https://github.com/Brutus-GTC6245/EchoShow8gen1-aec-shim), Show 8) and 10 of 10 wakes at 55% volume
+instead of 3 ([jxlarrea](https://github.com/jxlarrea/lineageos-echo-kiosk-satellite), this Echo). The hardware copy needs a changed system image or root, so the app does not use it.
+
 ### Shouting (0.9.4)
 
 The owner reported shouted "Hey Pepe" missed while an ordinary voice was heard. A shout

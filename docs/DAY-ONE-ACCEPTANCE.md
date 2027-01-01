@@ -199,3 +199,10 @@ Background: [LineageOS for the Echo Show 5, 2026.10.4](https://github.com/jxlarr
 - Z1: "Hey Pepe" ten times in an ordinary voice and ten times shouted, from the usual distance, first in the quiet and then over music. Count each. Then save `adb logcat -d -s EchoRebornPepe EchoRebornMic`. "missed" lines give the score, the loudest sample out of 32768 and how much was cut off: a high "cut off" means the shout overloads the microphone; a low peak means the microphone is being turned down by something else.
 - Z2: Two hours of music and ordinary kitchen talk. Count wakes nobody asked for, and compare with 0.9.2.
 - Z3: Change radio station twenty times quickly: each one plays, and only the last is heard.
+
+## AA. 0.9.5 the music taken out of what Pepe hears (all open until done on the Echo)
+- AA1: Once: `adb shell appops set org.echoreborn.display PROJECT_MEDIA allow`, then open the app. Settings → Pepe → Set up shows "Take music out of what he hears: on", also after a restart of the Echo, and no question appears.
+- AA2: Play a song for half a minute, then Measure hearing over music. Keep the numbers. "own sound: removes N dB": 10 or more is good; under 5, or "not lined up", means it is not working and the log is needed: `adb logcat -d -s EchoRebornCopy EchoRebornMic EchoRebornPepe`.
+- AA3: "Hey Pepe" ten times in an ordinary voice at 40%, 60% and 80% volume, with the setting on and then off. Count each.
+- AA4: The music sounds the same with the setting on and off: no scratching, gaps or change of loudness. If it does not, leave it off and keep `adb shell dumpsys media.audio_flinger`.
+- AA5: An hour of music: no stutter in the video, and `adb shell top -n 1 -m 5` with the setting on and off.
