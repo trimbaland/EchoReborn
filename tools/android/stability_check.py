@@ -364,8 +364,12 @@ def songs(minutes):
 
 def copied():
     """Pepe's copy of what the player plays, which is what the music is taken out with. Android asks once; over adb it can be allowed for good."""
-    mark(); start("--es screen MUSIC --ez wake true"); wait("wake=Ready", 20); time.sleep(3)
-    check("the app's sound is not copied without permission", not log("EchoRebornCopy"), str(log("EchoRebornCopy"))[:160])
+    def listening():
+        """The wake word needs an assistant to wake, so a short talk with the stand-in comes first."""
+        Gemini.now.play = "short"; adb("reverse", "tcp:8765", "tcp:8765"); mark(); start("--es screen MUSIC --es live ws://127.0.0.1:8765/"); wait("voice=SPEAKING", 15); start("--ez wake true")
+        ready, _ = wait("voice=OFF.*wake=Ready", 40); start("--es screen MUSIC"); return bool(ready)
+    mark(); ready = listening()
+    check("the app's sound is not copied without permission", not log("EchoRebornCopy"), f"wake word on: {ready}; {log('EchoRebornCopy')}"[:160])
     offered, took = wait("dialogs=1", 40); shot("copy-offer")
     start("--es command 'pause the music'"); time.sleep(2)  # the words of a dialog cannot be read over a moving picture
     pressed = offered and button("Turn on", 25); asked = pressed and button("Start now", 20); shot("copy-question" if not asked else "copy-asked"); by_hand, _ = wait("copying", 15, "EchoRebornCopy")
@@ -375,7 +379,7 @@ def copied():
     check("once allowed, the copy starts without a question", on, f"{took:.1f} s; {sh('dumpsys activity services ' + APP).count('SpeakerCopy')} service")
     time.sleep(3); mark(); said, _ = wait(r"music \d", 50, "EchoRebornCopy"); level = float(re.search(r"music (\d+)", said).group(1)) if said else 0
     f = frames(); check("the copy holds the video player's sound", level > 50 and "muted false" in f["last"], f"{said}; {f['last'][-60:]}")
-    used = cpu(10); start("--ez wake false"); time.sleep(3); rest = cpu(10); gone = "SpeakerCopy" not in sh(f"dumpsys activity services {APP}"); check("switching Pepe off ends it", gone, f"{used:.0f}% of a core with the copy and the wake word, {rest:.0f}% without")
+    ready = listening(); time.sleep(3); used = cpu(10); start("--ez wake false"); time.sleep(3); rest = cpu(10); gone = "SpeakerCopy" not in sh(f"dumpsys activity services {APP}"); check("switching Pepe off ends it", gone, f"{used:.0f}% of a core with the copy and the wake word, {rest:.0f}% without, wake word on: {ready}")
 
 
 def squeeze(app):
