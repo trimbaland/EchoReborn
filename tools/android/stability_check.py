@@ -366,8 +366,10 @@ def copied():
     """Pepe's copy of what the player plays, which is what the music is taken out with. Android asks once; over adb it can be allowed for good."""
     mark(); start("--es screen MUSIC --ez wake true"); wait("wake=Ready", 20); time.sleep(3)
     check("the app's sound is not copied without permission", not log("EchoRebornCopy"), str(log("EchoRebornCopy"))[:160])
-    offered = button("Turn on", 40); shot("copy-offer"); asked = offered and button("Start now", 15); by_hand, _ = wait("copying", 15, "EchoRebornCopy")
-    check("without it the app says so, and two taps start it", by_hand, f"offered {offered}, asked {asked}")
+    offered, took = wait("dialogs=1", 40); shot("copy-offer")
+    start("--es command 'pause the music'"); time.sleep(2)  # the words of a dialog cannot be read over a moving picture
+    pressed = offered and button("Turn on", 25); asked = pressed and button("Start now", 20); shot("copy-question" if not asked else "copy-asked"); by_hand, _ = wait("copying", 15, "EchoRebornCopy")
+    check("without it the app says so, and two taps start it", by_hand, f"offered {bool(offered)} after {took:.0f} s, pressed {pressed}, asked {asked}")
     sh("am force-stop " + APP); start("--es screen MUSIC --es player http://127.0.0.1:8124/stand_in_player.js --es youtube clip_vp9___"); time.sleep(6)
     sh(f"appops set {APP} PROJECT_MEDIA allow"); sh("input keyevent KEYCODE_HOME"); time.sleep(2); mark(); start("--es screen MUSIC"); on, took = wait("copying", 15, "EchoRebornCopy"); shot("copying")
     check("once allowed, the copy starts without a question", on, f"{took:.1f} s; {sh('dumpsys activity services ' + APP).count('SpeakerCopy')} service")
