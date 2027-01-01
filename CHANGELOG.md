@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.4 — shouting, and music that dims by itself (unreleased)
+**Fixed**
+- **The music no longer dims when nobody has spoken.** Since 0.8.7 it went quiet for four seconds when "Hey Pepe" was half heard. Singing and kitchen talk set that off too. It is gone: the music now only dims once Pepe has really woken.
+- **A shouted "Hey Pepe" is heard more often.** The wake word had only learned from ordinary voices, and a shout close to the display can also overload the microphone. It has now learned from raised voices as well. In simulation, shouts that overload the microphone are heard 85% of the time instead of 74%, shouts over music 81% instead of 71%, and ordinary voices slightly more often, with about as many false wakes. Real shouts on the Echo have not been measured.
+- **Changing radio station quickly** no longer leaves the old station's connection open.
+
+**New**
+- When "Hey Pepe" nearly wakes him, the device's log notes how sure it was, how loud the sound was and whether it overloaded the microphone. Numbers only: no sound and no words.
+
 ## 0.9.3 — Pepe keeps his own voice (unreleased)
 **Fixed**
 - **Pepe no longer carries on in somebody else's voice.** After three hours in the kitchen he was heard reading out songs as a Mexican woman. The likeliest cause is Gemini, whose live voices can slip part-way through a conversation. The display now listens to how high he is speaking, and when his voice jumps to a woman's it stops and has the answer read again in the right voice, without doing anything twice. A second or two of the wrong voice may be heard first. A change of accent alone, still in a man's voice, cannot be detected this way.

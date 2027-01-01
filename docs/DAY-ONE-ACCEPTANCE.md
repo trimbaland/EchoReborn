@@ -162,7 +162,7 @@ A successful Gradle build and unit tests mean compile/logic evidence only. No th
 Background: [LineageOS for the Echo Show 5, 2026.10.4](https://github.com/jxlarrea/lineageos-echo-kiosk-satellite/releases/tag/cronos-2026.10.4) describes music going tinny, warbling and quieter whenever the microphone opens as a voice call. [techo5 issue 304](https://github.com/HuskerMinion/techo5/issues/304) describes scratchy speech after the amplifier's gain was changed while running, cured by a restart. The second would not be cured by this change.
 - U1: Restart the Echo first. Play a familiar song at 60% with Pepe on. Settings → Pepe → Set up → Microphone input: Standard, Plain, then Call, ten seconds each. Note which sound full and which thin or quiet. `adb logcat -s EchoRebornMic` says which input is really open.
 - U2: With Standard, the owner's own case: ask for a song, raise the volume with the button on top, say "Hey Pepe, turn it down", then "turn it up". No scratching during or after. Ten times.
-- U3: "Hey Pepe" ten times each at 50%, 70% and 100% volume, from the usual distance, with Standard and then Plain. Count first tries and second tries (the music dips when it is half heard). Note songs that dip by themselves.
+- U3: "Hey Pepe" ten times each at 50%, 70% and 100% volume, from the usual distance, with Standard and then Plain. Count the tries heard. The music must never dip unless Pepe is really listening.
 - U4: Ask Pepe a question in both languages, in the quiet and over music: he understands as well as before.
 - U5: The microphone button on top, off for a minute and on again: Pepe hears at once, and the log ends on the chosen input.
 - U6: If it ever sounds scratchy, before restarting anything save: `adb shell dumpsys audio`, `adb shell dumpsys media.audio_flinger`, `adb logcat -d`, and as root `adb shell tinymix`. Then try, in this order, and note what cures it: turn Pepe off in Settings; stop the music for ten seconds; restart the Echo.
@@ -183,8 +183,8 @@ Background: [LineageOS for the Echo Show 5, 2026.10.4](https://github.com/jxlarr
 
 ## X. 0.9.2 hearing over music (all open until done on the Echo)
 - X1: Play a song at the usual volume. Settings → Pepe → Set up → Measure hearing over music, and nobody talks for 20 seconds. Keep the numbers shown (also `adb logcat -d -s EchoRebornMic`). Repeat one step from the loudest. How to read them: "ch0" is how loud the music is at the microphone, out of 32767; "cut off" above 1% means it is overloaded, so quieter music or another input is needed; "removes" is how much of the music a second microphone, or the speaker's own signal if x4 offers it, could take away. 10 dB or more there would justify building a canceller. "same" means Android gives one microphone twice.
-- X2: "Hey Pepe" ten times each at 40%, 60%, 80% and 100% volume, in an ordinary voice from the usual distance, with Settings → Music → Loud music on Pepe can hear me. Count first and second tries.
-- X3: An evening of songs with singing, in both languages: count wakes nobody asked for, and dips in the music that nobody caused.
+- X2: "Hey Pepe" ten times each at 40%, 60%, 80% and 100% volume, in an ordinary voice from the usual distance, with Settings → Music → Loud music on Pepe can hear me. Count the tries heard.
+- X3: An evening of songs with singing, in both languages: count wakes nobody asked for. The music must not dip by itself at all since 0.9.4; if it does, note the time and the song.
 - X5: Above 70% the music stays as loud as at 70%, using the buttons on top, the screen and Pepe; No limit brings it back at once. Alarms are as loud as before.
 - X4: Ten tries in the quiet and ten with the tap running: no worse than before.
 
@@ -193,3 +193,8 @@ Background: [LineageOS for the Echo Show 5, 2026.10.4](https://github.com/jxlarr
 - Y2: An evening with songs playing, in both languages. He never reads out or sings lyrics, and never speaks as anybody else. If he does, note the time and keep that log: it says whether the change was noticed. It holds no words.
 - Y3: "How do you say good morning, where is the station, in Spanish?" The Spanish is said by the Spanish voice or the English one, never a third.
 - Y4: Read a recipe aloud in Spanish from the recipe screen: a voice from Spain, or a message that there is none.
+
+## Z. 0.9.4 shouting, and music that dims by itself (all open until done on the Echo)
+- Z1: "Hey Pepe" ten times in an ordinary voice and ten times shouted, from the usual distance, first in the quiet and then over music. Count each. Then save `adb logcat -d -s EchoRebornPepe EchoRebornMic`. "missed" lines give the score, the loudest sample out of 32768 and how much was cut off: a high "cut off" means the shout overloads the microphone; a low peak means the microphone is being turned down by something else.
+- Z2: Two hours of music and ordinary kitchen talk. Count wakes nobody asked for, and compare with 0.9.2.
+- Z3: Change radio station twenty times quickly: each one plays, and only the last is heard.
