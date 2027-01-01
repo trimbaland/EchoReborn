@@ -193,6 +193,7 @@ Background: [LineageOS for the Echo Show 5, 2026.10.4](https://github.com/jxlarr
 - Y2: An evening with songs playing, in both languages. He never reads out or sings lyrics, and never speaks as anybody else. If he does, note the time and keep that log: it says whether the change was noticed. It holds no words.
 - Y3: "How do you say good morning, where is the station, in Spanish?" The Spanish is said by the Spanish voice or the English one, never a third.
 - Y4: Read a recipe aloud in Spanish from the recipe screen: a voice from Spain, or a message that there is none.
+- Y5 (0.9.5): Ask one question in English and one in Spanish, twice. From the second time on, both voices are equally loud from the first word, with no crackle on loud syllables. `EchoRebornVoice` shows each voice's own level in dB before it is raised; -30 or lower means it needs more than the 10 dB allowed.
 
 ## Z. 0.9.4 shouting, and music that dims by itself (all open until done on the Echo)
 - Z1: "Hey Pepe" ten times in an ordinary voice and ten times shouted, from the usual distance, first in the quiet and then over music. Count each. Then save `adb logcat -d -s EchoRebornPepe EchoRebornMic`. "missed" lines give the score, the loudest sample out of 32768 and how much was cut off: a high "cut off" means the shout overloads the microphone; a low peak means the microphone is being turned down by something else.

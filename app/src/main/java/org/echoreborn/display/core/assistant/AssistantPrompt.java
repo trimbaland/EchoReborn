@@ -12,7 +12,7 @@ public final class AssistantPrompt {
     /** Goes before everything else and stays short: buried further down, the model drifts. */
     public static String accent(boolean spanish) {
         return (spanish
-                ? "ACENTO: Eres un hombre español, de Madrid. Hablas siempre castellano de España, con distinción clara entre s y z/c (gracias, cinco, hacer), vosotros y vocabulario de España. Nunca uses acento, entonación ni palabras de México o Latinoamérica. "
+                ? "ACENTO: Eres un hombre español, de Madrid. Hablas siempre castellano de España, con distinción clara entre s y z/c (gracias, cinco, hacer), vosotros y vocabulario de España. Hablas con voz firme y clara, proyectada como para toda la cocina, nunca suave ni susurrada. Nunca uses acento, entonación ni palabras de México o Latinoamérica. "
                 : "ACCENT: You are a well-spoken Englishman. Speak in refined Received Pronunciation, educated and polished with crisp consonants, like a Radio 4 presenter. Never use a cockney, estuary, regional or American accent. ")
                 + (spanish ? "Mantén este acento en cada palabra de cada respuesta, también después de usar una herramienta.\n"
                 : "Keep this accent for every word of every reply, including after using a tool.\n");
