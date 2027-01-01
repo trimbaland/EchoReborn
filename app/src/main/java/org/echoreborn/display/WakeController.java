@@ -6,7 +6,6 @@ import android.os.Looper;
 import android.os.SystemClock;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import org.echoreborn.display.core.wake.HalfHeard;
 
 /** Single-owner local microphone worker, on the same {@link Microphone} input as Ask. */
 final class WakeController {
@@ -14,7 +13,7 @@ final class WakeController {
     private final Context context;
     private final Handler main=new Handler(Looper.getMainLooper());
     private final ExecutorService worker=Executors.newSingleThreadExecutor(r->new Thread(r,"pepe-wake"));
-    private final Runnable activate,almost,redraw;
+    private final Runnable activate,redraw;
     private volatile int generation;
     private String lastError="";
     private String status="Off";
@@ -24,9 +23,8 @@ final class WakeController {
     // Only the serialized worker owns this model. Keep it warm while Gemini owns the mic.
     private PepeDetector warmDetector;
     private int warmSensitivity=-1;
-    /** @param almost something like the wake word was heard, too faintly to be sure */
-    WakeController(Context c,Runnable activate,Runnable almost,Runnable redraw){
-        context=c.getApplicationContext();this.activate=activate;this.almost=almost;this.redraw=redraw;
+    WakeController(Context c,Runnable activate,Runnable redraw){
+        context=c.getApplicationContext();this.activate=activate;this.redraw=redraw;
     }
     String status(){return status;}
     String lastError(){return lastError;}
@@ -67,6 +65,7 @@ final class WakeController {
             short[] pcm=new short[PepeDetector.FRAME];
             int offset=0,frames=0,hits=0;
             double loudest=0;float best=0;
+            org.echoreborn.display.core.wake.NearMiss near=new org.echoreborn.display.core.wake.NearMiss(line->android.util.Log.i("EchoRebornPepe",line));
             while(g==generation){
                 stage="microphone read";int n=mic.record.read(pcm,offset,pcm.length-offset);
                 if(g!=generation)break;
@@ -76,8 +75,8 @@ final class WakeController {
                 if(mic.another(silent(pcm))){reopen=true;break;}
                 stage="keyword inference";boolean match=detector.accept(pcm);
                 if(!testMode){
-                    if(match){detected=true;break;}
-                    if(detector.score()>=HalfHeard.SCORE)main.post(()->{if(g==generation&&!closed)almost.run();});
+                    near.frame(pcm,detector.score());
+                    if(match){detected=true;near.woken();break;}
                     continue;
                 }
                 double sum=0;for(short x:pcm)sum+=(double)x*x;

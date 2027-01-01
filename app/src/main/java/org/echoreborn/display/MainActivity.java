@@ -155,7 +155,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         ui.setVoice(voice);
         store.migrateWake();
         Microphone.choose(store.settings.microphone);
-        wake=new WakeController(this,()->{ui.wakeWord();voice.refreshWake();},ui::halfHeard,this::requestRedraw);
+        wake=new WakeController(this,()->{ui.wakeWord();voice.refreshWake();},this::requestRedraw);
         voice.attachWake(wake);
         setContentView(root, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));

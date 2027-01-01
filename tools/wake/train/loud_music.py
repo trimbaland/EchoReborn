@@ -29,17 +29,18 @@ C=[]
 for n,ids in (("en_GB-vctk-medium",range(0,109,6)),("en_GB-aru-medium",(1,5)),("en_GB-northern_english_male-medium",(0,0)),("en_GB-jenny_dioco-medium",(0,0))):
     v=V(n,4); C+=[v.ph(p,i,r) for i in ids for p in ("hˈeɪ pˈɛpeɪ","ˈɔɪjeɪ pˈɛpeɪ")]
 for n in ("es_ES-miro-high","es_MX-claude-high"): v=V(n,4); C+=[v.text(p,0,r) for p in ("Oye Pepe,","Hola Pepe,","Hey Pepe,")*4]
-print(len(C),"wake phrases, peak 5000; columns are Low, Balanced, High, then at least 0.2 (half heard)")
-for level in (60,450,1000,2000,3500):
-    E=[F.emb(over(np.concatenate((np.zeros(24000+int(r.integers(1280)),np.int16),c,np.zeros(12000,np.int16))),level)) for c in C]
-    print("music %4d  "%level+"   |   ".join(" ".join("%3d%%"%(100*np.mean([fires(p,t)>0 for p in P])) for t in h.th)+"  %3d%%"%(100*np.mean([p[8:].max()>=.2 for p in P])) for h in heads for P in [[h(e) for e in E]]),flush=True)
-for name,level,said in (("songs only",1500,0),("household talk over quiet music",300,1),("talk over loud music",1500,1)):
-    n=0;S=[[0,0,0,0] for _ in heads]
-    for k in range(40):
-        x=np.concatenate([np.concatenate((t[4],np.zeros(5000,np.int16))) for t in (talk[300+(k*6+j)%(len(talk)-300)] for j in range(6))]) if said else np.zeros(16000*30,np.float32)
-        e=F.emb(over(x,level)); n+=len(x)
-        for q,h in zip(S,heads):
-            p=h(e)
-            for i,t in enumerate(h.th): q[i]+=fires(p,t)
-            q[3]+=fires(p,.2,187)
-    print("%s, %.2f h: "%(name,n/57.6e6)+"   |   ".join(str(q) for q in S),flush=True)
+if __name__=="__main__":
+    print(len(C),"wake phrases, peak 5000; columns are Low, Balanced, High, then at least 0.2 (half heard)")
+    for level in (60,450,1000,2000,3500):
+        E=[F.emb(over(np.concatenate((np.zeros(24000+int(r.integers(1280)),np.int16),c,np.zeros(12000,np.int16))),level)) for c in C]
+        print("music %4d  "%level+"   |   ".join(" ".join("%3d%%"%(100*np.mean([fires(p,t)>0 for p in P])) for t in h.th)+"  %3d%%"%(100*np.mean([p[8:].max()>=.2 for p in P])) for h in heads for P in [[h(e) for e in E]]),flush=True)
+    for name,level,said in (("songs only",1500,0),("household talk over quiet music",300,1),("talk over loud music",1500,1)):
+        n=0;S=[[0,0,0,0] for _ in heads]
+        for k in range(40):
+            x=np.concatenate([np.concatenate((t[4],np.zeros(5000,np.int16))) for t in (talk[300+(k*6+j)%(len(talk)-300)] for j in range(6))]) if said else np.zeros(16000*30,np.float32)
+            e=F.emb(over(x,level)); n+=len(x)
+            for q,h in zip(S,heads):
+                p=h(e)
+                for i,t in enumerate(h.th): q[i]+=fires(p,t)
+                q[3]+=fires(p,.2,187)
+        print("%s, %.2f h: "%(name,n/57.6e6)+"   |   ".join(str(q) for q in S),flush=True)

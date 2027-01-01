@@ -331,12 +331,4 @@ public class YouTubeScreensTest {
         assertFalse(Settings.decode(ui.settings.encode()).roomForPepe);
         assertTrue("settings saved by older versions", Settings.decode(ui.settings.encode().replaceAll("\t[^\t]*$", "")).roomForPepe);
     }
-    @Test public void musicMakesRoomWhenPepeIsHalfHeard() {
-        ui.halfHeard(); draw(); assertFalse("nothing to turn down", music.commands.contains("volume 15"));
-        playSomething(); draw(); ui.halfHeard(); draw();
-        assertEquals("volume 15", music.last()); assertTrue(ui.nextRedrawDelay() <= 4010);
-        host.now += 4_010; draw(); assertEquals("volume 100", music.last());
-        ui.halfHeard(); draw(); assertEquals("a song that sounds like it is not turned down again and again", "volume 100", music.last());
-        ui.wakeWord(); host.now += 100; ui.halfHeard(); draw(); assertEquals("volume 15", music.last());
-    }
 }
