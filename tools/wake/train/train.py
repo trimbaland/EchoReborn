@@ -6,7 +6,8 @@ from features import Feat
 N,IN,HID=16,24,32
 def load():
     Es=[];Ls=[];M=[];lens=[]
-    for sh in (0,1):
+    for sh in range(6):
+        if not __import__("os").path.exists(f"/tmp/wake/g/meta_{sh}.pkl"): continue
         z=np.load(f"/tmp/wake/g/feat_{sh}.npz"); Es.append(z["E"]);Ls.append(z["L"]);lens+=list(np.diff(z["off"]));M+=pickle.load(open(f"/tmp/wake/g/meta_{sh}.pkl","rb"))
     off=np.cumsum([0]+lens); return np.concatenate(Es),np.concatenate(Ls),off,M
 def fwd(p,x,key=None):

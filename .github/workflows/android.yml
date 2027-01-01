@@ -15,7 +15,7 @@ permissions:
 # it. Anything published must match, because an app signed with another key cannot
 # be installed over the one on the Echo without losing its settings.
 env:
-  HOUSEHOLD_CERTIFICATE: 3b36f8c865c106176fabff35e9d5f897f349fb6922488b2c663b67d4a51f8e74
+  HOUSEHOLD_CERTIFICATE: 93d03cd89e66168ece746d7ff5e0156dee840d52d004ef37915f9d72ebf7c388
 
 concurrency:
   group: android-${{ github.ref }}-${{ github.event_name }}
@@ -66,11 +66,13 @@ jobs:
       - name: Use the household signing key when configured
         env:
           KEY: ${{ secrets.ECHO_SIGNING_KEY }}
+          PASSWORD: ${{ secrets.ECHO_SIGNING_PASSWORD }}
         run: |
           if [ -n "$KEY" ]; then
             printf '%s' "$KEY" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/household.p12" || { echo "ECHO_SIGNING_KEY was not copied whole"; exit 1; }
-            found=$(keytool -list -v -keystore "$RUNNER_TEMP/household.p12" -storepass echo-reborn -alias echo-reborn 2>/dev/null | sed -n 's/.*SHA256: //p' | tr -d ':' | tr 'A-F' 'a-f')
-            test "$found" = "$HOUSEHOLD_CERTIFICATE" || { echo "ECHO_SIGNING_KEY is not the household key, or was not copied whole"; exit 1; }
+            export PASSWORD="${PASSWORD:-echo-reborn}"
+            found=$(keytool -list -v -keystore "$RUNNER_TEMP/household.p12" -storepass:env PASSWORD -alias echo-reborn 2>/dev/null | sed -n 's/.*SHA256: //p' | tr -d ':' | tr 'A-F' 'a-f')
+            test "$found" = "$HOUSEHOLD_CERTIFICATE" || { echo "ECHO_SIGNING_KEY is not the household key or was not copied whole, or ECHO_SIGNING_PASSWORD is wrong"; exit 1; }
             echo "ECHO_KEYSTORE=$RUNNER_TEMP/household.p12" >> "$GITHUB_ENV"
             echo "Signed with the household certificate" >> "$GITHUB_STEP_SUMMARY"
           elif [ "${GITHUB_REF#refs/heads/release/v}" != "$GITHUB_REF" ]; then
@@ -80,6 +82,8 @@ jobs:
           fi
 
       - name: Assemble debug APK
+        env:
+          ECHO_KEYSTORE_PASSWORD: ${{ secrets.ECHO_SIGNING_PASSWORD }}
         run: gradle :app:assembleDebug :app:assembleDebugAndroidTest -PpepeEmulator --no-daemon
 
       - name: Lint (report only)
@@ -183,6 +187,57 @@ jobs:
             pepe-runtime.txt
             youtube-check/
             stability-check/
+
+  update-from-0-4-4:
+    # The household Echo has a 0.4 build. Both versions get this machine's own throwaway
+    # debug certificate, so no secret is involved; what is tested is the saved data.
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 0c2e3e0fca4fec554da8b3c6ec26f4fb40f6cc2d
+          path: old
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Build both versions
+        env:
+          OMP_NUM_THREADS: '1'
+          OPENBLAS_NUM_THREADS: '1'
+        run: |
+          python -m pip install "numpy<2" tflite-runtime==2.14.0
+          python tools/wake/prepare_pepe.py
+          gradle :app:assembleDebug -PpepeEmulator --no-daemon
+          cd old
+          python tools/wake/prepare_pepe.py
+          gradle :app:assembleDebug -PpepeEmulator --no-daemon
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          target: default
+          emulator-options: -no-window -gpu swiftshader_indirect -no-boot-anim -noaudio -camera-back none -camera-front none
+          disable-animations: true
+          script: python3 tools/android/update_check.py old/app/build/outputs/apk/debug/app-x86_64-debug.apk app/build/outputs/apk/debug/app-x86_64-debug.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: update-check
+          path: update-check/
 
   newer-video-engine:
     # The Android 11 emulator has a browser engine from 2020. Echo owners report version 146,

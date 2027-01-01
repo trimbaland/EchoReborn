@@ -20,6 +20,7 @@ import android.os.Looper;
 import android.os.PowerManager;
 import android.util.Log;
 
+import org.echoreborn.display.core.audio.Chime;
 import org.echoreborn.display.core.timers.NamedTimer;
 import org.echoreborn.display.core.timers.TimerBook;
 
@@ -48,6 +49,9 @@ public final class TimerRingService extends Service {
     private PowerManager.WakeLock awake;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable silence = this::stopSound;
+    private static final long ROUND_MS = Chime.LENGTH * 1000L / Chime.RATE;
+    private int round;
+    private final Runnable louder = this::louder;
 
     /** Starts or stops the service to match whether anything is ringing. Main thread only. */
     static void sync(Context ctx, TimerBook book) {
@@ -146,30 +150,29 @@ public final class TimerRingService extends Service {
             Log.e(TAG, "No sound available", e); // the visual alert still shows
         }
     }
-    /**
-     * Three rising notes, twice, then a rest of a second and a half. In
-     * tools/wake/train/alarm_test.py the wake word was heard over this 78 to 94%
-     * of the time and never set off by it; over ordinary digital beeps, 16 to 87%.
-     */
+    /** The {@link Chime}, over and over, each of the first rounds a little louder than the one before. */
     private void startTone() {
         if (tone != null) return;
-        int rate = 22050, length = rate * 32 / 10;
-        short[] pcm = new short[length];
-        double[] notes = {880, 1108.7, 1318.5};
-        for (int again = 0; again < 2; again++) for (int n = 0; n < notes.length; n++) for (int i = 0; i < rate / 5; i++) {
-            double t = i / (double) rate, fade = Math.min(1, Math.min(t / .008, (.2 - t) / .05));
-            pcm[again * rate * 8 / 10 + n * rate / 4 + i] = (short) (Short.MAX_VALUE * .85 * fade * (Math.sin(2 * Math.PI * notes[n] * t) * .8 + Math.sin(4 * Math.PI * notes[n] * t) * .2));
-        }
+        short[] pcm = Chime.pcm();
         try {
             AudioTrack a = new AudioTrack.Builder().setAudioAttributes(ALARM)
-                    .setAudioFormat(new AudioFormat.Builder().setSampleRate(rate).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-                    .setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(length * 2).build();
-            a.write(pcm, 0, length);
-            a.setLoopPoints(0, length, -1);
+                    .setAudioFormat(new AudioFormat.Builder().setSampleRate(Chime.RATE).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                    .setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(pcm.length * 2).build();
+            a.write(pcm, 0, pcm.length);
+            a.setLoopPoints(0, pcm.length, -1);
+            a.setVolume(Chime.volume(0));
             a.play();
             tone = a;
+            round = 0;
+            handler.postDelayed(louder, ROUND_MS);
             Log.i(TAG, "ringing with the built-in tone");
         } catch (RuntimeException e) { Log.w(TAG, "The built-in tone failed", e); }
+    }
+    private void louder() {
+        if (tone == null) return;
+        float volume = Chime.volume(++round);
+        tone.setVolume(volume);
+        if (volume < 1) handler.postDelayed(louder, ROUND_MS);
     }
     /** The display has no alarm volume control of its own, so an alarm level left near zero would silence every timer. */
     private void audible() {
@@ -188,6 +191,7 @@ public final class TimerRingService extends Service {
     }
     private void stopSound() {
         handler.removeCallbacks(silence);
+        handler.removeCallbacks(louder);
         releasePlayer();
         AudioTrack a = tone;
         tone = null;

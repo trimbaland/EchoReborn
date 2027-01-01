@@ -14,8 +14,8 @@ android {
         // exact-alarm / notification-permission changes of API 31-34, which
         // would add runtime prompts on a wall display. Not for Play Store.
         targetSdk 30
-        versionCode 21
-        versionName '0.7.0'
+        versionCode 36
+        versionName '0.9.4'
         testInstrumentationRunner 'org.echoreborn.display.PepeRuntimeInstrumentation'
     }
 
@@ -37,17 +37,17 @@ android {
         targetCompatibility JavaVersion.VERSION_11
     }
 
-    // The key file itself is the secret and lives only in the repository's
-    // encrypted settings, so its password adds nothing and is not one.
+    // The key file and its password live only in the repository's encrypted settings.
     def householdKey = System.getenv('ECHO_KEYSTORE')
+    def householdPassword = System.getenv('ECHO_KEYSTORE_PASSWORD') ?: 'echo-reborn'
     signingConfigs {
         household {
             if (householdKey) {
                 storeFile file(householdKey)
                 storeType 'pkcs12'
-                storePassword 'echo-reborn'
+                storePassword householdPassword
                 keyAlias 'echo-reborn'
-                keyPassword 'echo-reborn'
+                keyPassword householdPassword
             }
         }
     }

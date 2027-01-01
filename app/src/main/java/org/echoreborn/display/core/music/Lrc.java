@@ -36,7 +36,7 @@ public final class Lrc {
                 if (sec >= 60) continue;
                 String f = m.group(3);
                 int ms = f == null ? 0 : Integer.parseInt((f + "000").substring(0, 3));
-                times.add(Math.max(0, (Integer.parseInt(m.group(1)) * 60L + sec) * 1000 + ms + offset));
+                times.add(Math.max(0, (Integer.parseInt(m.group(1)) * 60L + sec) * 1000 + ms - offset)); // a positive offset means sooner
             }
             String lyric = row.substring(end).trim();
             for (long time : times) {
@@ -47,6 +47,18 @@ public final class Lrc {
         }
         lines.sort(Comparator.comparingLong(l -> l.timeMs));
         return new Lrc(lines);
+    }
+    /** The same lines, each later by this much; negative is sooner. */
+    public Lrc shifted(long ms) {
+        if (ms == 0 || lines.isEmpty()) return this;
+        List<Line> moved = new ArrayList<>(lines.size());
+        for (Line l : lines) moved.add(new Line(l.timeMs + ms, l.text));
+        return new Lrc(moved);
+    }
+    /** Milliseconds until the line after this moment, or -1 when there is none. */
+    public long untilNext(long positionMs) {
+        int next = current(positionMs) + 1;
+        return next < lines.size() ? lines.get(next).timeMs - positionMs : -1;
     }
     public int current(long positionMs) {
         int lo = 0, hi = lines.size();

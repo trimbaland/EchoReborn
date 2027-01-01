@@ -10,6 +10,7 @@ import android.os.SystemClock;
 import android.widget.FrameLayout;
 
 import org.echoreborn.display.core.music.Lrc;
+import org.echoreborn.display.core.music.LyricTiming;
 import org.echoreborn.display.core.music.MusicPort;
 import org.echoreborn.display.core.music.TrackState;
 import org.echoreborn.display.core.music.YouTube;
@@ -41,6 +42,7 @@ final class YouTubeMusic implements MusicPort {
     private final YouTubePlayerView player;
     private final YouTubeSession session;
     private final LyricsClient lyrics;
+    private final LyricTiming timing;
     private final Map<String, Bitmap> art = new LinkedHashMap<String, Bitmap>(16, .75f, true) {
         @Override protected boolean removeEldestEntry(Map.Entry<String, Bitmap> e) { return size() > THUMBS; }
     };
@@ -49,10 +51,12 @@ final class YouTubeMusic implements MusicPort {
 
     YouTubeMusic(Context context, FrameLayout root, Store store, Runnable redraw) {
         this.context = context.getApplicationContext(); this.store = store; this.redraw = redraw;
-        lyrics = new LyricsClient(redraw);
+        lyrics = new LyricsClient(redraw); timing = new LyricTiming(store.lyricTiming(), store::saveLyricTiming);
         player = new YouTubePlayerView(context, root);
         session = new YouTubeSession(player, this::api, io, main::post, System::currentTimeMillis, this::changed, store.youTubeRecent(), store::saveYouTubeRecent);
         player.bind(session);
+        session.restoreFavourites(store.youTubeFavourites(), store::saveYouTubeFavourites);
+        session.restorePlaylists(store.youTubePlaylists(), store::saveYouTubePlaylists);
         session.setRegion(Locale.getDefault().getCountry());
         session.setKeyed(!store.youTubeKey().isEmpty());
     }
@@ -64,7 +68,7 @@ final class YouTubeMusic implements MusicPort {
     /** The device is short of memory: give back what can be fetched again. */
     void trim() { art.clear(); if (session.alive() && (away || !session.wanted())) session.release(); }
     private boolean away;
-    void start() { away = false; main.removeCallbacks(idle); lyrics.active(true); player.background(false); session.hold("background", false); lyrics.follow(track()); }
+    void start() { away = false; main.removeCallbacks(idle); lyrics.active(true); player.background(false); session.hold("background", false); follow(); }
     /** YouTube may not play in the background, so leaving the app always pauses it. */
     void stop() { away = true; player.exitFullscreen(); session.hold("background", true); player.background(true); lyrics.active(false); main.postDelayed(idle, 10 * 60_000L + 1000); }
     void destroy() { closed = true; main.removeCallbacks(idle); session.dispose(); lyrics.close(); io.shutdownNow(); pictures.shutdownNow(); art.clear(); }
@@ -74,7 +78,9 @@ final class YouTubeMusic implements MusicPort {
     /** Blender's own upload of Big Buck Bunny: free to embed, with music, ten minutes long. */
     void test(boolean es) { session.playTest("aqz-KE-bpKQ", es ? "Vídeo de prueba" : "Test video"); }
 
-    private void changed() { if (closed) return; lyrics.follow(track()); redraw.run(); }
+    private void changed() { if (closed) return; follow(); redraw.run(); }
+    private String playingId() { YouTube.Song s = session.current(); return s == null ? "" : s.id; }
+    private void follow() { lyrics.follow(track(), playingId()); }
 
     // ------------------------------------------------------------ search
 
@@ -160,8 +166,11 @@ final class YouTubeMusic implements MusicPort {
     @Override public void pause() { session.pause(); }
     @Override public void next() { session.next(); }
     @Override public void previous() { session.previous(); }
-    @Override public void setLyricsVisible(boolean visible) { lyrics.wanted(visible); if (visible) lyrics.follow(track()); }
-    @Override public Lrc lyrics() { return lyrics.lines(); }
+    @Override public void setLyricsVisible(boolean visible) { lyrics.wanted(visible); if (visible) follow(); }
+    @Override public Lrc lyrics() { return timing.apply(playingId(), lyrics.lines()); }
+    @Override public boolean lyricsTimed() { return lyrics.timed() || timing.knows(playingId()); }
+    @Override public boolean canSyncLyrics() { return true; }
+    @Override public void syncLyrics(int line) { timing.sung(playingId(), lyrics.lines(), line, track().positionMs); redraw.run(); }
     @Override public String plainLyrics() { return lyrics.plain(); }
     @Override public boolean lyricsLoading() { return lyrics.loading(); }
     @Override public boolean lyricsFailed() { return lyrics.failed(); }

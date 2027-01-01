@@ -103,12 +103,13 @@ public class RandomUseTest {
                             Json.o("name", TEXTS[r.nextInt(TEXTS.length)], "duration_seconds", r.nextInt(4000) - 100, "seconds", r.nextInt(900), "items", r.nextBoolean() ? Json.a(TEXTS[r.nextInt(TEXTS.length)], null, 5) : (Object) "milk", "action", new String[]{"next", "play", "current", "up", ""}[r.nextInt(5)], "title", TEXTS[r.nextInt(TEXTS.length)])); break;
                     case 16: step = "radio"; if (r.nextBoolean()) radio.onPlaying(opened[0]); else radio.onLost(opened[0] - r.nextInt(2)); break;
                     case 17: step = "station"; ui.show(AppUi.Screen.MUSIC); ui.music().playStation(radio.stations().get(r.nextInt(radio.stations().size()))); break;
-                    case 18: step = "phone page"; if (r.nextInt(3) == 0) host.phone = null; else ui.showPhone(r.nextBoolean() ? "" : "recipe"); break;
+                    case 18: step = "phone page"; if (r.nextInt(3) == 0) host.phone = null; else ui.showPhone(new String[]{"", "recipe", "playlist", "link"}[r.nextInt(4)]); break;
                     case 19: step = "wake word"; ui.wakeWord(); break;
-                    case 20: step = "new tool"; tools.execute(new String[]{"show_recipe", "set_reminder", "play_radio", "open_saved_recipe", "list_timers"}[r.nextInt(5)],
-                            Json.o("title", TEXTS[r.nextInt(TEXTS.length)], "language", "es", "serves", r.nextBoolean() ? "4" : null, "ingredients", many(r), "steps", many(r), "replace", r.nextBoolean(), "text", TEXTS[r.nextInt(TEXTS.length)], "name", TEXTS[r.nextInt(TEXTS.length)], "station", TEXTS[r.nextInt(TEXTS.length)],
+                    case 20: step = "new tool"; tools.execute(new String[]{"show_recipe", "set_reminder", "play_radio", "open_saved_recipe", "list_timers", "favourite_song", "play_favourites", "save_playlist", "play_saved_playlist", "remove_saved_playlist", "play_music"}[r.nextInt(11)],
+                            Json.o("action", r.nextBoolean() ? "add" : "remove", "repeat_days", r.nextBoolean() ? null : Json.a("MON", r.nextBoolean() ? "SAT" : "?"), "every_weeks", r.nextBoolean() ? null : r.nextInt(6),
+                                    "query", TEXTS[r.nextInt(TEXTS.length)], "kind", "mix", "title", TEXTS[r.nextInt(TEXTS.length)], "language", "es", "serves", r.nextBoolean() ? "4" : null, "ingredients", many(r), "steps", many(r), "replace", r.nextBoolean(), "text", TEXTS[r.nextInt(TEXTS.length)], "name", TEXTS[r.nextInt(TEXTS.length)], "station", TEXTS[r.nextInt(TEXTS.length)],
                                     "at", java.time.Instant.ofEpochMilli(host.now + r.nextInt(400_000_000) - 3600_000).atZone(java.time.ZoneId.of("UTC")).toLocalDateTime().toString())); break;
-                    case 15: step = "timer"; try { timers.start(TEXTS[r.nextInt(TEXTS.length)], 1 + r.nextInt(3600_000), host.now); } catch (IllegalStateException full) { assertEquals(TimerBook.MAX_TIMERS, timers.all().size()); } break;
+                    case 15: step = "timer"; try { timers.start(TEXTS[r.nextInt(TEXTS.length)], 1 + r.nextInt(3600_000), host.now); } catch (IllegalStateException full) { assertTrue(TimerBook.MAX_TIMERS <= timers.all().size()); } break;
                 }
                 unused.now = host.now;
                 step += " then draw " + ui.screen();

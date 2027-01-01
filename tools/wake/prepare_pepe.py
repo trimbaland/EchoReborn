@@ -20,7 +20,7 @@ TEST.mkdir(parents=True, exist_ok=True)
 BASE = "https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/"
 MEL_SHA = "96fa0adccb6e8cf95cb14465409a1a2898ee4a96a85bb9ed3c7eb0e68bf163e8"
 EMBED_SHA = "c0aea21eb84a4ce90a08c870da41b7a7173b45269e6a3207c71d67c40f3a59d8"
-HEAD_SHA = "f4136d1f19559ef54650ca5292c1a8b1ba12f581f51b862783f939f351bd5da5"
+HEAD_SHA = "2ad281ae75a4857484c1c81b3dd1f2ac4da587c0f8c240dd8700a1793f02fa30"
 
 def digest(data): return hashlib.sha256(data).hexdigest()
 

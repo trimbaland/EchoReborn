@@ -57,15 +57,20 @@ by scanned and by typed code, right and wrong.
 
 ## Saying "Hey Pepe" over the alarm
 
-`tools/wake/train/alarm_test.py`, 56 synthetic voices speaking over the chime in a
-simulated room, at Balanced:
+`tools/wake/train/alarm_test.py`, 56 synthetic voices speaking over the full-strength
+chime in a simulated room, at Balanced:
 
-| Chime, compared with the voice | Heard | Set off by the chime alone, 15 min |
-|---|---|---|
-| Quieter | 94% | 0 |
-| Louder | 87% | 0 |
-| Four times louder | 78% | 0 |
-| *Ordinary digital beeps, louder* | *62%* | *0* |
+| Chime, compared with the voice | Heard, 0.9.1 tune | Heard, old beeps | Set off by either alone, 15 min |
+|---|---|---|---|
+| Quieter | 89% | 91% | 0 |
+| Louder | 62% | 75% | 0 |
+| Four times louder | 57% | 64% | 0 |
+
+With 56 tries, a gap of up to about 17 points can be chance, but the new tune was lower
+in all three rows. The first two rounds ring quieter than this. A shorter rest, 2.2
+seconds instead of 3.6, was heard 46% of the time in the last row. Measured on 31 December 2026 with two
+voice models and the wake word model in the app. Earlier figures for the old beeps (78
+to 94%) came from more voice models and a different test script.
 
 The Echo's own microphone and speaker, a few centimetres apart, are the real test.
 
@@ -99,7 +104,7 @@ connections, alarms, Pepe, thirty quick changes, and one stream open at a time.
 3. Start a timer, swipe the app away, reopen: the countdown is unchanged.
 4. Start a 3-minute timer, reboot: it rings (or rings immediately if it ended
    during boot).
-5. Settings → Theme → Night: the screen visibly dims. Auto restores brightness.
+5. Settings → Theme → Night: bright letters with the lights on, a dark screen a few seconds after they go off.
 6. Airplane mode: everything above still works.
 
 ## Voice and music checks on a phone

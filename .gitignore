@@ -25,3 +25,4 @@ household.*
 # Emulator check output
 stability-check/
 youtube-check/
+__pycache__/

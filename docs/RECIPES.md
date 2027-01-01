@@ -46,5 +46,5 @@ the scanned address that phones do not send, so listening to the Wi-Fi reveals
 nothing. It cannot protect against someone able to alter traffic on that Wi-Fi,
 because a device at home cannot have an https certificate.
 
-Still to do from the product contract: pairing once, so that Share on a phone
-reaches the display with nothing open on it.
+**From a linked Android phone** no code is needed: link it once in Settings →
+Share from your phone, then use Share → Kitchen display. Not yet tried on real phones.

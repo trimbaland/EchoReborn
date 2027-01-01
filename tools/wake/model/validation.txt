@@ -1,2 +1,2 @@
-Pepe wake head PEP2, 23 December 2026. Held-out synthetic voices; simulated rooms; no real "Oye Pepe" recordings.
-Thresholds: low 0.95, balanced 0.80, high 0.50. See tools/wake/README.md.
+Pepe wake head PEP2, 1 January 2027: four heads averaged into one. Held-out synthetic voices; simulated rooms; no real "Oye Pepe" recordings.
+Thresholds: low 0.80, balanced 0.50, high 0.30. See tools/wake/README.md.
