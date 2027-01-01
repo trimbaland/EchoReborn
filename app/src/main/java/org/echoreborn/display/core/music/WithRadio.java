@@ -66,6 +66,9 @@ public final class WithRadio implements MusicPort {
     @Override public void retryLyrics() { music.retryLyrics(); }
     @Override public void requestMediaAccess() { music.requestMediaAccess(); }
     @Override public void setLyricsVisible(boolean visible) { music.setLyricsVisible(visible); }
+    @Override public boolean lyricsTimed() { return music.lyricsTimed(); }
+    @Override public boolean canSyncLyrics() { return !tuned() && music.canSyncLyrics(); }
+    @Override public void syncLyrics(int line) { if (!tuned()) music.syncLyrics(line); }
     @Override public boolean lyricsLoading() { return !tuned() && music.lyricsLoading(); }
     @Override public boolean lyricsFailed() { return !tuned() && music.lyricsFailed(); }
     @Override public String deviceProblem(boolean es) { return music.deviceProblem(es); }

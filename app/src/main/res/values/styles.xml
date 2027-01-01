@@ -7,4 +7,11 @@
         <item name="android:navigationBarColor">@color/start_background</item>
         <item name="android:statusBarColor">@color/start_background</item>
     </style>
+    <!-- Only its dialogs show, over the app that is sharing. -->
+    <style name="Theme.EchoReborn.Share" parent="android:Theme.DeviceDefault.Light.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
 </resources>

@@ -51,10 +51,27 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="org.echoreborn.display.spotify" android:host="callback" />
             </intent-filter>
+        </activity>
+
+        <!-- On a phone: Share in YouTube, a browser or notes sends to the linked display. -->
+        <activity
+            android:name=".ShareActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/share_label"
+            android:taskAffinity=""
+            android:theme="@style/Theme.EchoReborn.Share">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="echoreborn" android:host="link" />
             </intent-filter>
         </activity>
 
@@ -98,5 +115,10 @@
         <service
             android:name=".TimerRingService"
             android:exported="false" />
+        <!-- Copies the app's own sound, to take it out of what the microphone hears. Never the screen. -->
+        <service
+            android:name=".SpeakerCopy"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
     </application>
 </manifest>

@@ -13,6 +13,8 @@ import android.speech.tts.TextToSpeech;
 import org.echoreborn.display.core.recipe.Recipe;
 import org.echoreborn.display.core.recipe.RecipeBook;
 import org.echoreborn.display.core.recipe.RecipeText;
+import org.echoreborn.display.core.music.YouTubeSession;
+import org.echoreborn.display.core.setup.HomeDoor;
 import org.echoreborn.display.core.setup.PhoneLink;
 import android.content.SharedPreferences;
 import java.net.InetAddress;
@@ -36,6 +38,7 @@ import org.echoreborn.display.core.home.HaProtocol;
 import org.echoreborn.display.core.settings.Settings;
 import org.echoreborn.display.core.shopping.ShoppingList;
 import org.echoreborn.display.core.theme.Palette;
+import org.echoreborn.display.core.theme.RoomLight;
 import org.echoreborn.display.core.timers.NamedTimer;
 import org.echoreborn.display.core.ui.AppUi;
 
@@ -46,7 +49,11 @@ import java.util.TimeZone;
 public final class MainActivity extends Activity implements AppUi.Host, Store.Listener, DisplayView.FrameListener,
         VoiceController.PermissionAsker {
 
-    private static final int REQUEST_MIC = 7, REQUEST_WAKE_MIC=8;
+    private static final int REQUEST_MIC = 7, REQUEST_WAKE_MIC=8, REQUEST_COPY=9;
+    private long copyAsked;
+    private boolean copyOffered;
+    /** The copy can end by itself on a display left alone for weeks. Also where its absence is told. */
+    private final Runnable copyCheck=new Runnable(){@Override public void run(){if(!resumed)return;hearOverMusic(false);offerCopy();view.postDelayed(this,20_000);}};
 
     private Store store;
     private AppUi ui;
@@ -55,19 +62,28 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     private SensorManager sensors;
     private Sensor lightSensor;
     private boolean sensorRegistered;
-    private float ambientLux=Float.NaN;
+    private RoomLight room;
     private int lastAudibleStep=1;
     private String controlError="";
     private final SensorEventListener ambientListener=new SensorEventListener(){
         @Override public void onAccuracyChanged(Sensor sensor,int accuracy){}
         @Override public void onSensorChanged(SensorEvent e){
             if(e.values.length==0||!Float.isFinite(e.values[0])||e.values[0]<0)return;
-            int before=brightnessPercent();
-            boolean first=!Float.isFinite(ambientLux);
-            ambientLux=Float.isNaN(ambientLux)?e.values[0]:ambientLux*.6f+e.values[0]*.4f;
-            if(first||Math.abs(before-brightnessPercent())>=5||Float.isNaN(appliedBrightness))requestRedraw();
+            room.read(e.values[0],elapsed());
+            settleRoom();
         }
     };
+    /** Follows the last reading until colours and brightness have caught up, then rests until the light changes. */
+    private final Runnable settle=this::settleRoom;
+    private void settleRoom(){
+        long again=room.settle(elapsed());
+        if(room.proven()&&!store.lightSeen())store.setLightSeen();
+        view.removeCallbacks(settle);
+        if(again>=0)view.postDelayed(settle,again);
+        if(room.lit()!=shownLit||Math.abs(shownPercent-brightnessPercent())>=3||Float.isNaN(appliedBrightness))requestRedraw();
+    }
+    private boolean shownLit;
+    private int shownPercent;
     private int appliedBackground;
     private boolean wasRinging;
 
@@ -91,8 +107,10 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     private RadioPlayer radio;
     private org.echoreborn.display.core.weather.LocalInfo localInfo;
     private PhoneLink link;
+    private LinkedPhones phones;
     private AppUi.PhonePage phonePage;
     private boolean greeted;
+    private SoundShaper sound;
     private SharedPreferences recipePrefs;
 
     private final BroadcastReceiver clockChanges = new BroadcastReceiver() {
@@ -111,6 +129,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
                 | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
 
         store = Store.get(this);
+        room=new RoomLight(store.lightSeen());
         sensors=(SensorManager)getSystemService(SENSOR_SERVICE);
         lightSensor=sensors==null?null:sensors.getDefaultSensor(Sensor.TYPE_LIGHT);
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
@@ -119,11 +138,14 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         try{ui.restoreRecipe(Recipe.parse(recipePrefs.getString("recipe","")),recipePrefs.getInt("step",0));}
         catch(IllegalArgumentException ignored){}
         ui.restoreRecipes(RecipeBook.decode(recipePrefs.getString("book","")));
+        phones=new LinkedPhones(this,this::shared);
         view = new DisplayView(this);
         view.bind(ui, this);
         root = new FrameLayout(this);
         root.addView(view, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         radio=new RadioPlayer(this,store.radioStations(),store::saveRadioStations,this::requestRedraw);
+        sound=new SoundShaper(this,this::volumePercent,this::requestRedraw);
+        sound.choose(store.settings.sound);
         applyMusicSource();
         lights = new HomeAssistantLights(this, this::requestRedraw, this::configureLights);
         smartLife=new SmartLifeController(this,this::requestRedraw,this::setupSmartLife);
@@ -136,6 +158,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         voice = new VoiceController(this, store, ui, this, this::requestRedraw,localInfo);
         ui.setVoice(voice);
         store.migrateWake();
+        Microphone.choose(store.settings.microphone);
         wake=new WakeController(this,()->{ui.wakeWord();voice.refreshWake();},this::requestRedraw);
         voice.attachWake(wake);
         setContentView(root, new FrameLayout.LayoutParams(
@@ -155,8 +178,8 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         if(music==null||!music.account.callback(intent.getData()))handleRecipeShare(intent);
     }
 
-    @Override protected void onStart(){super.onStart();Recovery.visible=true;}
-    @Override protected void onStop(){Recovery.visible=false;closePhone();super.onStop();}
+    @Override protected void onStart(){super.onStart();Recovery.visible=true;phones.open(true);}
+    @Override protected void onStop(){Recovery.visible=false;closePhone();phones.open(false);super.onStop();}
     @Override public void onTrimMemory(int level){
         super.onTrimMemory(level);
         if(level==TRIM_MEMORY_UI_HIDDEN)return; // only means another app came to the front
@@ -177,16 +200,17 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         ui.displayActivity();
         ui.onCancel();
         appliedBrightness=Float.NaN;
-        ambientLux=Float.NaN;
         syncAmbientSensor();
         // Catch anything that finished while we were away, then re-sync alarms.
         store.completeDueAndSync();
         resumed=true;
+        sound.start();
         radio.radio().hold("background",false);
         if(youtube!=null)youtube.start();
         if(music!=null)music.start();
         view.setActive(true);
         voice.foreground(true);
+        view.removeCallbacks(copyCheck);view.postDelayed(copyCheck,500);
         weather.foreground(true,store.settings.homeTown);
     }
 
@@ -198,6 +222,8 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         weather.foreground(false,store.settings.homeTown);
         releaseRecipeSpeech();
         resumed=false;
+        SpeakerCopy.foreground(false);
+        sound.stop();
         radio.radio().hold("background",true);
         if(youtube!=null)youtube.stop();
         if(music!=null)music.stop();
@@ -256,7 +282,8 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         if(ringing&&!wasRinging)view.post(this::clearTheWayForAlarm);
         wasRinging=ringing;
         view.post(()->refreshOvernight(false));
-        float target=DeviceControls.effective(mode,brightnessPercent(),store.timers.anyRinging());
+        shownLit=room.lit();shownPercent=brightnessPercent();
+        float target=DeviceControls.effective(mode,shownPercent,ringing,p.id==Palette.NIGHT,shownLit);
         if (target != appliedBrightness) {
             WindowManager.LayoutParams lp = getWindow().getAttributes();
             lp.screenBrightness = target;
@@ -292,23 +319,41 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     }
     private void stopAmbientSensor(){
         if(sensorRegistered){sensors.unregisterListener(ambientListener);sensorRegistered=false;}
-        ambientLux=Float.NaN;
+        view.removeCallbacks(settle);
+        room.pause();
     }
     private void syncAmbientSensor(){
-        if(!store.settings.brightnessAuto){stopAmbientSensor();return;}
         if(lightSensor!=null&&!sensorRegistered){
             try{sensorRegistered=sensors.registerListener(ambientListener,lightSensor,1_000_000);}
             catch(RuntimeException ignored){sensorRegistered=false;}
         }
+        if(!sensorRegistered)room.unavailable();
     }
     @Override public int brightnessPercent(){
-        return store.settings.brightnessAuto?DeviceControls.adaptive(ui.palette().id,store.settings.nightBrightness,ambientLux):store.settings.manualBrightness;
+        return store.settings.brightnessAuto?DeviceControls.adaptive(ui.palette().id,store.settings.nightBrightness,room.lit(),room.lux()):store.settings.manualBrightness;
     }
-    @Override public boolean ambientBrightness(){return sensorRegistered&&Float.isFinite(ambientLux);}
+    @Override public boolean ambientBrightness(){return sensorRegistered&&Float.isFinite(room.lux());}
+    @Override public boolean roomLit(){return room.lit();}
     private AudioManager audio(){return (AudioManager)getSystemService(AUDIO_SERVICE);}
+    @Override public boolean soundFailed(){return sound!=null&&sound.failed();}
     @Override public int volumePercent(){
         try{AudioManager a=audio();return DeviceControls.percent(a.getStreamVolume(AudioManager.STREAM_MUSIC),a.getStreamMaxVolume(AudioManager.STREAM_MUSIC));}
         catch(RuntimeException e){return -1;}
+    }
+    @Override public int musicRoom(){
+        if(!store.wakeEnabled()||voice==null||!voice.configured()||android.os.Build.VERSION.SDK_INT<28)return 100;
+        try{
+            AudioManager a=audio();int s=AudioManager.STREAM_MUSIC,now=a.getStreamVolume(s),room=DeviceControls.roomStep(a.getStreamMaxVolume(s));
+            if(now<=room)return 100;
+            int speaker=android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER;
+            return DeviceControls.roomLevel(a.getStreamVolumeDb(s,room,speaker),a.getStreamVolumeDb(s,now,speaker));
+        }catch(RuntimeException e){return 100;}
+    }
+    /** The buttons on top change the volume without the app being told; what the music plays at follows. */
+    @Override public boolean dispatchKeyEvent(android.view.KeyEvent e){
+        int k=e.getKeyCode();
+        if((k==android.view.KeyEvent.KEYCODE_VOLUME_UP||k==android.view.KeyEvent.KEYCODE_VOLUME_DOWN)&&view!=null)view.postDelayed(this::requestRedraw,150);
+        return super.dispatchKeyEvent(e);
     }
     @Override public Map<String,Object> volume(String action,int percent){
         try{
@@ -355,6 +400,9 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
 
     @Override public void settingsChanged() {
         store.saveSettings();
+        sound.choose(store.settings.sound);
+        if(Microphone.choose(store.settings.microphone)&&wake!=null&&!wake.enrolling())wake.pauseThen(voice::refreshWake);
+        hearOverMusic(false);
         applyMusicSource();
         if(weather!=null)weather.setTown(store.settings.homeTown);
         voice.refreshWake();
@@ -490,6 +538,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
 
     @Override public String wakeStatus() {
         String status=!store.wakeEnabled()&&!wake.enrolling()?"Off":wake.status();
+        if(status.equals("Ready")&&copyMissing())return ui.i18n().spanish?"Listo · con música oye peor":"Ready · poor over music";
         if(!ui.i18n().spanish)return status;
         switch(status){case "Ready":return "Listo";case "Off":return "Desactivado";case "Unavailable":return "No disponible";case "Paused":return "Pausado";default:return "Iniciando…";}
     }
@@ -498,17 +547,128 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         boolean es=ui.i18n().spanish;
         dialogs().setTitle("Pepe")
             .setItems(new String[]{es?"Probar micrófono y Pepe":"Test microphone and Pepe",
-                store.wakeEnabled()?(es?"Desactivar":"Turn off"):(es?"Activar":"Enable")},(d,i)->{
+                store.wakeEnabled()?(es?"Desactivar":"Turn off"):(es?"Activar":"Enable"),
+                (es?"Entrada del micrófono: ":"Microphone input: ")+microphones(es)[store.settings.microphone],es?"Medir qué oye con música":"Measure hearing over music",
+                (es?"Quitar la música de lo que oye: ":"Take music out of what he hears: ")+copyState(es)},(d,i)->{
                 if(i==0)testWake();
+                else if(i==2)chooseMicrophone();
+                else if(i==3)measureHearing();
+                else if(i==4)toggleCopy();
                 else if(store.wakeEnabled()){store.setWakeEnabled(false);voice.refreshWake();requestRedraw();}
                 else enablePepe();
             }).setNegativeButton(es?"Cerrar":"Close",null).show();
+    }
+    private static String[] microphones(boolean es){return es?new String[]{"Normal","Sencilla","Llamada"}:new String[]{"Standard","Plain","Call"};}
+    /** Numbers for working out how to hear the wake word over music on this device; see docs/DAY-ONE-ACCEPTANCE.md, X. */
+    private void measureHearing(){
+        boolean es=ui.i18n().spanish;
+        if(!voice.canEnrolWake()||checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED)return;
+        boolean playing=youtube!=null&&youtube.track().playing||music!=null&&music.track().playing||radio.radio().playing();
+        if(!playing){dialogs().setMessage(es?"Pon primero una canción, al volumen de siempre.":"Play a song first, as loud as you usually have it.").setPositiveButton("OK",null).show();return;}
+        AlertDialog wait=dialogs().setMessage(es?"Escuchando la música unos 30 segundos. No habléis, por favor.":"Listening to the music for about 30 seconds. Please don't talk.").setCancelable(false).show();
+        wake.pauseThen(()->{
+            Thread t=new Thread(()->{
+                String numbers="volume "+volumePercent()+"%, sound "+store.settings.sound+"\n"+Microphone.check();
+                android.util.Log.i("EchoRebornMic","check done, "+numbers.substring(0,numbers.indexOf('\n')));
+                view.post(()->{
+                    voice.refreshWake();
+                    if(isFinishing()||isDestroyed())return;
+                    wait.dismiss();dialogs().setTitle(es?"Qué oye Pepe":"What Pepe hears").setMessage(numbers).setPositiveButton("OK",null).show();
+                });
+            },"hearing-check");
+            t.setDaemon(true);t.start();
+        });
+    }
+    /** Only for when music sounds wrong or Pepe is deaf; see core.audio.MicRoute. */
+    private void chooseMicrophone(){
+        boolean es=ui.i18n().spanish;
+        dialogs().setTitle(es?"Entrada del micrófono":"Microphone input")
+            .setSingleChoiceItems(microphones(es),store.settings.microphone,(d,i)->{store.settings.microphone=i;settingsChanged();d.dismiss();})
+            .setNegativeButton(es?"Cerrar":"Close",null).show();
+    }
+    @Override public String voicesStatus(){
+        boolean es=ui.i18n().spanish;
+        if(!store.settings.regionalVoices())return es?"Solo con 4 Live":"Only with 4 Live";
+        if(voice.voiceRefused())return es?"Gemini no las aceptó":"Gemini did not accept them";
+        String en=store.voiceName(false),sp=store.voiceName(true);
+        return en.isEmpty()&&sp.isEmpty()?(es?"Voz general":"General voice"):(en.isEmpty()?"–":en)+" · "+(sp.isEmpty()?"–":sp);
+    }
+    @Override public void chooseVoice(){
+        boolean es=ui.i18n().spanish;
+        if(store.geminiKey().isEmpty()){editGeminiKey();return;}
+        dialogs().setTitle(es?"Voces de Pepe":"Pepe's voices")
+            .setItems(new String[]{es?"Inglés británico":"British English",es?"Español de España":"Spanish from Spain"},(d,i)->pickVoice(i==1))
+            .setNegativeButton(es?"Cerrar":"Close",null).show();
+    }
+    private void pickVoice(boolean spanish){
+        boolean es=ui.i18n().spanish;
+        AlertDialog wait=dialogs().setMessage(es?"Buscando voces…":"Looking for voices…").setNegativeButton(es?"Cancelar":"Cancel",null).show();
+        voice.listVoices((language,found)->{
+            if(language!=spanish||!wait.isShowing()||isFinishing()||isDestroyed())return;
+            wait.dismiss();
+            if(found==null||found.isEmpty()){
+                dialogs().setMessage(found==null?(es?"Google no responde ahora mismo. Inténtalo más tarde.":"Google isn't answering right now. Try again later.")
+                    :(es?"Google no ofrece voces así con esta clave.":"Google offers no such voices with this key.")).setPositiveButton("OK",null).show();
+                return;
+            }
+            String[] names=new String[found.size()];int now=-1;
+            for(int i=0;i<names.length;i++){names[i]=found.get(i).name+(found.get(i).about.isEmpty()?"":" · "+found.get(i).about);if(found.get(i).id.equals(store.voice(spanish)))now=i;}
+            dialogs().setTitle(es?"Elige y pregúntale algo a Pepe":"Choose, then ask Pepe something")
+                .setSingleChoiceItems(names,now,(d,i)->{voice.useVoice(spanish,found.get(i));d.dismiss();})
+                .setNegativeButton(es?"Cerrar":"Close",null).show();
+        });
+    }
+    /** Starts copying the display's own sound for the wake word. Android asks each time it starts, unless allowed once over adb; only {@code ask} may bring that question up. */
+    private void hearOverMusic(boolean ask){
+        if(!resumed||isFinishing()||!SpeakerCopy.possible())return;
+        boolean on=store.settings.cancelMusic&&store.wakeEnabled()&&checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)==android.content.pm.PackageManager.PERMISSION_GRANTED;
+        if(!on){SpeakerCopy.stop(this);return;}
+        SpeakerCopy.foreground(true);
+        long now=android.os.SystemClock.elapsedRealtime();
+        if(SpeakerCopy.running()||!ask&&(!SpeakerCopy.granted(this)||copyAsked!=0&&now-copyAsked<10*60_000))return;
+        copyAsked=now;
+        try{startActivityForResult(SpeakerCopy.question(this),REQUEST_COPY);}
+        catch(RuntimeException e){SpeakerCopy.failed(e);}
+    }
+    private boolean copyMissing(){return SpeakerCopy.possible()&&store.settings.cancelMusic&&store.wakeEnabled()&&!SpeakerCopy.running();}
+    /** Once each time the app starts, when a song is on and Pepe is listening without the music taken out. */
+    private void offerCopy(){
+        if(copyOffered||!copyMissing()||SpeakerCopy.granted(this)&&SpeakerCopy.problem().isEmpty()||!"Ready".equals(wake.status())||open.stream().anyMatch(AlertDialog::isShowing))return;
+        if(!(youtube!=null&&youtube.track().playing||radio.radio().playing()))return;
+        copyOffered=true;boolean es=ui.i18n().spanish;
+        dialogs().setTitle(es?"A Pepe le cuesta oírte con música":"Pepe struggles to hear you over music")
+            .setMessage(es?"Puede quitar la música de lo que oye. Android lo llama grabar la pantalla; la app solo copia su propio sonido y no lo guarda. Toca Activar y luego “Empezar ahora”."
+                :"He can take the music out of what he hears. Android calls that recording the screen; the app only copies its own sound and keeps none of it. Tap Turn on, then “Start now”.")
+            .setPositiveButton(es?"Activar":"Turn on",(d,w)->hearOverMusic(true))
+            .setNegativeButton(es?"Ahora no":"Not now",null)
+            .setNeutralButton(es?"No preguntar más":"Don't ask again",(d,w)->{store.settings.cancelMusic=false;settingsChanged();}).show();
+    }
+    @Override protected void onActivityResult(int request,int result,Intent data){
+        super.onActivityResult(request,result,data);
+        if(request==REQUEST_COPY){
+            SpeakerCopy.answered(this,result,data);
+            if(result!=RESULT_OK)android.widget.Toast.makeText(this,ui.i18n().spanish?"No se ha permitido: Pepe seguirá oyendo la música":"Not allowed: Pepe will still hear the music",android.widget.Toast.LENGTH_LONG).show();
+        }
+    }
+    private String copyState(boolean es){
+        return !store.settings.cancelMusic?(es?"no":"off"):SpeakerCopy.running()?(es?"sí":"on"):es?"toca para permitirlo":"tap to allow";
+    }
+    private void toggleCopy(){
+        boolean es=ui.i18n().spanish;
+        if(!SpeakerCopy.possible()){dialogs().setMessage(es?"Hace falta Android 10 o posterior.":"This needs Android 10 or later.").setPositiveButton("OK",null).show();return;}
+        if(store.settings.cancelMusic&&SpeakerCopy.running()){store.settings.cancelMusic=false;settingsChanged();return;}
+        store.settings.cancelMusic=true;settingsChanged();
+        if(SpeakerCopy.running())return;
+        if(SpeakerCopy.granted(this)){hearOverMusic(true);return;}
+        dialogs().setMessage(es?"Pepe necesita una copia de lo que suena aquí para quitarlo de lo que oye. Android lo llama grabar la pantalla; la app solo copia su propio sonido y no lo guarda. Toca “Empezar ahora”."
+                :"Pepe needs a copy of what is playing here, to take it out of what he hears. Android calls that recording the screen; the app only copies its own sound and keeps none of it. Tap “Start now”.")
+            .setPositiveButton(es?"Seguir":"Continue",(d,w)->hearOverMusic(true)).setNegativeButton(es?"Cancelar":"Cancel",null).show();
     }
     private void enablePepe(){
         if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
             requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},REQUEST_WAKE_MIC);return;
         }
-        store.setWakeEnabled(true);voice.refreshWake();requestRedraw();
+        store.setWakeEnabled(true);voice.refreshWake();hearOverMusic(false);requestRedraw();
     }
     private void testWake(){
         if(!voice.canEnrolWake())return;
@@ -570,7 +730,8 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
     private void speakRecipe(String text,String language){
         boolean es="es".equals(language);
         int result=recipeSpeech.setLanguage(es?new Locale("es","ES"):Locale.UK);
-        if(result>=0&&recipeSpeech.speak(text,TextToSpeech.QUEUE_FLUSH,null,"cook-step")==TextToSpeech.SUCCESS)return;
+        // Anything less is that language from some other country, such as Mexico.
+        if(result>=TextToSpeech.LANG_COUNTRY_AVAILABLE&&recipeSpeech.speak(text,TextToSpeech.QUEUE_FLUSH,null,"cook-step")==TextToSpeech.SUCCESS)return;
         releaseRecipeSpeech();
         showRecipeSpeechUnavailable(language);
     }
@@ -630,6 +791,54 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         requestRedraw();
     }
     private static String field(Map<String,Object> f,String name){Object v=f.get(name);return v instanceof String?((String)v).trim():"";}
+    /** From a linked phone, with no code on the screen. Never keys or logins: those need somebody at the display. */
+    private String shared(HomeDoor.Phone from,String kind,Map<String,Object> f){
+        boolean es=ui.i18n().spanish;
+        switch(kind){
+            case "hello":return "";
+            case "playlist-name":return received(kind,f);
+            case "song-name":{
+                org.echoreborn.display.core.music.YouTube.Song song=songFrom(youTubeForPhones(es),field(f,"text"),es);
+                return song.artist.isEmpty()?song.title:song.title+" · "+song.artist;
+            }
+            case "song-play":case "song-keep":{
+                YouTubeSession songs=youTubeForPhones(es);
+                org.echoreborn.display.core.music.YouTube.Song song=songFrom(songs,field(f,"text"),es);
+                boolean play=kind.equals("song-play");
+                Boolean done=await(answer->{
+                    boolean ok=true;
+                    if(play){songs.playItem(song);ui.household().musicAsked();}
+                    else{ok=songs.setFavourite(song,true);if(ok)ui.notice((es?"En favoritas: ":"In favourites: ")+song.title,8000);}
+                    requestRedraw();answer.accept(ok);
+                });
+                if(done==null)throw new IllegalArgumentException(es?"La pantalla no responde. Inténtalo otra vez.":"The display isn't answering. Try again.");
+                if(!done)throw new IllegalArgumentException(es?"No caben más favoritas. Quita alguna en la pantalla.":"Favourites are full. Take one out on the display.");
+                return play?(es?"«"+song.title+"» empieza en la pantalla.":"“"+song.title+"” is starting on the display."):(es?"«"+song.title+"» está en tus favoritas.":"“"+song.title+"” is in your favourites.");
+            }
+            case "playlist":case "shopping":{
+                String said=received(kind,f);
+                runOnUiThread(()->ui.notice(kind.equals("playlist")?(es?"Lista guardada: ":"Playlist saved: ")+field(f,"name"):said,8000));
+                return said;
+            }
+            case "recipe":{
+                Recipe r;
+                try{r=RecipeText.read(field(f,"text"));}
+                catch(IllegalArgumentException e){throw new IllegalArgumentException(es?"No veo los ingredientes y los pasos. Comparte el texto de la receta, no un enlace.":"I can't find the ingredients and the steps. Share the recipe's text, not a link.");}
+                Boolean shown=await(done->done.accept(ui.deliverRecipe(r)));
+                return "“"+r.title+"” "+(Boolean.TRUE.equals(shown)?(es?"está en la pantalla.":"is on the display."):(es?"está guardada en Recetas; hay otra en marcha.":"is saved in Recipes; someone is cooking another one."));
+            }
+            default:throw new IllegalArgumentException(es?"Actualiza Echo Reborn en la pantalla.":"Update Echo Reborn on the display.");
+        }
+    }
+    @Override public int linkedPhones(){return phones.all().size();}
+    @Override public void managePhones(){
+        boolean es=ui.i18n().spanish;
+        java.util.List<HomeDoor.Phone> all=phones.all();String[] names=new String[all.size()];
+        for(int i=0;i<names.length;i++)names[i]=all.get(i).name;
+        dialogs().setTitle(es?"Toca un móvil para desvincularlo":"Tap a phone to unlink it").setItems(names,(d,i)->
+            dialogs().setMessage(es?"¿Desvincular "+names[i]+"?":"Unlink "+names[i]+"?").setPositiveButton(es?"Desvincular":"Unlink",(x,w)->{phones.remove(all.get(i).id);requestRedraw();})
+                .setNegativeButton(es?"Cancelar":"Cancel",null).show()).setNegativeButton(es?"Cerrar":"Close",null).show();
+    }
     /** One delivery from the phone page, on a background thread. Whatever it returns or throws is shown on the phone. */
     private String received(String kind,Map<String,Object> f){
         boolean es=ui.i18n().spanish;
@@ -649,6 +858,34 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
                 if(items.isEmpty())throw new IllegalArgumentException(es?"No hay nada que añadir.":"There's nothing to add.");
                 String said=es?items.size()+" en la lista de la compra":items.size()+" on the shopping list";
                 runOnUiThread(()->{for(String i:items)store.shopping.add(i,now());store.saveShopping();phoneSays(said);});
+                return said+".";
+            }
+            case "playlist":{
+                YouTubeSession songs=youTubeForPhones(es);
+                String id=playlistFrom(songs,text,es);
+                YouTubeSession.Kept kept=await(done->done.accept(songs.savePlaylist(id,field(f,"name"),false)));
+                if(kept==null)throw new IllegalArgumentException(es?"La pantalla no responde. Inténtalo otra vez.":"The display isn't answering. Try again.");
+                if(kept==YouTubeSession.Kept.NAME_TAKEN)throw new IllegalArgumentException(es?"Ya hay una lista con ese nombre. Elige otro.":"Another playlist has that name. Choose a different one.");
+                if(kept==YouTubeSession.Kept.FULL)throw new IllegalArgumentException(es?"No caben más listas. Borra alguna en la pantalla.":"There's no room for more playlists. Delete one on the display.");
+                if(kept==YouTubeSession.Kept.BAD_NAME)throw new IllegalArgumentException(es?"Elige otro nombre.":"Choose another name.");
+                String said=es?"Di «Oye Pepe, pon mi lista "+field(f,"name")+"»":"Say “Hey Pepe, play my "+field(f,"name")+" playlist”";
+                runOnUiThread(()->phoneSays(said));
+                return (es?"Guardada. ":"Saved. ")+said+".";
+            }
+            case "playlist-name":{
+                // Asked by a linked phone before it saves: is it playable, and what might it be called?
+                YouTubeSession songs=youTubeForPhones(es);
+                String id=playlistFrom(songs,text,es);
+                YouTubeSession.Playlist known=await(done->done.accept(songs.saved(id)));
+                return known==null?songs.suggestName(id):known.name;
+            }
+            case "link":{
+                HomeDoor.Phone p;
+                try{p=new HomeDoor.Phone(field(f,"id"),field(f,"name"),HomeDoor.key(field(f,"key")));}
+                catch(IllegalArgumentException e){throw new IllegalArgumentException(es?"No ha funcionado. Actualiza Echo Reborn en el móvil.":"That didn't work. Update Echo Reborn on the phone.");}
+                if(!phones.add(p))throw new IllegalArgumentException(es?"No se pudo guardar el móvil en esta pantalla.":"This display couldn't store the phone.");
+                String said=p.name+(es?" está vinculado":" is linked");
+                runOnUiThread(()->phoneSays(said));
                 return said+".";
             }
             case "town":{
@@ -701,6 +938,37 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
             }
             default:throw new IllegalArgumentException(es?"No sé qué es eso.":"I don't know what that is.");
         }
+    }
+    /** The player to add to, or the reason there is none. */
+    private YouTubeSession youTubeForPhones(boolean es){
+        if(youtube==null)throw new IllegalArgumentException(es?"Elige YouTube como música en los ajustes de la pantalla.":"Choose YouTube as the music in the display's Settings.");
+        YouTubeSession songs=youtube.youtube();
+        if(!songs.keyed())throw new IllegalArgumentException(es?"Primero añade la clave de YouTube a la pantalla.":"Add the YouTube key to the display first.");
+        return songs;
+    }
+    /** The playlist in what a phone sent, once YouTube has agreed to play it here. */
+    private static String playlistFrom(YouTubeSession songs,String text,boolean es){
+        String id=org.echoreborn.display.core.music.YouTube.playlistIn(text);
+        if(id.isEmpty())throw new IllegalArgumentException(es?"Eso no es el enlace de una lista de YouTube. Abre la lista entera y cópialo desde Compartir.":"That isn't a YouTube playlist link. Open the whole playlist and copy it from Share.");
+        YouTubeSession.Problem problem=songs.checkPlaylist(id);
+        if(problem==YouTubeSession.Problem.NO_LIST)throw new IllegalArgumentException(es?"YouTube no deja usar esa lista. Puede ser privada o una mezcla hecha solo para tu cuenta. Elige una pública o no listada.":"YouTube won't share that one. It may be private, or a mix made just for your account. Choose a public or unlisted playlist.");
+        refuse(problem,es);
+        return id;
+    }
+    /** The song in what a phone sent, if YouTube lets it play here. */
+    private static org.echoreborn.display.core.music.YouTube.Song songFrom(YouTubeSession songs,String text,boolean es){
+        String id=org.echoreborn.display.core.music.YouTube.songIn(text);
+        if(id.isEmpty())throw new IllegalArgumentException(es?"Eso no es el enlace de una canción de YouTube.":"That isn't a link to a song on YouTube.");
+        YouTubeSession.Found found=songs.lookUp(id);
+        if(found.problem==YouTubeSession.Problem.BLOCKED)throw new IllegalArgumentException(es?"YouTube no deja reproducir ese vídeo fuera de su aplicación.":"YouTube doesn't let that one play outside its own app.");
+        refuse(found.problem,es);
+        return found.song;
+    }
+    /** Says why YouTube could not be asked, if it could not. */
+    private static void refuse(YouTubeSession.Problem problem,boolean es){
+        if(problem==YouTubeSession.Problem.LIMIT)throw new IllegalArgumentException(es?"Se ha acabado el uso gratuito de YouTube por hoy. Inténtalo mañana.":"Today's free use of YouTube is spent. Try again tomorrow.");
+        if(problem==YouTubeSession.Problem.KEY)throw new IllegalArgumentException(es?"Google no aceptó la clave de YouTube de la pantalla.":"Google didn't accept the display's YouTube key.");
+        if(problem!=YouTubeSession.Problem.NONE)throw new IllegalArgumentException(es?"La pantalla no puede conectar con YouTube. Inténtalo otra vez.":"The display can't reach YouTube. Try again.");
     }
     /** Starts something on the main thread and waits for its answer; null if it takes too long. */
     private <T> T await(java.util.function.Consumer<java.util.function.Consumer<T>> start){
@@ -961,7 +1229,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
                 if (isDestroyed()) return;
                 StringBuilder left = new StringBuilder();
                 for (NamedTimer t : store.timers.all()) left.append(left.length() == 0 ? "" : ",").append(t.state).append(':').append(t.remainingSeconds(System.currentTimeMillis()) / 5 * 5);
-                String now = "screen=" + ui.screen() + " voice=" + voice.state() + " error=[" + voice.error() + "] follow=" + voice.followUp() + " ringing=" + store.timers.anyRinging()
+                String now = "screen=" + ui.screen() + " voice=" + voice.state() + " error=[" + voice.error() + "] follow=" + voice.followUp() + " ringing=" + store.timers.anyRinging() + " room=" + (room.lit() ? "lit" : "dark") + " bright=" + Math.round(100 * appliedBrightness)
                         + " timers=[" + left + "] wake=" + wake.status() + " radio=" + (radio.radio().station() == null ? "off" : radio.radio().playing() + "/" + radio.radio().problem()) + " recipe=" + ui.recipes().all().size() + " list=" + store.shopping.remainingCount() + " dialogs=" + open.stream().filter(AlertDialog::isShowing).count() + " music=" + (youtube == null ? "off" : youtube.youtube().alive() + "/" + youtube.youtube().problem());
                 if (!now.equals(traced)) android.util.Log.i("EchoRebornTrace", now);
                 traced = now;
@@ -1004,6 +1272,9 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
                 settingsChanged();
             } catch (IllegalArgumentException ignored) { }
         }
+        if (intent.getBooleanExtra("autoBrightness", false)) brightness("auto", -1);
+        if (intent.hasExtra("microphone")) { store.settings.microphone = intent.getIntExtra("microphone", 0); settingsChanged(); }
+        if (intent.hasExtra("sound")) { store.settings.sound = intent.getIntExtra("sound", 0); settingsChanged(); }
         String video = intent.getStringExtra("youtube");
         String player = intent.getStringExtra("player");
         if (player != null) YouTubePlayerView.standIn(player);
@@ -1028,7 +1299,7 @@ public final class MainActivity extends Activity implements AppUi.Host, Store.Li
         if (intent.hasExtra("alarmLevel")) try { audio().setStreamVolume(AudioManager.STREAM_ALARM, intent.getIntExtra("alarmLevel", 1), 0); } catch (RuntimeException ignored) { }
         if (intent.getBooleanExtra("refresh", false)) view.postDelayed(() -> refreshOvernight(true), 500);
         if (intent.getBooleanExtra("trace", false)) trace();
-        if (intent.hasExtra("wake")) { store.setWakeEnabled(intent.getBooleanExtra("wake", false)); }
+        if (intent.hasExtra("wake")) { store.setWakeEnabled(intent.getBooleanExtra("wake", false)); view.post(() -> hearOverMusic(false)); }
         String live = intent.getStringExtra("live");
         if (live != null) { voice.useTestServer(live); view.postDelayed(ui::talk, 700); }
         String command = intent.getStringExtra("command");

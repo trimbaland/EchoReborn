@@ -21,6 +21,8 @@ public final class WakeHead {
     private final int inner, hidden;
     private final float[] mean, scale, frameW, frameB, hiddenW, hiddenB, outW;
     private final float outB;
+    /** Which summaries each hidden value reads. In a head joined from several, each reads only its own part. */
+    private final int[] from, to;
     /** Per-frame summaries kept in a ring, so each new frame is only computed once. */
     private final float[] ring;
     private int newest;
@@ -35,8 +37,14 @@ public final class WakeHead {
         if (b.remaining() != floats * 4) throw new IOException("Invalid wake model length");
         mean = take(b, SIZE); scale = take(b, SIZE);
         frameW = take(b, SIZE * inner); frameB = take(b, inner);
-        hiddenW = take(b, frames * inner * hidden); hiddenB = take(b, hidden);
+        float[] w = take(b, frames * inner * hidden); hiddenB = take(b, hidden);
         outW = take(b, hidden); outB = b.getFloat();
+        // Turned round, so that the weights of one hidden value lie together: the Echo's memory is slow.
+        int reads = frames * inner; hiddenW = new float[w.length]; from = new int[hidden]; to = new int[hidden];
+        for (int k = 0; k < hidden; k++) {
+            from[k] = inner;
+            for (int i = 0; i < reads; i++) if ((hiddenW[k * reads + i] = w[i * hidden + k]) != 0) { from[k] = Math.min(from[k], i % inner); to[k] = Math.max(to[k], i % inner + 1); }
+        }
         ring = new float[frames * inner];
     }
     private static float[] take(ByteBuffer b, int n) { float[] a = new float[n]; b.asFloatBuffer().get(a); b.position(b.position() + 4 * n); return a; }
@@ -56,8 +64,8 @@ public final class WakeHead {
         for (int k = 0; k < hidden; k++) {
             float sum = hiddenB[k];
             for (int f = 0; f < frames; f++) { // oldest first
-                int at = ((newest + 1 + f) % frames) * inner, w = f * inner;
-                for (int j = 0; j < inner; j++) sum += ring[at + j] * hiddenW[(w + j) * hidden + k];
+                int at = ((newest + 1 + f) % frames) * inner, w = (k * frames + f) * inner;
+                for (int j = from[k]; j < to[k]; j++) sum += ring[at + j] * hiddenW[w + j];
             }
             if (sum > 0) z += sum * outW[k];
         }

@@ -38,6 +38,9 @@ final class RadioPlayer implements Radio.Player {
     private final ExecutorService lookups = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "radio-directory"); t.setDaemon(true); return t; });
     private final Radio radio;
     private MediaPlayer current;
+    /** Whether it is still connecting; see {@link #release}. */
+    private boolean preparing;
+    private static final long LET_GO_MS = 20_000;
     private volatile float level = 1;
     /** The newest request; anything older still queued is skipped. */
     private volatile int wanted;
@@ -49,7 +52,7 @@ final class RadioPlayer implements Radio.Player {
         radio.setSpainFirst(java.util.TimeZone.getDefault().getID().equals("Europe/Madrid") || java.util.Locale.getDefault().getLanguage().equals("es"));
     }
     Radio radio() { return radio; }
-    void destroy() { radio.dispose(); lookups.shutdownNow(); player.post(() -> { release(); thread.quitSafely(); }); }
+    void destroy() { radio.dispose(); lookups.shutdownNow(); player.post(() -> { MediaPlayer m = current; current = null; if (m != null) { m.setOnCompletionListener(null); m.setOnInfoListener(null); letGo(m); } thread.quitSafely(); }); }
 
     @Override public void open(int number, String url) {
         wanted = number;
@@ -65,18 +68,19 @@ final class RadioPlayer implements Radio.Player {
                 m.setDataSource(context, Uri.parse(url), Collections.singletonMap("User-Agent", AGENT));
                 m.setOnPreparedListener(x -> {
                     if (current != m) return;
+                    preparing = false;
                     try { m.setVolume(level, level); m.start(); } catch (IllegalStateException e) { lost(m, number, "would not start"); return; }
                     Log.i(TAG, "playing " + number);
                     main.post(() -> radio.onPlaying(number));
                 });
-                m.setOnErrorListener((x, what, extra) -> { lost(m, number, "error " + what + "/" + extra); return true; });
+                m.setOnErrorListener((x, what, extra) -> { preparing = preparing && current != m; lost(m, number, "error " + what + "/" + extra); return true; });
                 m.setOnCompletionListener(x -> lost(m, number, "ended"));
                 m.setOnInfoListener((x, what, extra) -> {
                     if (what == MediaPlayer.MEDIA_INFO_BUFFERING_START) { player.removeCallbacks(dry, m); player.postAtTime(dry, m, android.os.SystemClock.uptimeMillis() + DRY_MS); }
                     if (what == MediaPlayer.MEDIA_INFO_BUFFERING_END) player.removeCallbacks(dry, m);
                     return false;
                 });
-                m.prepareAsync();
+                m.prepareAsync(); preparing = true;
             } catch (IOException | RuntimeException e) { lost(m, number, String.valueOf(e.getMessage())); }
         });
     }
@@ -91,11 +95,25 @@ final class RadioPlayer implements Radio.Player {
         player.post(() -> { if (current != null) try { current.setVolume(level, level); } catch (IllegalStateException ignored) { /* still opening; set again when it starts */ } });
     }
     @Override public void close() { wanted = -1; player.post(this::release); }
+    /**
+     * Android forgets to hang up when a player is let go while it is still
+     * connecting: the connection is made a moment later and stays open, still
+     * downloading, until memory is next tidied. So a player in that state is
+     * first left to finish connecting, in silence, and let go then.
+     */
     private void release() {
-        MediaPlayer m = current; current = null;
+        MediaPlayer m = current; boolean connecting = preparing; current = null; preparing = false;
         if (m == null) return;
         player.removeCallbacksAndMessages(m);
-        m.setOnErrorListener(null); m.setOnCompletionListener(null); m.setOnPreparedListener(null); m.setOnInfoListener(null);
+        m.setOnCompletionListener(null); m.setOnInfoListener(null);
+        if (!connecting) { letGo(m); return; }
+        Runnable later = () -> letGo(m);
+        m.setOnPreparedListener(x -> { player.removeCallbacks(later); letGo(m); });
+        m.setOnErrorListener((x, what, extra) -> { player.removeCallbacks(later); letGo(m); return true; });
+        player.postDelayed(later, LET_GO_MS);
+    }
+    private static void letGo(MediaPlayer m) {
+        m.setOnErrorListener(null); m.setOnPreparedListener(null);
         try { m.release(); } catch (RuntimeException e) { Log.w(TAG, "release", e); }
     }
 
